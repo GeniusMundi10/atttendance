@@ -186,7 +186,7 @@ internal class KioskActivity : ComponentActivity() {
         message("Starting kiosk…")
         submit {
             val signer = DeviceSigner(config.deviceId, false)
-            play = PlayProof(applicationContext, config.cloudProject)
+            play = PlayProof()
             api = KioskApi(config, signer, play)
             val saved = pendingStore.read()
             if (saved == null && config.mode == Mode.KIOSK) {
@@ -693,26 +693,22 @@ internal class KioskActivity : ComponentActivity() {
             setPadding(0, spacing, 0, spacing)
         }
         panel.add(label("Device setup", 26f, bold = true, center = false))
-        panel.add(label("Enter ELT’s HTTPS attendance service and linked Play Integrity project. This phone will create its own hardware-backed device key.",
+        panel.add(label("Enter ELT’s HTTPS attendance service. This phone will create its own hardware-backed device key.",
             15f, Palette.muted, center = false), top = 6)
         val origin = setupField("HTTPS attendance server origin", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        val project = setupField("Play Integrity cloud project number", InputType.TYPE_CLASS_NUMBER)
         val pin = setupField("Create 8–12 digit device admin PIN", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         val confirmation = setupField("Confirm device admin PIN", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         panel.add(origin, top = 12)
-        panel.add(project, top = 12)
         panel.add(pin, top = 12)
         panel.add(confirmation, top = 12)
         panel.add(button("Save setup and create device key", Look.PRIMARY) {
             val originValue = origin.text.toString()
-            val projectValue = project.text.toString()
             val pinValue = pin.text.toString().toCharArray()
             val confirmationValue = confirmation.text.toString().toCharArray()
             pin.text.clear()
             confirmation.text.clear()
             try {
                 SetupPolicy.origin(originValue)
-                SetupPolicy.cloudProject(projectValue)
                 if (!SetupPolicy.validPin(pinValue) || !pinValue.contentEquals(confirmationValue)) {
                     throw IllegalArgumentException("Choose and confirm an 8–12 digit PIN.")
                 }
@@ -725,7 +721,7 @@ internal class KioskActivity : ComponentActivity() {
             message("Saving device setup…")
             network.execute {
                 try {
-                    val saved = LocalDeviceSetup.initialize(applicationContext, originValue, projectValue, pinValue, confirmationValue)
+                    val saved = LocalDeviceSetup.initialize(applicationContext, originValue, "1", pinValue, confirmationValue)
                     onScreen {
                         config = saved
                         firstRunPanel?.visibility = View.GONE
@@ -782,6 +778,9 @@ internal class KioskActivity : ComponentActivity() {
             val spacing = (12 * resources.displayMetrics.density).toInt()
             setPadding(spacing, spacing, spacing, 0)
         }
+        val server = setupField("HTTPS attendance server origin", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        server.setText(current.origin)
+        content.addView(server, LinearLayout.LayoutParams(-1, -2))
         content.addView(TextView(this).apply {
             text = "Changing mode requires the local admin PIN. Employee face enrollment also needs an active site assignment and a fresh one-time code from the attendance operator."
         })
@@ -803,31 +802,52 @@ internal class KioskActivity : ComponentActivity() {
         content.addView(pin, LinearLayout.LayoutParams(-1, -2))
         val feedback = TextView(this)
         content.addView(feedback)
+        content.addView(button("Copy device registration details") {
+            val pinValue = pin.text.toString().toCharArray()
+            pin.text.clear()
+            network.execute {
+                val details = runCatching {
+                    check(LocalDeviceSetup.verifyAdmin(applicationContext, pinValue))
+                    "Device ID: ${current.deviceId}\nPublic key: ${DeviceSigner(current.deviceId, false).publicKey()}"
+                }.getOrNull()
+                pinValue.fill('\u0000')
+                onScreen {
+                    if (details == null) feedback.text = "PIN not accepted. Try again."
+                    else {
+                        getSystemService(ClipboardManager::class.java).setPrimaryClip(
+                            ClipData.newPlainText("Kiosk registration details", details))
+                        feedback.text = "Device ID and public key copied. Register them against this kiosk’s active site."
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
         val dialog = AlertDialog.Builder(this)
             .setTitle("Device administrator")
             .setView(content)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save mode", null)
+            .setPositiveButton("Save settings", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val mode = if (enrollOption.isChecked) Mode.ENROLL else Mode.KIOSK
                 val employeeId = employee.text.toString()
+                val originValue = server.text.toString()
                 val pinValue = pin.text.toString().toCharArray()
                 pin.text.clear()
                 try {
                     if (!SetupPolicy.validPin(pinValue)) throw IllegalArgumentException("Enter the device admin PIN.")
+                    SetupPolicy.origin(originValue)
                     if (mode == Mode.ENROLL) SetupPolicy.employeeId(employeeId)
                 } catch (failure: Exception) {
                     pinValue.fill('\u0000')
                     feedback.text = failure.message ?: "Check the employee ID and try again."
                     return@setOnClickListener
                 }
-                feedback.text = "Saving device mode…"
+                feedback.text = "Saving device settings…"
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                 network.execute {
                     val saved = runCatching {
-                        LocalDeviceSetup.setMode(applicationContext, pinValue, mode, employeeId.takeIf { mode == Mode.ENROLL })
+                        LocalDeviceSetup.setMode(applicationContext, pinValue, mode, employeeId.takeIf { mode == Mode.ENROLL }, originValue)
                     }.isSuccess
                     pinValue.fill('\u0000')
                     onScreen {
@@ -1061,11 +1081,11 @@ internal class KioskActivity : ComponentActivity() {
                 "Too many code attempts. ${failure.waitSeconds?.let { "Wait $it seconds, then retry status." } ?: "Wait before trying again."}"
             } else "Checking registration…"
             handleEnrollmentStatus(reference, recovered, startup = false, fallbackMessage = fallback, visit = visit)
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             onScreen {
                 enrollmentUi = EnrollmentUi.RECOVERING
-                recoveryText.text = "Checking registration… The result is not confirmed yet. Do not enter another code or retry capture."
-                finishEnrollmentFlow("Checking registration…")
+                recoveryText.text = "${registrationFailure(failure)} Tap Check registration status. Do not enter another code."
+                finishEnrollmentFlow("Registration status unavailable. Check the details below.")
                 speak(VoiceCue.CHECKING, visit)
             }
         }
@@ -1086,11 +1106,11 @@ internal class KioskActivity : ComponentActivity() {
             try {
                 val status = api.enrollmentStatus(reference)
                 handleEnrollmentStatus(reference, status, startup, "Checking registration…", visit)
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 onScreen {
                     enrollmentUi = EnrollmentUi.RECOVERING
-                    recoveryText.text = "Checking registration… The result is not confirmed yet. Do not start another capture."
-                    message("Checking registration…")
+                    recoveryText.text = "${registrationFailure(failure)} Tap Check registration status. Do not start another capture."
+                    message("Registration status unavailable. Check the details below.")
                 }
             }
         }
@@ -1517,6 +1537,7 @@ internal class KioskActivity : ComponentActivity() {
     private fun saveSelfServiceEnrollment(claim: EnrollmentClaim, result: CaptureResult, visit: Int?) {
         val reference = enrollmentReference ?: return
         enrollmentUi = EnrollmentUi.SAVING
+        var saveFailure: Exception? = null
         try {
             api.completeEnrollment(claim, consented = true, embedding = checkNotNull(result.embedding), frames = result.frames)
         } catch (rejected: ApiRejected) {
@@ -1527,8 +1548,10 @@ internal class KioskActivity : ComponentActivity() {
                 }
                 return
             }
-        } catch (_: Exception) {
+            saveFailure = rejected
+        } catch (failure: Exception) {
             // Resolve the durable server state below before allowing any new capture.
+            saveFailure = failure
         }
         onScreen {
             enrollmentUi = EnrollmentUi.RECOVERING
@@ -1539,12 +1562,13 @@ internal class KioskActivity : ComponentActivity() {
         try {
             val status = api.enrollmentStatus(reference)
             handleEnrollmentStatus(reference, status, startup = false,
-                fallbackMessage = "Registration was not confirmed. Review the notice and agree before trying again.", visit = visit)
-        } catch (_: Exception) {
+                fallbackMessage = saveFailure?.let(::registrationFailure)
+                    ?: "Registration was not confirmed. Review the notice and agree before trying again.", visit = visit)
+        } catch (failure: Exception) {
             onScreen {
                 enrollmentUi = EnrollmentUi.RECOVERING
-                recoveryText.text = "Checking registration… The save result is not confirmed. Do not capture again."
-                message("Checking registration…")
+                recoveryText.text = "${registrationFailure(failure)} Tap Check registration status. Do not capture again."
+                message("Registration status unavailable. Check the details below.")
             }
         }
     }
@@ -1958,6 +1982,17 @@ internal class KioskActivity : ComponentActivity() {
         "BIOMETRIC_VERIFICATION_FAILED" -> "Face verification failed. Try again or contact your supervisor."
         "FACE_ALREADY_REGISTERED" -> "This face is already registered. Contact your supervisor if this is wrong."
         else -> "Attendance could not confirm this request. Contact your supervisor."
+    }
+
+    private fun registrationFailure(failure: Exception): String = when (failure) {
+        is ApiUnavailable -> when (failure.code) {
+            "KIOSK_TEMPLATES_UNAVAILABLE" -> "Attendance face storage is not configured on the server. Contact the administrator."
+            "FACE_ENROLLMENT_NOTICE_UNAVAILABLE" -> "The enrollment notice is not configured on the server. Contact the administrator."
+            "KIOSK_INTEGRITY_UNAVAILABLE" -> "The server could not verify this kiosk build. Check the server kiosk setting."
+            else -> "Attendance returned ${failure.code}. Check the Vercel function logs and database connection."
+        }
+        is ApiRejected -> "Attendance rejected registration (${failure.code}). Contact the administrator."
+        else -> "The kiosk could not reach attendance. Check this phone's internet and saved server URL."
     }
 
     private fun submit(currentFlow: Int? = null, work: () -> Unit) {

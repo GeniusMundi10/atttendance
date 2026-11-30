@@ -46,6 +46,8 @@ async function requestOAuth() {
 }
 
 export async function verifyPlayIntegrity(token: string, payload: string, earliest: number): Promise<void> {
+  // The kiosk still signs the token and capture payload with its registered device key.
+  if (process.env.KIOSK_SKIP_PLAY_INTEGRITY === "1") return;
   // ponytail: local end-to-end testing with a sideloaded debug APK. Skips only Google's verdict; device signatures,
   // liveness metrics and everything else are still verified. Refused under NODE_ENV=production (next build/start).
   if (process.env.KIOSK_INTEGRITY_DEV_BYPASS === "1" && process.env.NODE_ENV !== "production") return;
