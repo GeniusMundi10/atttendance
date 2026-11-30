@@ -94,11 +94,13 @@ internal object LocalDeviceSetup {
         return accepted
     }
 
-    fun setMode(context: Context, pin: CharArray, mode: Mode, rawEmployeeId: String?) {
+    fun setMode(context: Context, pin: CharArray, mode: Mode, rawEmployeeId: String?, rawOrigin: String? = null) {
         require(mode == Mode.KIOSK || mode == Mode.ENROLL)
+        val origin = rawOrigin?.let(SetupPolicy::origin)
         require(verifyAdmin(context, pin)) { "Administrator PIN was not accepted." }
         val employeeId = if (mode == Mode.ENROLL) SetupPolicy.employeeId(checkNotNull(rawEmployeeId)) else null
         val editor = preferences(context).edit().putString("mode", mode.name)
+        if (origin != null) editor.putString("origin", origin)
         if (employeeId == null) editor.remove("employeeId") else editor.putString("employeeId", employeeId)
         check(editor.commit()) { "Device mode could not be saved." }
     }

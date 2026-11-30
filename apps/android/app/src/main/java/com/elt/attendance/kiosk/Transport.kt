@@ -1,4 +1,4 @@
-// PURPOSE: Sign kiosk requests, obtain Play Integrity proofs, and accept committed receipts over HTTPS.
+// PURPOSE: Sign kiosk requests and accept committed receipts over HTTPS.
 package com.elt.attendance.kiosk
 
 import android.content.Context
@@ -7,9 +7,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import com.google.android.gms.tasks.Tasks
-import com.google.android.play.core.integrity.IntegrityManagerFactory
-import com.google.android.play.core.integrity.StandardIntegrityManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -17,12 +14,10 @@ import java.net.URI
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.MessageDigest
 import java.security.Signature
 import java.time.Instant
 import java.time.format.DateTimeFormatterBuilder
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import java.net.HttpURLConnection
 
 internal val uuidPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -38,13 +33,13 @@ internal data class KioskConfig(val origin: String, val deviceId: String, val cl
     companion object {
         fun read(context: Context): KioskConfig? {
             val values = context.getSystemService(RestrictionsManager::class.java).applicationRestrictions
-            val hasManagedConnection = listOf("deviceId", "baseUrl", "cloudProject").any(values::containsKey)
+            val hasManagedConnection = listOf("deviceId", "baseUrl").any(values::containsKey)
             if (!hasManagedConnection) return LocalDeviceSetup.read(context)
 
             val origin = SetupPolicy.origin(values.getString("baseUrl") ?: "")
             val deviceId = values.getString("deviceId") ?: ""
             require(uuidPattern.matches(deviceId))
-            val cloudProject = SetupPolicy.cloudProject(values.getString("cloudProject") ?: "")
+            val cloudProject = SetupPolicy.cloudProject(values.getString("cloudProject", "1"))
             val mode = when (values.getString("mode", "kiosk")) {
                 "kiosk" -> Mode.KIOSK
                 "provision" -> Mode.PROVISION
@@ -86,34 +81,10 @@ internal class DeviceSigner(deviceId: String, create: Boolean) {
     })
 }
 
-internal class PlayProof(context: Context, private val cloudProject: Long) {
-    private val manager = IntegrityManagerFactory.createStandard(context.applicationContext)
-    private var provider: StandardIntegrityManager.StandardIntegrityTokenProvider? = null
-    // ponytail: debug builds set up with project number 1 send a placeholder token for local server testing
-    // (KIOSK_INTEGRITY_DEV_BYPASS). Release builds are never debuggable, and production servers reject the placeholder.
-    private val localTest = cloudProject == 1L &&
-        (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-
-    fun prepare() {
-        if (localTest || provider != null) return
-        provider = Tasks.await(manager.prepareIntegrityToken(
-            StandardIntegrityManager.PrepareIntegrityTokenRequest.builder().setCloudProjectNumber(cloudProject).build()
-        ), 35, TimeUnit.SECONDS)
-    }
-
-    fun token(payload: String): String {
-        if (localTest) return "local-test-integrity-placeholder-" + "0".repeat(48)
-        prepare()
-        val hash = urlBase64(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8)))
-        val request = StandardIntegrityManager.StandardIntegrityTokenRequest.builder().setRequestHash(hash).build()
-        return try {
-            Tasks.await(checkNotNull(provider).request(request), 12, TimeUnit.SECONDS).token()
-        } catch (failure: Exception) {
-            // Reprepare on the next attempt if this provider has expired.
-            provider = null
-            throw failure
-        }
-    }
+// PURPOSE: Keep the signed kiosk request format compatible when Play verification is disabled.
+internal class PlayProof {
+    fun prepare() = Unit
+    fun token(): String = "unverified-kiosk-app-" + "0".repeat(64)
 }
 
 internal data class Challenge(val challengeId: String, val nonce: String, val expiresAt: Instant)
@@ -146,6 +117,8 @@ internal class ApiRejected(
     // Kept for existing display code; typed consumers should distinguish missing from explicit null.
     val lastPunchAt: Instant? get() = (lastRecordedAt as? LastRecordedAt.Timestamp)?.instant
 }
+
+internal class ApiUnavailable(val code: String) : IOException("Attendance service unavailable")
 
 internal class KioskApi(private val config: KioskConfig, private val signer: DeviceSigner, private val play: PlayProof) {
     private var cachedRoster: List<Template> = emptyList()
@@ -183,7 +156,7 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
         val requestId = UUID.randomUUID().toString()
         val payload = canonical("elt-punch-v1", config.deviceId, action.name, requestId, challenge.challengeId,
             1, template.employeeId, template.templateId, challenge.nonce, frames)
-        val token = play.token(payload)
+        val token = play.token()
         val evidence = JSONObject().put("version", 1).put("employeeId", template.employeeId).put("templateId", template.templateId)
             .put("nonce", challenge.nonce).put("frames", frames).put("integrityToken", token)
             .put("signature", signer.sign(canonical(payload, token)))
@@ -206,7 +179,7 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
         val issuedAt = formatter.format(Instant.now())
         val requestId = UUID.randomUUID().toString()
         val payload = canonical("elt-enroll-v1", config.deviceId, employeeId, requestId, issuedAt, setupCode, embedding, frames)
-        val token = play.token(payload)
+        val token = play.token()
         val body = JSONObject().put("deviceId", config.deviceId).put("employeeId", employeeId)
             .put("setupCode", setupCode).put("embedding", embedding).put("frames", frames)
             .put("requestId", requestId).put("issuedAt", issuedAt).put("integrityToken", token)
@@ -247,7 +220,7 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
         val issuedAt = formatter.format(Instant.now())
         val payload = canonical("elt-enrollment-complete-v1", config.deviceId, claim.claimRequestId, claim.sessionId,
             requestId, issuedAt, claim.notice.version, true, embedding, frames)
-        val integrityToken = play.token(payload)
+        val integrityToken = play.token()
         val body = JSONObject().put("deviceId", config.deviceId)
             .put("claimRequestId", claim.claimRequestId).put("sessionId", claim.sessionId)
             .put("requestId", requestId).put("issuedAt", issuedAt)
@@ -325,7 +298,12 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
                 }
                 throw IOException("Kiosk server response was incomplete")
             }
-            if (status !in 200..299) throw IOException("Kiosk server unavailable")
+            if (status !in 200..299) {
+                val error = connection.errorStream?.use { readBounded(it, 8192).toString(Charsets.UTF_8) }
+                val code = error?.let { runCatching { JSONObject(it).optString("error") }.getOrNull() }
+                    ?.takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_]{2,80}")) }
+                throw ApiUnavailable(code ?: "http_$status")
+            }
             val limit = if (endpoint == "roster") 4 * 1024 * 1024 else 32768
             val response = connection.inputStream.use { readBounded(it, limit) }
             return JSONObject(response.toString(Charsets.UTF_8))

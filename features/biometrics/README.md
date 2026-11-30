@@ -1,6 +1,6 @@
 # Kiosk biometric service
 
-The server uses the same PostgreSQL transaction as the punch write. Ordinary punch verification checks the registered kiosk signature, action, nonce, challenge lifetime, canonical employee template, and current employee/site assignment. Play Integrity is independently verified on the server. A committed identical retry can recover its receipt after challenge expiry.
+The server uses the same PostgreSQL transaction as the punch write. Ordinary punch verification checks the registered kiosk signature, action, nonce, challenge lifetime, canonical employee template, and current employee/site assignment. Play Integrity is verified unless `KIOSK_SKIP_PLAY_INTEGRITY=1`. A committed identical retry can recover its receipt after challenge expiry.
 
 ## First-time employee self-service enrollment
 
@@ -27,11 +27,12 @@ Apply `migrations/001_biometrics.sql` followed by `migrations/002_face_enrollmen
 - `KIOSK_FACE_ENROLLMENT_NOTICE_VERSION` and `KIOSK_FACE_ENROLLMENT_NOTICE_TEXT`: approved notice configuration. If absent, issuance/claim is unavailable.
 - `KIOSK_TEMPLATE_KEY_HEX`: persistent 32-byte AES-256-GCM key. Templates authenticate their original site, employee and template identifiers; retain this key in secure backups.
 - `KIOSK_PLAY_SERVICE_ACCOUNT_JSON` and `KIOSK_PLAY_CERT_SHA256`: server-only Google Play Integrity verifier settings.
+- `KIOSK_SKIP_PLAY_INTEGRITY=1`: accepts signed kiosk evidence without Google's app and device verdict. Required by the current Android kiosk build. Device signatures and capture validation remain required.
 - `DATABASE_URL`: required only by offline provisioning. Keep privileged database credentials out of public services and logs.
 
 The employee code is a cryptographically generated six-digit string with leading zeroes preserved, expires after five minutes according to PostgreSQL time, and is returned only on the initial HTTPS response. Do not store it in a URL, browser persistence, analytics, logs, diagnostics, or screenshots. Kiosk retries retain only request/session references, not the code, camera pixels or embedding. Failed claims and issuance limits are persisted in PostgreSQL.
 
-The Android client evidence trust model remains the registered-device P-256 signature, Play Integrity request binding, and existing signed capture-validation metrics. The server does not trust a bare liveness flag. Physical camera, integrity and latency acceptance still require separate real-device verification.
+The Android client evidence trust model remains the registered-device P-256 signature and existing signed capture-validation metrics. The server does not trust a bare liveness flag. Physical camera and latency acceptance still require separate real-device verification.
 
 ## Provisioning and checks
 

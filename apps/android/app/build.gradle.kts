@@ -76,7 +76,6 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("org.opencv:opencv:4.12.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
-    implementation("com.google.android.play:integrity:1.6.0")
     testImplementation("junit:junit:4.13.2")
 }
 
