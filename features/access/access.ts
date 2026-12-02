@@ -17,6 +17,7 @@ export interface Actor {
   authProvider: string;
   authSubject: string;
   aal?: string;
+  operatorRole?: 'HR' | 'ADMIN' | null;
 }
 
 export interface ActiveSiteAssignment {
@@ -85,7 +86,7 @@ export async function resolveAuthenticatedSubject(
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject)) {
     throw new AccessDeniedError();
   }
-  const result = await client.query<{ employee_id: string; operator_role: string | null }>(
+  const result = await client.query<{ employee_id: string; operator_role: 'HR' | 'ADMIN' | null }>(
     `SELECT l.employee_id, r.role AS operator_role
        FROM access_subject_links l
        JOIN access_employees e ON e.id = l.employee_id
@@ -96,7 +97,7 @@ export async function resolveAuthenticatedSubject(
     [subject.authProvider, subject.authSubject],
   );
   if (result.rows.length !== 1) throw new AccessDeniedError();
-  if (result.rows[0]!.operator_role && subject.aal !== 'aal2') {
+  if (result.rows[0]!.operator_role === 'HR' && subject.aal !== 'aal2') {
     throw new AccessMfaRequiredError();
   }
   return {
@@ -104,6 +105,7 @@ export async function resolveAuthenticatedSubject(
     authProvider: subject.authProvider,
     authSubject: subject.authSubject,
     aal: subject.aal,
+    operatorRole: result.rows[0]!.operator_role,
   };
 }
 
@@ -134,13 +136,13 @@ export async function authorizeReceiptRead(
   if (result.rows.length !== 1) throw new AccessDeniedError();
 }
 
-/** Verify a linked HR/ADMIN actor with trusted AAL2 before a biometric reset. */
+/** Verify a linked operator before a biometric reset; HR requires trusted AAL2. */
 export async function authorizeFaceRegistrationReset(
   client: QueryClient,
   input: { actor: Actor; employeeId: string },
 ): Promise<void> {
   const actor = await resolveAuthenticatedSubject(client, input.actor);
-  if (actor.employeeId !== input.actor.employeeId || actor.aal !== 'aal2') {
+  if (actor.employeeId !== input.actor.employeeId || (actor.operatorRole !== 'ADMIN' && actor.aal !== 'aal2')) {
     throw new AccessDeniedError();
   }
   const result = await client.query(
@@ -154,10 +156,10 @@ export async function authorizeFaceRegistrationReset(
   if (result.rows.length !== 1) throw new AccessDeniedError();
 }
 
-/** Verify a linked HR/ADMIN actor with trusted AAL2 for HR work queues that have no single target employee. */
+/** Verify a linked operator for HR work queues; HR requires trusted AAL2. */
 export async function authorizeHrOperator(client: QueryClient, actor: Actor): Promise<void> {
   const resolved = await resolveAuthenticatedSubject(client, actor);
-  if (resolved.employeeId !== actor.employeeId || actor.aal !== 'aal2') throw new AccessDeniedError();
+  if (resolved.employeeId !== actor.employeeId || (resolved.operatorRole !== 'ADMIN' && actor.aal !== 'aal2')) throw new AccessDeniedError();
   const result = await client.query(
     `SELECT 1 FROM access_operator_roles WHERE employee_id = $1 AND active AND role IN ('HR', 'ADMIN')`,
     [actor.employeeId],

@@ -9,8 +9,8 @@ the transaction ends. A failure throws `AccessDeniedError`.
 
 After verifying a JWT signature, issuer, audience, expiry, and AAL, the server passes
 its trusted claims to `resolveAuthenticatedSubject(client,
-{ authProvider, authSubject, aal })`. Active HR/ADMIN operators require `aal2`;
-otherwise this call throws `AccessMfaRequiredError`. The returned actor carries
+{ authProvider, authSubject, aal })`. Active HR operators require `aal2`;
+ADMIN operators may use a verified password session (`aal1`). The returned actor carries
 the AAL and is passed to
 `authorizeReceiptRead(client, { actor, employeeId })`. Both deny inactive or
 unlinked employees. Roles and manager relationships come only from the database.
@@ -24,7 +24,7 @@ Biometric enrollment uses `listActiveSiteAssignments(client, employeeId)` to
 return only active employee assignments to active sites as
 `{ siteId, siteName }[]`. HR reset code must call
 `authorizeFaceRegistrationReset(client, { actor, employeeId })` in its database
-transaction. It resolves the linked subject again, requires trusted `aal2`,
+transaction. It resolves the linked subject again, requires trusted `aal2` for HR,
 requires an active HR/ADMIN role from the database, and rejects managers,
 receipt readers, and inactive/unlinked actors. The target employee must exist.
 

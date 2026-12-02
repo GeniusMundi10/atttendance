@@ -112,7 +112,7 @@ export async function decidePaidLeave(client:QueryClient,actor:Actor,input:{id:s
   const operator=await client.query<{role:string}>(
     "SELECT role FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') FOR SHARE",[actorId])
   const override=operator.rows.length>0
-  if (override && actor.aal!=='aal2') throw new AccessDeniedError()
+  if (override && operator.rows[0]?.role!=='ADMIN' && actor.aal!=='aal2') throw new AccessDeniedError()
   if (!override) {
     const manager=await client.query(
       'SELECT 1 FROM access_manager_reports WHERE manager_id=$1 AND report_id=$2 AND active FOR SHARE',

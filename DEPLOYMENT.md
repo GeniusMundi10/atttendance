@@ -40,7 +40,7 @@ Use a stable staging branch URL in Supabase Vault so a new preview deployment on
 
 1. Authentication → Sign In / Providers → Email: enabled, **password sign-in on**. Either keep **Confirm email off**, or turn it on only after adding a custom SMTP sender (Authentication → SMTP) — the built-in sender allows only a few emails per hour.
 2. URL Configuration: Site URL `https://attendance.eltcorporate.com`; remove `localhost` and ngrok entries.
-3. Multi-factor: TOTP enabled (required for HR/ADMIN accounts).
+3. Multi-factor: TOTP enabled (required for HR accounts; optional for ADMIN accounts).
 4. JWT signing: asymmetric keys (the server verifies tokens against the project JWKS).
 
 ## Release order

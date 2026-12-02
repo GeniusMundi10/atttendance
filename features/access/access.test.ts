@@ -9,6 +9,7 @@ import {
   AccessMfaRequiredError,
   approveSignup,
   authorizeFaceRegistrationReset,
+  authorizeHrOperator,
   authorizeReceiptRead,
   checkKioskEligibility,
   listActiveSiteAssignments,
@@ -60,6 +61,26 @@ test('active operator role requires trusted aal2 even for own receipt access', a
     authorizeReceiptRead(client, { actor: { ...actor, aal: 'aal1' }, employeeId }),
     AccessMfaRequiredError,
   );
+});
+
+test('ADMIN may use aal1 for operator actions, but an HR actor cannot claim ADMIN', async () => {
+  const employeeId = randomUUID();
+  let role: 'ADMIN' | 'HR' = 'ADMIN';
+  const client = {
+    async query(sql: string) {
+      if (sql.includes('access_subject_links')) return { rows: [{ employee_id: employeeId, operator_role: role }] };
+      if (sql.includes('access_operator_roles')) return { rows: [{ id: employeeId }] };
+      throw new Error('Unexpected access query');
+    },
+  } as unknown as QueryClient;
+  const subject = { authProvider: 'issuer', authSubject: 'subject', aal: 'aal1' };
+  const admin = await resolveAuthenticatedSubject(client, subject);
+  assert.equal(admin.operatorRole, 'ADMIN');
+  await authorizeHrOperator(client, admin);
+  await authorizeFaceRegistrationReset(client, { actor: admin, employeeId: randomUUID() });
+  role = 'HR';
+  await assert.rejects(resolveAuthenticatedSubject(client, subject), AccessMfaRequiredError);
+  await assert.rejects(authorizeHrOperator(client, admin), AccessMfaRequiredError);
 });
 
 test('face reset authorization rejects non-HR actors', async () => {

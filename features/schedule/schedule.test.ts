@@ -23,19 +23,21 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     const calendar=JSON.parse(await read('./data/holidays-2026.json')) as {location:string,shift:string,holidays:{date:string,name:string,classification:string}[]}
     const site=randomUUID(), otherSite=randomUUID()
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2),($3,$4)',[site,calendar.location,otherSite,'Other site'])
-    const [employee,manager,stranger,hr]=[randomUUID(),randomUUID(),randomUUID(),randomUUID()]
-    for (const [id,name] of [[employee,'Employee'],[manager,'Manager'],[stranger,'Stranger'],[hr,'HR']]) {
+    const [employee,manager,stranger,hr,admin]=[randomUUID(),randomUUID(),randomUUID(),randomUUID(),randomUUID()]
+    for (const [id,name] of [[employee,'Employee'],[manager,'Manager'],[stranger,'Stranger'],[hr,'HR'],[admin,'Admin']]) {
       await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)',[id,name])
       await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)',['issuer',id,id])
     }
     await db.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)',[manager,employee])
     await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')",[hr])
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[admin])
     const subject=(id:string,aal?:string)=>({authProvider:'issuer',authSubject:id,aal})
     const employeeActor=await resolveAuthenticatedSubject(db,subject(employee))
     const managerActor=await resolveAuthenticatedSubject(db,subject(manager))
     const strangerActor=await resolveAuthenticatedSubject(db,subject(stranger))
     await assert.rejects(resolveAuthenticatedSubject(db,subject(hr)),AccessMfaRequiredError)
     const hrActor=await resolveAuthenticatedSubject(db,subject(hr,'aal2'))
+    const adminActor=await resolveAuthenticatedSubject(db,subject(admin,'aal1'))
     const general=(await db.query<{id:string}>("SELECT id FROM schedule_shifts WHERE name='General Shift'")).rows[0]!.id
     // Import is idempotent and holds the file's stated site, shift and classification.
     const importAll=async()=>{let changed=0;for (const h of calendar.holidays) if ((await writeHoliday(db,null,{siteId:site,shiftId:general,date:h.date,name:h.name,classification:h.classification,source:'test'})).changed) changed++;return changed}
@@ -50,6 +52,7 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     await assert.rejects(assignShift(db,employeeActor,{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-01-01',reason:'self'}),AccessDeniedError)
     await assert.rejects(assignShift(db,managerActor,{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-01-01',reason:'mgr'}),AccessDeniedError)
     await assert.rejects(assignShift(db,{...hrActor,aal:'aal1'},{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-01-01',reason:'x'}),AccessDeniedError)
+    await assert.rejects(assignShift(db,adminActor,{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-01-01',reason:' '}),(e:unknown)=>e instanceof ScheduleError && e.code==='reason_required')
     await assert.rejects(assignShift(db,hrActor,{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-01-01',reason:' '}),(e:unknown)=>e instanceof ScheduleError && e.code==='reason_required')
     await assignShift(db,hrActor,{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-01-01',reason:'Joined'})
     await assert.rejects(assignShift(db,hrActor,{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-01-01',reason:'dup'}),(e:unknown)=>e instanceof ScheduleError && e.status===409)
