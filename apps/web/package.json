@@ -1,6 +1,9 @@
 {
   "name": "elt-attendance-web",
   "private": true,
+  "scripts": {
+    "test:password-reset": "node --test --experimental-test-isolation=none recovery-helper.test.mjs recovery.test.mjs"
+  },
   "engines": {
     "node": "22.x"
   }

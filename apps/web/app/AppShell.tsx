@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useState, type FormEvent, type Re
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { SecondFactor } from './SecondFactor'
+import { ResetRequest } from './ResetRequest'
 
 type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
@@ -57,6 +58,7 @@ export function Icon({ name, size = 22 }: { name: keyof typeof icons, size?: num
 
 function SignIn({ auth }: { auth: SupabaseClient }) {
   const [creating, setCreating] = useState(false)
+  const [forgot, setForgot] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -80,6 +82,7 @@ function SignIn({ auth }: { auth: SupabaseClient }) {
   }
   return <div className="auth-screen"><div className="auth-card">
     <img src="/elt.png" alt="ELT Corporate" />
+    {forgot ? <ResetRequest initialEmail={email} onBack={() => { setForgot(false); setMessage('') }} /> : <>
     <h1>{creating ? 'Create your account' : 'Welcome back'}</h1>
     <p>{creating ? 'An admin approves new accounts before you can register your face.' : 'Sign in to see your attendance.'}</p>
     <form onSubmit={submit}>
@@ -89,9 +92,11 @@ function SignIn({ auth }: { auth: SupabaseClient }) {
       <button disabled={busy}>{busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</button>
     </form>
     {message && <p className="form-error" role="alert">{message}</p>}
-    <button type="button" className="link-button" onClick={() => { setCreating(value => !value); setMessage('') }}>
-      {creating ? 'I already have an account' : 'New here? Create an account'}
-    </button>
+      {!creating && <button type="button" className="link-button" onClick={() => { setForgot(true); setMessage('') }}>Forgot your password?</button>}
+      <button type="button" className="link-button" onClick={() => { setCreating(value => !value); setMessage('') }}>
+        {creating ? 'I already have an account' : 'New here? Create an account'}
+      </button>
+    </>}
   </div></div>
 }
 
@@ -108,13 +113,18 @@ const tabs = [
 ] as const
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const path = usePathname()
+  if (path === '/reset-password') return <>{children}</>
+  return <PortalShell path={path}>{children}</PortalShell>
+}
+
+function PortalShell({ children, path }: { children: ReactNode; path: string }) {
   const [auth, setAuth] = useState<SupabaseClient>()
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [account, setAccount] = useState<'checking' | 'pending' | 'approved' | 'error'>('checking')
   const [operator, setOperator] = useState(false)
   const [mfa, setMfa] = useState(false)
   const [recheck, setRecheck] = useState(0)
-  const path = usePathname()
   // The tab just tapped, so the pill moves immediately instead of waiting for the route to load.
   const [tapped, setTapped] = useState<string | null>(null)
   useEffect(() => setTapped(null), [path])
