@@ -27,14 +27,15 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)
     if (next.slice(0,7)!==today.slice(0,7)) {t.skip('No future date remains in current month');return}
-    const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID()
-    for (const [id,name] of [[employee,'Employee'],[manager,'Manager'],[stranger,'Stranger'],[hr,'HR']]) {
+    const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID(),admin=randomUUID()
+    for (const [id,name] of [[employee,'Employee'],[manager,'Manager'],[stranger,'Stranger'],[hr,'HR'],[admin,'Admin']]) {
       await a.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)',[id,name])
       await a.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)',
         ['issuer',id,id])
     }
     await a.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)',[manager,employee])
     await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')",[hr])
+    await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[admin])
     await a.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)',[employee,next])
     const subject=(id:string,aal?:string)=>({authProvider:'issuer',authSubject:id,aal})
     const employeeActor=await resolveAuthenticatedSubject(a,subject(employee))
@@ -42,6 +43,7 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const strangerActor=await resolveAuthenticatedSubject(a,subject(stranger))
     await assert.rejects(resolveAuthenticatedSubject(a,subject(hr)),AccessMfaRequiredError)
     const hrActor=await resolveAuthenticatedSubject(a,subject(hr,'aal2'))
+    const adminActor=await resolveAuthenticatedSubject(a,subject(admin,'aal1'))
     async function tx<T>(client:typeof a,work:()=>Promise<T>):Promise<T> {
       await client.query('BEGIN')
       try {const result=await work();await client.query('COMMIT');return result}
@@ -76,6 +78,8 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
       month:today.slice(0,7),credit:1,available:0,reserved:0,used:1})
     await assert.rejects(tx(a,()=>decidePaidLeave(a,managerActor,{id,decision:'REJECT',reason:'Late'})),
       (error:unknown)=>error instanceof LeaveError && error.code==='manager_cannot_override')
+    await assert.rejects(tx(a,()=>decidePaidLeave(a,adminActor,{id,decision:'REJECT'})),
+      (error:unknown)=>error instanceof LeaveError && error.code==='reason_required')
     await assert.rejects(tx(a,()=>decidePaidLeave(a,hrActor,{id,decision:'REJECT'})),
       (error:unknown)=>error instanceof LeaveError && error.code==='reason_required')
     await tx(a,()=>decidePaidLeave(a,hrActor,{id,decision:'REJECT',reason:'Schedule correction'}))

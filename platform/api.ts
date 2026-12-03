@@ -1,5 +1,5 @@
-// PURPOSE: Expose production kiosk commands and role-scoped, read-only portal receipts.
-import { AccessDeniedError, AccessMfaRequiredError, approveSignup, authorizeReceiptRead, listReadableEmployees, listSignupRequests, requestSignup, resolveAuthenticatedSubject } from '../features/access/access.ts'
+// PURPOSE: Route signed kiosk commands and authenticated portal actions.
+import { AccessDeniedError, AccessMfaRequiredError, approveSignup, authorizeReceiptRead, listAdminCandidates, listReadableEmployees, listSignupRequests, promoteAdmin, requestSignup, resolveAuthenticatedSubject } from '../features/access/access.ts'
 import { AttendanceActionOrderError, AttendanceConflictError, AttendanceOutTooSoonError, listPunchReceipts } from '../features/attendance/attendance.ts'
 import { BiometricsError, approveFaceEnrollment, cancelFaceEnrollment, claimFaceEnrollment, completeFaceEnrollment, enrollFace, fetchRoster, getFaceEnrollmentSessionStatus, getFaceEnrollmentStatus, issueChallenge, issueFaceEnrollmentCode, listFaceEnrollmentQueue, requestFaceReregistration, resetFaceRegistration } from '../features/biometrics/server.ts'
 import { CorrectionError, listEffectiveDays } from '../features/corrections/corrections.ts'
@@ -56,6 +56,15 @@ async function dispatch(request:Request, parts:string[]) {
     exactKeys(data,['displayName'])
     try { return json(await transaction(tx=>requestSignup(tx,subject,data.displayName))) }
     catch (err) { if (err instanceof RangeError) throw new HttpError(400,'invalid_name'); throw err }
+  }
+  if (request.method === 'GET' && parts.length === 2 && parts[0] === 'admin' && parts[1] === 'candidates') {
+    const subject = await portalIdentity(request)
+    return transaction(async tx=>json({candidates:await listAdminCandidates(tx,await resolveAuthenticatedSubject(tx,subject))}))
+  }
+  if (request.method === 'POST' && parts.length === 4 && parts[0] === 'admin' && parts[1] === 'employees' && parts[3] === 'promote') {
+    const employeeId = uuid(parts[2])
+    const subject = await portalIdentity(request)
+    return transaction(async tx=>json(await promoteAdmin(tx,await resolveAuthenticatedSubject(tx,subject),employeeId)))
   }
   if (request.method === 'GET' && parts.length === 2 && parts[0] === 'hr' && parts[1] === 'signups') {
     const subject = await portalIdentity(request)

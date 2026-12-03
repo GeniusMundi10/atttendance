@@ -15,7 +15,7 @@ function minutes(value:unknown,code:string):number {
 async function operator(client:QueryClient,actor:Actor):Promise<string> {
   const current=await verifiedActor(client,actor)
   const role=await client.query("SELECT 1 FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') FOR SHARE",[current.employeeId])
-  if (!role.rows.length || actor.aal!=='aal2') throw new AccessDeniedError()
+  if (!role.rows.length || (current.operatorRole!=='ADMIN' && actor.aal!=='aal2')) throw new AccessDeniedError()
   return current.employeeId
 }
 async function audit(client:QueryClient,actorId:string|null,action:string,subject:string,detail:object) {

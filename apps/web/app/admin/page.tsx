@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: HR/ADMIN workspace: attendance lookup (month, employee, day), new accounts, leave decisions, face registration approvals and resets.
+// PURPOSE: HR/ADMIN workspace for attendance, account and role approvals, leave, and face registration.
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
@@ -9,6 +9,7 @@ import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayR
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
 type Signup = { requestId: string, email: string, displayName: string, createdAt: string }
+type AdminCandidate = { employeeId: string, employeeCode: string, displayName: string, email: string | null, role: 'HR' | 'ADMIN' | null }
 type Employee = { employeeId: string, displayName: string }
 type Mode = 'month' | 'employee' | 'day'
 type Attendance = Record<string, { days: EffectiveDay[], punches: Receipt[] }>
@@ -69,8 +70,10 @@ function AttendanceLookup({ roster, attendance }: { roster: Employee[], attendan
 }
 
 export default function AdminPage() {
-  const { token, operator, requireMfa } = useAuth()
+  const { token, operator, operatorRole, requireMfa } = useAuth()
   const [signups, setSignups] = useState<Signup[]>([])
+  const [adminCandidates, setAdminCandidates] = useState<AdminCandidate[]>([])
+  const [promotionTarget, setPromotionTarget] = useState('')
   const [queue, setQueue] = useState<Queue | null>(null)
   const [roster, setRoster] = useState<Employee[]>([])
   const [attendance, setAttendance] = useState<Attendance | null>(null)
@@ -93,12 +96,13 @@ export default function AdminPage() {
       api<{ signups: Signup[] }>('/api/hr/signups', token, { signal }),
       api<Queue>('/api/hr/face-enrollment/queue', token, { signal }),
       api<{ employees: Employee[] }>('/api/employees', token, { signal }),
-    ]).then(([s, q, e]) => {
+      operatorRole === 'ADMIN' ? api<{ candidates: AdminCandidate[] }>('/api/admin/candidates', token, { signal }) : Promise.resolve({ candidates: [] }),
+    ]).then(([s, q, e, a]) => {
       if (signal.aborted) return
-      setSignups(s.signups); setQueue(q); setRoster(e.employees)
+      setSignups(s.signups); setQueue(q); setRoster(e.employees); setAdminCandidates(a.candidates)
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
-  }, [token, operator, reload])
+  }, [token, operator, operatorRole, reload])
   useEffect(() => {
     if (!roster.length) return
     const controller = new AbortController()
@@ -110,15 +114,21 @@ export default function AdminPage() {
     return () => controller.abort()
   }, [token, roster])
 
-  async function act(path: string, done: (result: Record<string, unknown>) => string, body?: unknown) {
-    if (busy) return
+  async function act(path: string, done: (result: Record<string, unknown>) => string, body?: unknown): Promise<boolean> {
+    if (busy) return false
     setBusy(true)
     setMessage('')
     try {
       const result = await api<Record<string, unknown>>(path, token, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
       setMessage(done(result))
       setReload(n => n + 1)
-    } catch (error) { fail(error, 'That action did not go through. Try again.') } finally { setBusy(false) }
+      return true
+    } catch (error) { fail(error, 'That action did not go through. Try again.'); return false } finally { setBusy(false) }
+  }
+  async function confirmPromotion() {
+    const target = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
+    if (!target || target.role === 'ADMIN') return
+    if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/promote', () => `${target.displayName} is now an admin. Ask them to refresh or sign in again.`)) setPromotionTarget('')
   }
   function reviewReset(event: FormEvent) {
     event.preventDefault()
@@ -133,6 +143,7 @@ export default function AdminPage() {
   const resetEmployeeName = roster.find(e => e.employeeId === resetEmployee)?.displayName
     ?? queue?.reregistrationRequests.find(r => r.employeeId === resetEmployee)?.displayName ?? resetEmployee
   const faceCount = (queue?.pendingApprovals.length ?? 0) + (queue?.reregistrationRequests.length ?? 0)
+  const promotee = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
 
   return <section className="admin">
     <h1>Admin</h1>
@@ -151,6 +162,21 @@ export default function AdminPage() {
         <button disabled={busy} onClick={() => void act('/api/hr/signups/' + encodeURIComponent(s.requestId) + '/approve', r => `${s.displayName} approved as ${String(r.employeeCode)}. They can register their face now.`)}>Approve</button>
       </li>)}</ul> : <p className="muted">No one is waiting.</p>}
     </div>
+
+    {operatorRole === 'ADMIN' && <div className="card">
+      <h2>Admin access</h2>
+      <p className="muted">Promote an approved account to admin.</p>
+      {adminCandidates.length ? <ul className="action-list">{adminCandidates.map(candidate => <li key={candidate.employeeId}>
+        <div><strong>{candidate.displayName} · {candidate.employeeCode}</strong><span className="muted">{candidate.email ?? 'Linked account'}{candidate.role === 'HR' ? ' · HR' : ''}</span></div>
+        {candidate.role === 'ADMIN' ? <span className="muted">Admin</span>
+          : <button disabled={busy} onClick={() => setPromotionTarget(candidate.employeeId)}>Make admin</button>}
+      </li>)}</ul> : <p className="muted">No other approved accounts.</p>}
+      {promotee && promotee.role !== 'ADMIN' && <div className="reset-confirmation">
+        <h3>Give {promotee.displayName} admin access?</h3>
+        <p>{promotee.employeeCode}{promotee.email ? ` · ${promotee.email}` : ''} will be able to approve accounts and manage attendance, leave, and face registration without an authenticator.</p>
+        <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
+      </div>}
+    </div>}
 
     <div className="admin-block">
       <h2>Leave requests</h2>
