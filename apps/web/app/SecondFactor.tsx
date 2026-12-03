@@ -2,7 +2,7 @@
 // PURPOSE: Let privileged portal users enroll or verify a Supabase TOTP authenticator.
 import { useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-export function SecondFactor({auth,onVerified}:{auth:SupabaseClient,onVerified:()=>void}) {
+export function SecondFactor({auth,onVerified,allowEnrollment=true}:{auth:SupabaseClient,onVerified:()=>void,allowEnrollment?:boolean}) {
   const [factor,setFactor]=useState('')
   const [qr,setQr]=useState('')
   const [code,setCode]=useState('')
@@ -14,6 +14,7 @@ export function SecondFactor({auth,onVerified}:{auth:SupabaseClient,onVerified:(
       const factors=await auth.auth.mfa.listFactors()
       if (factors.error) throw factors.error
       if (factors.data.totp[0]) {setFactor(factors.data.totp[0].id);return}
+      if (!allowEnrollment) { setMessage('No authenticator is enrolled for this account. Contact HR.'); return }
       const enrolled=await auth.auth.mfa.enroll({factorType:'totp',issuer:'ELT Corporate'})
       if (enrolled.error) throw enrolled.error
       setQr(enrolled.data.totp.qr_code);setFactor(enrolled.data.id)
