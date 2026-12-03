@@ -9,14 +9,17 @@ the transaction ends. A failure throws `AccessDeniedError`.
 
 After verifying a JWT signature, issuer, audience, expiry, and AAL, the server passes
 its trusted claims to `resolveAuthenticatedSubject(client,
-{ authProvider, authSubject, aal })`. Active HR/ADMIN operators require `aal2`;
-otherwise this call throws `AccessMfaRequiredError`. The returned actor carries
+{ authProvider, authSubject, aal })`. Active HR operators require `aal2`;
+ADMIN operators may use a verified password session (`aal1`). The returned actor carries
 the AAL and is passed to
 `authorizeReceiptRead(client, { actor, employeeId })`. Both deny inactive or
 unlinked employees. Roles and manager relationships come only from the database.
 `listReadableEmployees(client, actor, { limit, offset })` returns a bounded
 selector of authorized employees, including the actor. The default limit is 50
 and the maximum is 100.
+An active ADMIN can list linked accounts and promote another active account in
+the portal's **Admin access** section. The server rechecks the ADMIN role from
+`access_operator_roles` for each list and promotion request; HR cannot grant it.
 Configure `authProvider` to the verified issuer string; the exact value used in
 provisioning must match it.
 
@@ -24,7 +27,7 @@ Biometric enrollment uses `listActiveSiteAssignments(client, employeeId)` to
 return only active employee assignments to active sites as
 `{ siteId, siteName }[]`. HR reset code must call
 `authorizeFaceRegistrationReset(client, { actor, employeeId })` in its database
-transaction. It resolves the linked subject again, requires trusted `aal2`,
+transaction. It resolves the linked subject again, requires trusted `aal2` for HR,
 requires an active HR/ADMIN role from the database, and rejects managers,
 receipt readers, and inactive/unlinked actors. The target employee must exist.
 
@@ -36,7 +39,7 @@ node --experimental-strip-types features/access/provision.ts employee UUID DISPL
 node --experimental-strip-types features/access/provision.ts site UUID NAME
 node --experimental-strip-types features/access/provision.ts assign-site EMPLOYEE_UUID SITE_UUID
 node --experimental-strip-types features/access/provision.ts link-subject PROVIDER EMPLOYEE_UUID < SUBJECT_FILE
-node --experimental-strip-types features/access/provision.ts operator-role EMPLOYEE_UUID HR|ADMIN
+node --experimental-strip-types features/access/provision.ts operator-role EMPLOYEE_UUID HR|ADMIN   # first admin/offline recovery; later ADMIN grants use the portal
 node --experimental-strip-types features/access/provision.ts manager-report MANAGER_UUID REPORT_UUID
 node --experimental-strip-types features/access/provision.ts whatsapp EMPLOYEE_UUID +E164_NUMBER
 node --experimental-strip-types features/access/provision.ts approve-signup EMAIL   # first admin only; others are approved in the app

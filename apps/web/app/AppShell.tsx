@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: One Supabase session for the whole portal: password sign-in and sign-up, approval wait, admin second factor, and tab navigation.
+// PURPOSE: One Supabase session for password sign-in, approval wait, HR second factor, and portal navigation.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 
-type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, signOut: () => void, requireMfa: () => void }
+type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
 export function useAuth(): Auth {
   const value = useContext(AuthContext)
@@ -123,6 +123,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [account, setAccount] = useState<'checking' | 'pending' | 'approved' | 'error'>('checking')
   const [operator, setOperator] = useState(false)
+  const [operatorRole, setOperatorRole] = useState<'HR' | 'ADMIN' | null>(null)
   const [mfa, setMfa] = useState(false)
   const [recheck, setRecheck] = useState(0)
   // The tab just tapped, so the pill moves immediately instead of waiting for the route to load.
@@ -144,8 +145,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
     const displayName = typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : (session.user.email ?? 'Employee').split('@')[0]
-    api<{ state: 'pending' | 'approved', operator: boolean }>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) { setAccount(result.state); setOperator(result.operator) } })
+    api<{ state: 'pending' | 'approved', operator: boolean, role: 'HR' | 'ADMIN' | null }>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) { setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) } })
       .catch(() => { if (!controller.signal.aborted) setAccount('error') })
     return () => controller.abort()
   }, [token, recheck])
@@ -163,13 +164,13 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     <button onClick={() => setRecheck(n => n + 1)}>Check again</button>
     <button className="link-button" onClick={signOut}>Sign out</button>
   </Centered>
-  if (mfa) return <Centered>
-    <p>Admin accounts confirm sign-in with the 6-digit code from an authenticator app.</p>
+  if (mfa && operatorRole !== 'ADMIN') return <Centered>
+    <p>HR accounts confirm sign-in with the 6-digit code from an authenticator app.</p>
     <SecondFactor auth={auth} onVerified={() => { void auth.auth.refreshSession().then(({ data }) => { setSession(data.session); setMfa(false) }) }} />
     <button className="link-button" onClick={signOut}>Sign out</button>
   </Centered>
 
-  const value: Auth = { auth, token, email: session.user.email ?? '', operator, signOut, requireMfa: () => setMfa(true) }
+  const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, signOut, requireMfa: () => setMfa(true) }
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">

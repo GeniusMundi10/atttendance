@@ -17,6 +17,7 @@ export interface Actor {
   authProvider: string;
   authSubject: string;
   aal?: string;
+  operatorRole?: 'HR' | 'ADMIN' | null;
 }
 
 export interface ActiveSiteAssignment {
@@ -85,7 +86,7 @@ export async function resolveAuthenticatedSubject(
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject)) {
     throw new AccessDeniedError();
   }
-  const result = await client.query<{ employee_id: string; operator_role: string | null }>(
+  const result = await client.query<{ employee_id: string; operator_role: 'HR' | 'ADMIN' | null }>(
     `SELECT l.employee_id, r.role AS operator_role
        FROM access_subject_links l
        JOIN access_employees e ON e.id = l.employee_id
@@ -96,7 +97,7 @@ export async function resolveAuthenticatedSubject(
     [subject.authProvider, subject.authSubject],
   );
   if (result.rows.length !== 1) throw new AccessDeniedError();
-  if (result.rows[0]!.operator_role && subject.aal !== 'aal2') {
+  if (result.rows[0]!.operator_role === 'HR' && subject.aal !== 'aal2') {
     throw new AccessMfaRequiredError();
   }
   return {
@@ -104,6 +105,7 @@ export async function resolveAuthenticatedSubject(
     authProvider: subject.authProvider,
     authSubject: subject.authSubject,
     aal: subject.aal,
+    operatorRole: result.rows[0]!.operator_role,
   };
 }
 
@@ -134,13 +136,13 @@ export async function authorizeReceiptRead(
   if (result.rows.length !== 1) throw new AccessDeniedError();
 }
 
-/** Verify a linked HR/ADMIN actor with trusted AAL2 before a biometric reset. */
+/** Verify a linked operator before a biometric reset; HR requires trusted AAL2. */
 export async function authorizeFaceRegistrationReset(
   client: QueryClient,
   input: { actor: Actor; employeeId: string },
 ): Promise<void> {
   const actor = await resolveAuthenticatedSubject(client, input.actor);
-  if (actor.employeeId !== input.actor.employeeId || actor.aal !== 'aal2') {
+  if (actor.employeeId !== input.actor.employeeId || (actor.operatorRole !== 'ADMIN' && actor.aal !== 'aal2')) {
     throw new AccessDeniedError();
   }
   const result = await client.query(
@@ -154,15 +156,77 @@ export async function authorizeFaceRegistrationReset(
   if (result.rows.length !== 1) throw new AccessDeniedError();
 }
 
-/** Verify a linked HR/ADMIN actor with trusted AAL2 for HR work queues that have no single target employee. */
+/** Verify a linked operator for HR work queues; HR requires trusted AAL2. */
 export async function authorizeHrOperator(client: QueryClient, actor: Actor): Promise<void> {
   const resolved = await resolveAuthenticatedSubject(client, actor);
-  if (resolved.employeeId !== actor.employeeId || actor.aal !== 'aal2') throw new AccessDeniedError();
+  if (resolved.employeeId !== actor.employeeId || (resolved.operatorRole !== 'ADMIN' && actor.aal !== 'aal2')) throw new AccessDeniedError();
   const result = await client.query(
     `SELECT 1 FROM access_operator_roles WHERE employee_id = $1 AND active AND role IN ('HR', 'ADMIN')`,
     [actor.employeeId],
   );
   if (result.rows.length !== 1) throw new AccessDeniedError();
+}
+
+/** Role grants require a database-backed ADMIN actor, never a role from the token. */
+export async function authorizeAdmin(client: QueryClient, actor: Actor): Promise<Actor> {
+  const resolved = await resolveAuthenticatedSubject(client, actor);
+  if (resolved.employeeId !== actor.employeeId || resolved.operatorRole !== 'ADMIN') throw new AccessDeniedError();
+  const role = await client.query(
+    `SELECT 1 FROM access_operator_roles WHERE employee_id = $1 AND active AND role = 'ADMIN' FOR SHARE`,
+    [resolved.employeeId],
+  );
+  if (role.rows.length !== 1) throw new AccessDeniedError();
+  return resolved;
+}
+
+export interface AdminCandidate {
+  employeeId: string;
+  employeeCode: string;
+  displayName: string;
+  email: string | null;
+  role: 'HR' | 'ADMIN' | null;
+}
+
+/** List active linked accounts that an admin can review for promotion. */
+export async function listAdminCandidates(client: QueryClient, actor: Actor): Promise<AdminCandidate[]> {
+  const admin = await authorizeAdmin(client, actor);
+  const result = await client.query<{ employee_id: string; employee_code: string; display_name: string; email: string | null; role: 'HR' | 'ADMIN' | null }>(
+    `SELECT e.id AS employee_id, e.employee_code, e.display_name,
+            (SELECT s.email FROM access_signup_requests s WHERE s.employee_id = e.id ORDER BY s.created_at DESC LIMIT 1) AS email,
+            r.role
+       FROM access_employees e
+       LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
+      WHERE e.active AND e.id <> $1
+        AND EXISTS (SELECT 1 FROM access_subject_links l WHERE l.employee_id = e.id AND l.active)
+      ORDER BY e.display_name, e.employee_code LIMIT 200`,
+    [admin.employeeId],
+  );
+  return result.rows.map(row => ({ employeeId: row.employee_id, employeeCode: row.employee_code,
+    displayName: row.display_name, email: row.email, role: row.role }));
+}
+
+/** Promote another active linked account. Repeating the same grant is harmless. */
+export async function promoteAdmin(client: QueryClient, actor: Actor, employeeId: string): Promise<{ employeeId: string; employeeCode: string; role: 'ADMIN'; alreadyAdmin: boolean }> {
+  const admin = await authorizeAdmin(client, actor);
+  if (employeeId === admin.employeeId) throw new AccessDeniedError();
+  const target = await client.query<{ id: string; employee_code: string; role: 'HR' | 'ADMIN' | null }>(
+    `SELECT e.id, e.employee_code,
+            (SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active) AS role
+       FROM access_employees e
+       JOIN access_subject_links l ON l.employee_id = e.id AND l.active
+      WHERE e.id = $1 AND e.active
+      ORDER BY l.auth_provider, l.auth_subject LIMIT 1
+      FOR UPDATE OF e, l`,
+    [employeeId],
+  );
+  const row = target.rows[0];
+  if (!row) throw new AccessDeniedError();
+  await client.query(
+    `INSERT INTO access_operator_roles (employee_id, role) VALUES ($1, 'ADMIN')
+     ON CONFLICT (employee_id) DO UPDATE SET role = 'ADMIN', active = true`,
+    [employeeId],
+  );
+  return { employeeId, employeeCode: row.employee_code, role: 'ADMIN', alreadyAdmin: row.role === 'ADMIN' };
 }
 
 export interface ReadableEmployee {
@@ -217,18 +281,18 @@ export async function requestSignup(
   client: QueryClient,
   subject: VerifiedSubject & { email: string },
   displayName: unknown,
-): Promise<{ state: 'pending' | 'approved'; operator: boolean }> {
+): Promise<{ state: 'pending' | 'approved'; operator: boolean; role: 'HR' | 'ADMIN' | null }> {
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject) || !/^[^@\s]+@[^@\s]+$/.test(subject.email)) {
     throw new AccessDeniedError();
   }
-  const linked = await client.query<{ role: string | null }>(
+  const linked = await client.query<{ role: 'HR' | 'ADMIN' | null }>(
     `SELECT r.role FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
       WHERE l.auth_provider = $1 AND l.auth_subject = $2 AND l.active AND e.active`,
     [subject.authProvider, subject.authSubject],
   );
-  // `operator` only decides which tabs the app shows; every HR action re-checks role and MFA on the server.
-  if (linked.rows.length) return { state: 'approved', operator: linked.rows[0]!.role !== null };
+  // Portal role only controls the UI; every privileged action re-checks the database role on the server.
+  if (linked.rows.length) return { state: 'approved', operator: linked.rows[0]!.role !== null, role: linked.rows[0]!.role };
   const name = typeof displayName === 'string' ? displayName.trim() : '';
   if (name.length < 1 || name.length > 120) throw new RangeError('Invalid display name');
   await client.query(
@@ -236,7 +300,7 @@ export async function requestSignup(
      ON CONFLICT (auth_provider, auth_subject) DO NOTHING`,
     [subject.authProvider, subject.authSubject, subject.email, name],
   );
-  return { state: 'pending', operator: false };
+  return { state: 'pending', operator: false, role: null };
 }
 
 export async function listSignupRequests(client: QueryClient, actor: Actor): Promise<SignupRequest[]> {

@@ -45,8 +45,8 @@ The new project has the versioned app migrations and a fresh active site. Auth u
 ## Supabase Auth settings (dashboard, project `odfxtvdptvptbntndqsv`)
 
 1. Authentication → Sign In / Providers → Email: enabled, **password sign-in on**. Either keep **Confirm email off**, or turn it on only after adding a custom SMTP sender (Authentication → SMTP) — the built-in sender allows only a few emails per hour.
-2. URL Configuration: Site URL `https://atttendance-wine.vercel.app`; remove obsolete localhost and ngrok entries.
-3. Multi-factor: TOTP enabled (required for HR/ADMIN accounts).
+2. URL Configuration: Site URL `https://attendance.eltcorporate.com`; remove `localhost` and ngrok entries.
+3. Multi-factor: TOTP enabled (required for HR accounts; optional for ADMIN accounts).
 4. JWT signing: asymmetric keys (the server verifies tokens against the project JWKS).
 
 ## Release order
@@ -60,7 +60,7 @@ The new project has the versioned app migrations and a fresh active site. Auth u
    `node --experimental-strip-types features/biometrics/provision.ts register DEVICE_ID SITE_ID PUBLIC_KEY` with the ID and key the kiosk shows.
 7. **Employee app**: `ELT_PORTAL_URL=https://attendance.eltcorporate.com npm run mobile:sync`, then build a signed release in `apps/mobile/android` and publish it.
 8. **First admin**: sign up in the app, then on the server
-   `ACCESS_DATABASE_URL=… node --experimental-strip-types features/access/provision.ts approve-signup EMAIL` and `… operator-role EMPLOYEE_UUID ADMIN`. Everyone after that is approved from the app's **Admin** tab.
+   `ACCESS_DATABASE_URL=… node --experimental-strip-types features/access/provision.ts approve-signup EMAIL` and `… operator-role EMPLOYEE_UUID ADMIN`. Everyone after that is approved from the app's **Admin** tab; an ADMIN can promote another approved account in **Admin access**.
 9. **Sites and people**: create sites with `features/access/provision.ts site …`; staff sign up in the app and an admin approves them (approval assigns the first active site — see the note below). Add WhatsApp numbers with `provision.ts whatsapp EMPLOYEE_UUID +91…`.
 
 ## Production promotion
