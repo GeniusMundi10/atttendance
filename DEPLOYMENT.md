@@ -54,7 +54,7 @@ Use a stable staging branch URL in Supabase Vault so a new preview deployment on
    `node --experimental-strip-types features/biometrics/provision.ts register DEVICE_ID SITE_ID PUBLIC_KEY` with the ID and key the kiosk shows.
 7. **Employee app**: `ELT_PORTAL_URL=https://attendance.eltcorporate.com npm run mobile:sync`, then build a signed release in `apps/mobile/android` and publish it.
 8. **First admin**: sign up in the app, then on the server
-   `ACCESS_DATABASE_URL=… node --experimental-strip-types features/access/provision.ts approve-signup EMAIL` and `… operator-role EMPLOYEE_UUID ADMIN`. Everyone after that is approved from the app's **Admin** tab.
+   `ACCESS_DATABASE_URL=… node --experimental-strip-types features/access/provision.ts approve-signup EMAIL` and `… operator-role EMPLOYEE_UUID ADMIN`. Everyone after that is approved from the app's **Admin** tab; an ADMIN can promote another approved account in **Admin access**.
 9. **Sites and people**: create sites with `features/access/provision.ts site …`; staff sign up in the app and an admin approves them (approval assigns the first active site — see the note below). Add WhatsApp numbers with `provision.ts whatsapp EMPLOYEE_UUID +91…`.
 
 ## Production promotion
