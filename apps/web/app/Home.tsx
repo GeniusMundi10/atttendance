@@ -69,25 +69,27 @@ function AnalogClock() {
 }
 
 export function Home() {
-  const { token, requireMfa } = useAuth()
+  const { token, email, requireMfa } = useAuth()
   const [faceStatus, setFaceStatus] = useState<FaceEnrollmentStatus | null>(null)
   const [punches, setPunches] = useState<Receipt[] | null>(null)
   const [days, setDays] = useState<EffectiveDay[]>([])
   const [message, setMessage] = useState('')
+  const [historyError, setHistoryError] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
   const [enrollmentCode, setEnrollmentCode] = useState<LocalEnrollmentCode | null>(null)
   const [codeBusy, setCodeBusy] = useState(false)
   const [codeExpired, setCodeExpired] = useState(false)
   const [codeMessage, setCodeMessage] = useState('')
   const [faceReload, setFaceReload] = useState(0)
   const [now, setNow] = useState(() => Date.now())
-  const tokenRef = useRef(token)
-  tokenRef.current = token
+  const emailRef = useRef(email)
+  emailRef.current = email
 
   useEffect(() => {
-    // A new session never inherits another session's code.
+    // Another account never inherits this one's code; a token renewal keeps it.
     setEnrollmentCode(null)
     setFaceStatus(null)
-  }, [token])
+  }, [email])
   useEffect(() => {
     const controller = new AbortController()
     api<FaceEnrollmentStatus>('/api/me/face-enrollment', token, { signal: controller.signal })
@@ -95,27 +97,38 @@ export function Home() {
       .catch(error => {
         if (controller.signal.aborted) return
         if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()
-        else setMessage('Could not load your account. Pull to refresh.')
+        else setMessage('Could not load your account. Tap Refresh to try again.')
       })
     return () => controller.abort()
   }, [token, faceReload])
+
+  // No server polling: data reloads when the screen opens, when the employee returns to the app, or on a button tap.
+  const reload = () => setFaceReload(n => n + 1)
+  useEffect(() => {
+    const onReturn = () => { if (document.visibilityState === 'visible') reload() }
+    document.addEventListener('visibilitychange', onReturn)
+    return () => document.removeEventListener('visibilitychange', onReturn)
+  }, [])
 
   const employeeId = faceStatus?.employeeId
   useEffect(() => {
     if (!employeeId) return
     const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout>
-    async function refresh() {
-      try {
-        const data = await api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(employeeId!) + '/punches', token, { signal: controller.signal })
-        if (!controller.signal.aborted) { setPunches(data.punches); setDays(data.days) }
-      } catch { /* keep the last good state; the next poll retries */ }
-      finally { if (!controller.signal.aborted) timer = setTimeout(refresh, 5000) }
-    }
-    void refresh()
+    setRefreshing(true)
+    setHistoryError('')
+    setNow(Date.now())
+    api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(employeeId) + '/punches', token, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) { setPunches(data.punches); setDays(data.days) } })
+      // The last good history stays on screen.
+      .catch(() => { if (!controller.signal.aborted) setHistoryError('Could not update attendance. Tap Refresh to try again.') })
+      .finally(() => { if (!controller.signal.aborted) setRefreshing(false) })
+    return () => controller.abort()
+  }, [token, employeeId, faceReload])
+  // Local clock only, for the worked-time total.
+  useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 30000)
-    return () => { controller.abort(); clearTimeout(timer); clearInterval(tick) }
-  }, [token, employeeId])
+    return () => clearInterval(tick)
+  }, [])
 
   const visibleCode = enrollmentCode
   useEffect(() => {
@@ -133,13 +146,6 @@ export function Home() {
     const tick = setInterval(() => setNow(Date.now()), 1000)
     return () => { clearTimeout(timer); clearInterval(tick) }
   }, [visibleCode])
-  // Poll while waiting on someone else: admin approval, or the kiosk saving the face (then the code disappears).
-  const waiting = Boolean(visibleCode || faceStatus?.approvalPending)
-  useEffect(() => {
-    if (!waiting) return
-    const poll = setInterval(() => setFaceReload(n => n + 1), 5000)
-    return () => clearInterval(poll)
-  }, [waiting])
   useEffect(() => { if (faceStatus?.registered) setEnrollmentCode(null) }, [faceStatus?.registered])
 
   const sites = faceStatus?.eligibleSites ?? []
@@ -149,7 +155,7 @@ export function Home() {
 
   async function requestCode() {
     if (!faceStatus || faceStatus.registered || !faceStatus.registrationAvailable || !siteId || codeBusy) return
-    const requestToken = token
+    const requestToken = token, requester = email
     const reissue = Boolean(visibleCode || serverActiveCode)
     setEnrollmentCode(null)
     setCodeExpired(false)
@@ -157,15 +163,15 @@ export function Home() {
     setCodeBusy(true)
     try {
       const response = await api<IssuedCode>('/api/me/face-enrollment/codes', requestToken, { method: 'POST', body: JSON.stringify({ siteId, requestId: crypto.randomUUID(), reissue }) })
-      if (tokenRef.current !== requestToken) return
+      if (emailRef.current !== requester) return
       if (response.code && /^\d{6}$/.test(response.code)) setEnrollmentCode({ code: response.code, expiresAt: response.expiresAt, requestId: response.requestId })
       else setCodeMessage('A code is already active but can’t be shown again here. Tap “New code”.')
       setFaceReload(n => n + 1)
     } catch (error) {
-      if (tokenRef.current !== requestToken) return
+      if (emailRef.current !== requester) return
       if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()
       else setCodeMessage(error instanceof ApiError && codeErrors[error.code] ? codeErrors[error.code]! : 'Could not get a code. Try again.')
-    } finally { if (tokenRef.current === requestToken) setCodeBusy(false) }
+    } finally { if (emailRef.current === requester) setCodeBusy(false) }
   }
 
   const today = istDate(new Date(now))
@@ -184,7 +190,7 @@ export function Home() {
       </div>
       {firstName && <span className="avatar" aria-hidden="true">{firstName[0]!.toUpperCase()}</span>}
     </header>
-    {message && <p className="form-error" role="alert">{message}</p>}
+    {(message || historyError) && <p className="form-error" role="alert">{message || historyError}</p>}
 
     <div className={'card today-card' + (onDuty ? ' on' : '')} aria-live="polite">
       {onDuty && <><DutyStreams /><span className="duty-shade" aria-hidden="true" /></>}
@@ -197,6 +203,7 @@ export function Home() {
           : <><strong><span className="check" aria-hidden="true" />Checked out at {clock.format(new Date(last.recordedAt))}</strong><p>Total worked today: {duration(Date.parse(last.recordedAt) - Date.parse((firstIn ?? last).recordedAt))}</p></>}
       </div>
     </div>
+    <button type="button" className="link-button" onClick={reload} disabled={refreshing}><Icon name="refresh" size={16} /> {refreshing ? 'Refreshing…' : 'Refresh'}</button>
 
     {faceStatus && !faceStatus.registered && <div className="card setup">
       <div className="setup-head">
@@ -207,7 +214,7 @@ export function Home() {
         <li className="done"><span>1</span><div><strong>Account approved</strong></div></li>
         <li className={faceStatus.approvalPending ? 'current' : 'done'}><span>2</span><div>
           <strong>Face registration approved</strong>
-          {faceStatus.approvalPending && <p>Waiting for an admin. This page updates when they approve.</p>}
+          {faceStatus.approvalPending && <p>Waiting for an admin. Tap “Check again” after they approve.</p>}
         </div></li>
         {!visibleCode && <li className={faceStatus.approvalPending ? '' : 'current'}><span>3</span><div>
           <strong>Get a code and scan your face at the kiosk</strong>
@@ -229,6 +236,7 @@ export function Home() {
           <Icon name={visibleCode || serverActiveCode || codeExpired ? 'refresh' : 'code'} size={22} />{codeBusy ? 'Getting code…' : visibleCode || serverActiveCode || codeExpired ? 'New Code' : 'Get My Code'}
         </button>
       </div>}
+      {(faceStatus.approvalPending || visibleCode || serverActiveCode) && <button type="button" className="link-button" onClick={reload}>Check again</button>}
       {codeMessage && <p className="form-error code-message" role="status">{codeMessage}</p>}
     </div>}
     {faceStatus?.registered && <div className="card face-card">

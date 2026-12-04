@@ -207,6 +207,23 @@ export async function getPunchReceipt(
   return result.rows[0] ? receiptFromRow(result.rows[0]) : null;
 }
 
+/** Latest 50 receipts for each employee in one query, newest first. The caller authorizes every ID first. */
+export async function listPunchReceiptsByEmployee(
+  client: AttendanceTransaction,
+  employeeIds: string[],
+): Promise<Map<string, PunchReceipt[]>> {
+  employeeIds.forEach(requireUuid);
+  const result = await client.query(
+    `SELECT p.punch_id, p.employee_id, p.action, p.recorded_at FROM unnest($1::uuid[]) AS wanted(id)
+       CROSS JOIN LATERAL (SELECT punch_id, employee_id, action, recorded_at, sequence FROM attendance_punches
+         WHERE employee_id = wanted.id ORDER BY sequence DESC LIMIT 50) p
+     ORDER BY p.sequence DESC`,
+    [employeeIds],
+  );
+  const receipts = result.rows.map(receiptFromRow);
+  return new Map(employeeIds.map(id => [id, receipts.filter(receipt => receipt.employeeId === id)]));
+}
+
 /** Newest first, with sequence as the ordering key even when server timestamps tie. */
 export async function listPunchReceipts(
   client: AttendanceTransaction,

@@ -139,6 +139,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     return () => data.subscription.unsubscribe()
   }, [])
   const token = session?.access_token
+  const userId = session?.user.id
+  // Keyed on the person, not the token: a routine token renewal must not blank the app or lose typed text.
   useEffect(() => {
     setAccount('checking')
     if (!token || !session) return
@@ -149,7 +151,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
       .then(result => { if (!controller.signal.aborted) { setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) } })
       .catch(() => { if (!controller.signal.aborted) setAccount('error') })
     return () => controller.abort()
-  }, [token, recheck])
+  }, [userId, recheck])
 
   if (session === undefined) return <Centered><p>Loading…</p></Centered>
   if (!auth) return <Centered><h1>Not configured</h1><p>Sign-in has not been configured on this server. Contact HR.</p></Centered>
