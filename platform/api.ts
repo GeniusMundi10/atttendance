@@ -1,8 +1,8 @@
 // PURPOSE: Route signed kiosk commands and authenticated portal actions.
 import { AccessDeniedError, AccessMfaRequiredError, approveSignup, authorizeReceiptRead, listAdminCandidates, listReadableEmployees, listSignupRequests, promoteAdmin, requestSignup, resolveAuthenticatedSubject } from '../features/access/access.ts'
-import { AttendanceActionOrderError, AttendanceConflictError, AttendanceOutTooSoonError, listPunchReceipts } from '../features/attendance/attendance.ts'
+import { AttendanceActionOrderError, AttendanceConflictError, AttendanceOutTooSoonError, listPunchReceipts, listPunchReceiptsByEmployee } from '../features/attendance/attendance.ts'
 import { BiometricsError, approveFaceEnrollment, cancelFaceEnrollment, claimFaceEnrollment, completeFaceEnrollment, enrollFace, fetchRoster, getFaceEnrollmentSessionStatus, getFaceEnrollmentStatus, issueChallenge, issueFaceEnrollmentCode, listFaceEnrollmentQueue, requestFaceReregistration, resetFaceRegistration } from '../features/biometrics/server.ts'
-import { CorrectionError, listEffectiveDays } from '../features/corrections/corrections.ts'
+import { CorrectionError, listEffectiveDays, listEffectiveDaysByEmployee } from '../features/corrections/corrections.ts'
 import { correctionsApi } from '../features/corrections/http.ts'
 import { scheduleApi } from '../features/schedule/http.ts'
 import { ScheduleError } from '../features/schedule/schedule.ts'
@@ -123,6 +123,16 @@ async function dispatch(request:Request, parts:string[]) {
       case 'enrollment-cancel': return json(await transaction(tx=>cancelFaceEnrollment(tx,data,proof)))
       case 'punches': return json(await transaction(tx=>submitPunch(tx,data)))
     }
+  }
+  // One request for the whole readable team, so Admin never fans out into a request per employee.
+  if (request.method === 'GET' && parts.length === 2 && parts[0] === 'employees' && parts[1] === 'attendance') {
+    const subject = await portalIdentity(request)
+    return transaction(async tx=>{
+      const actor=await resolveAuthenticatedSubject(tx,subject)
+      const ids=(await listReadableEmployees(tx,actor,{limit:100})).map(employee=>employee.employeeId)
+      const punches=await listPunchReceiptsByEmployee(tx,ids), days=await listEffectiveDaysByEmployee(tx,ids)
+      return json({attendance:Object.fromEntries(ids.map(id=>[id,{punches:punches.get(id),days:days.get(id)}]))})
+    })
   }
   if (request.method === 'GET' && parts[0] === 'employees' && (parts.length === 1 || (parts.length === 3 && parts[2] === 'punches'))) {
     const subject = await portalIdentity(request)

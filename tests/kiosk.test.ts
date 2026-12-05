@@ -123,6 +123,19 @@ test('signed kiosk punch is committed once and readable only within the employee
   assert.deepEqual((await ok(await view(ids.hr,'aal2'))).punches,[receipt])
   assert.equal((await view(ids.other)).status,403)
   assert.equal((await view(undefined)).status,401)
+  // The team view returns exactly what the caller could read one employee at a time.
+  async function team(as:string,aal='aal1') {
+    const jwt=await new SignJWT({role:'authenticated',aal}).setProtectedHeader({alg:'ES256',kid:'integration'})
+      .setIssuer(issuer).setAudience('authenticated').setSubject(as).setExpirationTime('5m').sign(signing.privateKey)
+    return api(new Request('https://elt.example.invalid/api/employees/attendance',{headers:{authorization:'Bearer '+jwt}}),['employees','attendance'])
+  }
+  const single=await ok(await view(ids.employee))
+  assert.deepEqual((await ok(await team(ids.employee))).attendance,{[ids.employee]:single})
+  assert.equal((await team(ids.hr)).status,403)
+  const everyone=(await ok(await team(ids.hr,'aal2'))).attendance
+  assert.deepEqual(everyone[ids.employee],single)
+  assert.deepEqual(everyone[ids.other],{punches:[],days:[]})
+  assert.deepEqual(Object.keys((await ok(await team(ids.other))).attendance),[ids.other])
   // False check-out guard: an immediate OUT is refused with when the IN was recorded and how long to wait.
   const tooSoon=await rawPost('punches',await makePunch('OUT'))
   assert.equal(tooSoon.status,409)

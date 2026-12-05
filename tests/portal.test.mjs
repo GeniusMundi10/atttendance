@@ -13,10 +13,16 @@ test('the employee app keeps the account-wide face-enrollment contract',async()=
   assert.match(home,/api<FaceEnrollmentStatus>\('\/api\/me\/face-enrollment'/)
   assert.match(home,/api<IssuedCode>\('\/api\/me\/face-enrollment\/codes'/)
   assert.doesNotMatch(home,/\/api\/me\/face-enrollment[^'`]*selected/)
-  // A new session never inherits a code; an expired code is dropped.
-  assert.match(home,/setEnrollmentCode\(null\)\s*\n\s*setFaceStatus\(null\)\s*\n\s*\}, \[token\]\)/)
+  // Another account never inherits a code; an expired code is dropped.
+  assert.match(home,/setEnrollmentCode\(null\)\s*\n\s*setFaceStatus\(null\)\s*\n\s*\}, \[email\]\)/)
   assert.match(home,/setEnrollmentCode\(current => current\?\.requestId === requestId \? null : current\)/)
   for (const file of [home,admin,shell]) assert.doesNotMatch(file,/localStorage|sessionStorage/)
+  // Home never polls the server on a timer; it reloads on return to the app or a button tap.
+  assert.doesNotMatch(home,/set(Interval|Timeout)\([^\n]*(reload|setFaceReload|refresh)/)
+  assert.match(home,/addEventListener\('visibilitychange'/)
+  // A token renewal does not re-run the account check, and Admin loads team attendance in one request.
+  assert.match(shell,/\}, \[userId, recheck\]\)/)
+  assert.match(admin,/api<\{ attendance: Attendance \}>\('\/api\/employees\/attendance'/)
   assert.match(home,/className="face-code-visual" aria-hidden="true">\{Array\.from\(visibleCode\.code\)\.map\(\(digit, i\) => <span key=\{i\}>\{digit\}<\/span>\)\}<\/span>/)
   assert.match(home,/Array\.from\(visibleCode\.code\)\.join\(', '\)/)
   assert.match(home,/Valid for <strong>\{countdown\(Date\.parse\(visibleCode\.expiresAt\) - now\)\}<\/strong>/)

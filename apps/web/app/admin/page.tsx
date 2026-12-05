@@ -106,13 +106,12 @@ export default function AdminPage() {
   useEffect(() => {
     if (!roster.length) return
     const controller = new AbortController()
-    // ponytail: one request per employee (roster is capped at 100); add a bulk endpoint if the team outgrows that.
-    Promise.all(roster.map(e => api<{ days: EffectiveDay[], punches: Receipt[] }>('/api/employees/' + encodeURIComponent(e.employeeId) + '/punches', token, { signal: controller.signal })
-      .then(data => [e.employeeId, { days: data.days, punches: data.punches }] as const)))
-      .then(entries => { if (!controller.signal.aborted) setAttendance(Object.fromEntries(entries)) })
+    api<{ attendance: Attendance }>('/api/employees/attendance', token, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setAttendance(data.attendance) })
       .catch(error => { if (!controller.signal.aborted) fail(error, 'Could not load attendance.') })
     return () => controller.abort()
-  }, [token, roster])
+    // Keyed on the roster alone: a token renewal reloads the roster first, so this runs once, not twice.
+  }, [roster])
 
   async function act(path: string, done: (result: Record<string, unknown>) => string, body?: unknown): Promise<boolean> {
     if (busy) return false
