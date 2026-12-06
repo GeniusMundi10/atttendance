@@ -6,6 +6,7 @@ import { ApiError, Icon, api, useAuth } from './AppShell'
 import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
 import { useOnRefresh } from './PullToRefresh'
+import { FieldCard } from './field/FieldCard'
 
 type Receipt = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
 type EffectiveTime = { recordedAt: string, source: 'PUNCH' | 'APPROVED_CORRECTION' }
@@ -205,6 +206,7 @@ export function Home() {
           : <><strong><span className="check" aria-hidden="true" />Checked out at {clock.format(new Date(last.recordedAt))}</strong><p>Total worked today: {duration(Date.parse(last.recordedAt) - Date.parse((firstIn ?? last).recordedAt))}</p></>}
       </div>
     </div>
+    <FieldCard />
     <button type="button" className="link-button" onClick={reload} disabled={refreshing}><Icon name="refresh" size={16} /> {refreshing ? 'Refreshing…' : 'Refresh'}</button>
 
     {faceStatus && !faceStatus.registered && <div className="card setup">
