@@ -10,6 +10,7 @@ type Fix = { latitude: number, longitude: number, accuracyM: number, fixAt: stri
 type Plugin = { current(): Promise<Fix> }
 type Punch = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
 type Grant = { startsOn: string, endsOn: string }
+type Access = 'FIELD' | 'WFH' | null
 
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
@@ -21,7 +22,8 @@ const locationErrors: Record<string, string> = {
 
 export default function Page() {
   const { token } = useAuth()
-  const [grant, setGrant] = useState<Grant | null | undefined>(undefined)
+  const [grant, setGrant] = useState<Grant | null>(null)
+  const [access, setAccess] = useState<Access | undefined>(undefined)
   const [punches, setPunches] = useState<Punch[]>([])
   const [message, setMessage] = useState('')
   const [receipt, setReceipt] = useState('')
@@ -33,10 +35,10 @@ export default function Page() {
   useEffect(() => {
     const c = new AbortController()
     Promise.all([
-      api<{ grant: Grant | null }>('/api/field/me', token, { signal: c.signal }),
+      api<{ grant: Grant | null, access: Access }>('/api/field/me', token, { signal: c.signal }),
       api<{ punches: Punch[] }>('/api/field/punches', token, { signal: c.signal }),
       nextAction(token, c.signal),
-    ]).then(([me, p, a]) => { setGrant(me.grant); setPunches(p.punches); setNext(a) })
+    ]).then(([me, p, a]) => { setGrant(me.grant); setAccess(me.access); setPunches(p.punches); setNext(a) })
       .catch(() => { if (!c.signal.aborted) setMessage('Could not load field attendance. Pull down to try again.') })
     return () => c.abort()
   }, [token, n])
@@ -73,16 +75,16 @@ export default function Page() {
   }
 
   return <section className="home">
-    <h1>Field attendance</h1>
-    {grant === undefined ? <p className="muted">{message || 'Loading…'}</p>
-      : !grant ? <p className="muted">You do not have field attendance today.</p>
+    <h1>{access === 'WFH' ? 'Work from home' : 'Field'} attendance</h1>
+    {access === undefined ? <p className="muted">{message || 'Loading…'}</p>
+      : !access ? <p className="muted">You do not have field attendance today.</p>
       : <div className="card">
-        <p className="muted">Allowed {day.format(new Date(grant.startsOn + 'T00:00:00+05:30'))} to {day.format(new Date(grant.endsOn + 'T00:00:00+05:30'))}.</p>
+        {grant && <p className="muted">Allowed {day.format(new Date(grant.startsOn + 'T00:00:00+05:30'))} to {day.format(new Date(grant.endsOn + 'T00:00:00+05:30'))}.</p>}
         <button type="button" className="field-big" disabled={busy} onClick={() => void go()}>{busy ? 'Getting location…' : next === 'IN' ? 'Check in here' : 'Check out here'}</button>
         {receipt && <p role="status"><strong>{receipt}</strong></p>}
         {message && <p className="form-error" role="alert">{message}</p>}
       </div>}
-    {grant && <><h2>Today</h2>
+    {access && <><h2>Today</h2>
       {punches.length ? punches.map(p => <p key={p.punchId} className="field-row"><strong>{p.action}</strong> {clock.format(new Date(p.recordedAt))}</p>) : <p className="muted">No field punches yet.</p>}</>}
   </section>
 }
