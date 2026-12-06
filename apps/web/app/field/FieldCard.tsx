@@ -6,6 +6,14 @@ import { Icon, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import './field.css'
 
+/** Next action from the employee's latest punch of any source (kiosk or field), read the way Home reads it. */
+export async function nextAction(token: string, signal: AbortSignal): Promise<'IN' | 'OUT'> {
+  const { employeeId } = await api<{ employeeId: string }>('/api/me/face-enrollment', token, { signal })
+  const { punches } = await api<{ punches: { action: 'IN' | 'OUT', recordedAt: string }[] }>('/api/employees/' + encodeURIComponent(employeeId) + '/punches', token, { signal })
+  const last = punches.reduce<typeof punches[number] | null>((a, p) => !a || p.recordedAt > a.recordedAt ? p : a, null)
+  return last?.action === 'IN' ? 'OUT' : 'IN'
+}
+
 export function FieldCard() {
   const { token } = useAuth()
   const [next, setNext] = useState<'IN' | 'OUT' | null>(null)
@@ -16,8 +24,7 @@ export function FieldCard() {
     ;(async () => {
       const me = await api<{ grant: unknown }>('/api/field/me', token, { signal: c.signal })
       if (!me.grant) return setNext(null)
-      const { punches } = await api<{ punches: { action: 'IN' | 'OUT' }[] }>('/api/field/punches', token, { signal: c.signal })
-      setNext(punches[0]?.action === 'IN' ? 'OUT' : 'IN') // newest first
+      setNext(await nextAction(token, c.signal))
     })().catch(() => { if (!c.signal.aborted) setNext(null) })
     return () => c.abort()
   }, [token, n])

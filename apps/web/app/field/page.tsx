@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
+import { nextAction } from './FieldCard'
 import './field.css'
 
 type Fix = { latitude: number, longitude: number, accuracyM: number, fixAt: string, mock: boolean }
@@ -24,6 +25,7 @@ export default function Page() {
   const [punches, setPunches] = useState<Punch[]>([])
   const [message, setMessage] = useState('')
   const [receipt, setReceipt] = useState('')
+  const [next, setNext] = useState<'IN' | 'OUT'>('IN')
   const [busy, setBusy] = useState(false)
   const [n, setN] = useState(0)
   const retry = useRef<{ action: string, id: string } | null>(null)
@@ -33,12 +35,11 @@ export default function Page() {
     Promise.all([
       api<{ grant: Grant | null }>('/api/field/me', token, { signal: c.signal }),
       api<{ punches: Punch[] }>('/api/field/punches', token, { signal: c.signal }),
-    ]).then(([me, p]) => { setGrant(me.grant); setPunches(p.punches) })
+      nextAction(token, c.signal),
+    ]).then(([me, p, a]) => { setGrant(me.grant); setPunches(p.punches); setNext(a) })
       .catch(() => { if (!c.signal.aborted) setMessage('Could not load field attendance. Pull down to try again.') })
     return () => c.abort()
   }, [token, n])
-
-  const next: 'IN' | 'OUT' = punches[0]?.action === 'IN' ? 'OUT' : 'IN' // newest first
 
   async function go() {
     setMessage(''); setReceipt('')
@@ -62,6 +63,7 @@ export default function Page() {
       if (e.code === 'ATTENDANCE_ACTION_ORDER') {
         const exp = e.data.expectedAction === 'IN' ? 'in' : 'out', at = typeof e.data.lastRecordedAt === 'string' ? ` at ${clock.format(new Date(e.data.lastRecordedAt))}` : ''
         retry.current = null
+        setNext(e.data.expectedAction === 'IN' ? 'IN' : 'OUT')
         setMessage(`You already checked ${exp === 'in' ? 'out' : 'in'}${at}. Next is check ${exp}.`); setN(v => v + 1)
       } else if (e.code === 'ATTENDANCE_OUT_TOO_SOON') setMessage(`Too soon to check out. Try again in ${Math.ceil(Number(e.data.waitSeconds) || 1)} seconds.`)
       else if (e.code === 'field_not_allowed') setMessage('You do not have field attendance today.')
