@@ -1,4 +1,8 @@
+// PURPOSE: Build the employee app; release signing comes only from ELT_PORTAL_* environment variables.
 apply plugin: 'com.android.application'
+
+def signingNames = ['ELT_PORTAL_KEYSTORE_FILE', 'ELT_PORTAL_KEYSTORE_PASSWORD', 'ELT_PORTAL_KEY_ALIAS', 'ELT_PORTAL_KEY_PASSWORD']
+def signingConfigured = signingNames.every { !(System.getenv(it) ?: '').isBlank() }
 
 android {
     namespace = "com.elt.attendance.portal"
@@ -16,8 +20,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (signingConfigured) {
+            release {
+                storeFile file(System.getenv('ELT_PORTAL_KEYSTORE_FILE'))
+                storePassword System.getenv('ELT_PORTAL_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ELT_PORTAL_KEY_ALIAS')
+                keyPassword System.getenv('ELT_PORTAL_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (signingConfigured) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
