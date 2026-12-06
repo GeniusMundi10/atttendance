@@ -57,3 +57,7 @@ Feature test command: `node --experimental-strip-types --test --experimental-tes
 Set `ACCESS_TEST_DATABASE_URL` to a dedicated PostgreSQL test database to run
 the database tests. Each run creates and drops an isolated schema with synthetic
 identities. Without that variable, the database test is reported as skipped.
+
+## Profile
+
+`004_profile.sql` adds department, birth date and photo paths to `access_employees`. `profile.ts` serves profile, photo upload/confirm and directory (`/api/profile/` via `http.ts`); the directory exposes only `MM-DD` birthdays. Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/profile.test.ts` with `ACCESS_TEST_DATABASE_URL` set. Real storage calls are not covered.
