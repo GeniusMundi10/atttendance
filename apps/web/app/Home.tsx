@@ -2,7 +2,7 @@
 // PURPOSE: Employee home: today's punch status, the step-by-step face registration flow, and the last few days.
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ApiError, Icon, api, useAuth, useLive } from './AppShell'
+import { ApiError, Icon, api, cached, useAuth, useLive } from './AppShell'
 import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
 import { useOnRefresh } from './PullToRefresh'
@@ -73,9 +73,12 @@ function AnalogClock() {
 
 export function Home() {
   const { token, email, requireMfa } = useAuth()
-  const [faceStatus, setFaceStatus] = useState<FaceEnrollmentStatus | null>(null)
-  const [punches, setPunches] = useState<Receipt[] | null>(null)
-  const [days, setDays] = useState<EffectiveDay[]>([])
+  // Coming back to Home draws the last answers straight away; requests only go out once something changed.
+  const historyPath = (id: string) => '/api/employees/' + encodeURIComponent(id) + '/punches'
+  const [faceStatus, setFaceStatus] = useState<FaceEnrollmentStatus | null>(() => cached<FaceEnrollmentStatus>('/api/me/face-enrollment') ?? null)
+  const [remembered] = useState(() => faceStatus?.employeeId ? cached<{ punches: Receipt[], days: EffectiveDay[] }>(historyPath(faceStatus.employeeId)) : undefined)
+  const [punches, setPunches] = useState<Receipt[] | null>(remembered?.punches ?? null)
+  const [days, setDays] = useState<EffectiveDay[]>(remembered?.days ?? [])
   const [message, setMessage] = useState('')
   const [historyError, setHistoryError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
@@ -90,9 +93,12 @@ export function Home() {
   const [now, setNow] = useState(() => Date.now())
   const emailRef = useRef(email)
   emailRef.current = email
+  const shownEmail = useRef(email)
 
   useEffect(() => {
-    // Another account never inherits this one's code; a token renewal keeps it.
+    // Another account never inherits this one's code; a token renewal or reopening Home keeps it.
+    if (shownEmail.current === email) return
+    shownEmail.current = email
     setEnrollmentCode(null)
     setFaceStatus(null)
   }, [email])
@@ -108,7 +114,7 @@ export function Home() {
     return () => controller.abort()
   }, [token, faceReload, faceLive])
 
-  // No server polling: data reloads when the screen opens, when the employee returns to the app, or on a button tap.
+  // No server polling: data reloads on a live signal, when the employee returns to the app, or on a button tap.
   const reload = () => setFaceReload(n => n + 1)
   useOnRefresh(reload)
   useLive(['face'], () => setFaceLive(n => n + 1))
@@ -123,11 +129,11 @@ export function Home() {
   useEffect(() => {
     if (!employeeId) return
     const controller = new AbortController()
-    if (!quiet.current) setRefreshing(true)
+    if (!quiet.current && !cached(historyPath(employeeId))) setRefreshing(true)
     quiet.current = false
     setHistoryError('')
     setNow(Date.now())
-    api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(employeeId) + '/punches', token, { signal: controller.signal })
+    api<{ punches: Receipt[], days: EffectiveDay[] }>(historyPath(employeeId), token, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) { setPunches(data.punches); setDays(data.days) } })
       // The last good history stays on screen.
       .catch(() => { if (!controller.signal.aborted) setHistoryError('Could not update attendance. Tap Refresh to try again.') })

@@ -106,7 +106,10 @@ test('live updates join private channels and reload only the section that change
   assert.match(shell,/config: \{ private: true \}/)
   assert.match(shell,/\{ event: 'changed' \}/)
   assert.match(shell,/user:\$\{userId\}`, \.\.\.\(operator \? \['ops'\]/)
-  assert.match(shell,/clearApiCache\(\); latest\.current\.reload\(\)/)
+  // A signal drops only the remembered answers its kind can affect, before any section reloads.
+  assert.match(shell,/if \(LIVE_PATHS\[kind\]\?\.some\(prefix => path\.startsWith\(prefix\)\)\) cache\.delete\(path\)\s*if \(document\.visibilityState === 'visible'\) liveListeners/)
+  // Home draws the last answers at once instead of starting from Loading.
+  assert.match(await source('Home.tsx'),/useState<FaceEnrollmentStatus \| null>\(\(\) => cached<FaceEnrollmentStatus>\('\/api\/me\/face-enrollment'\)/)
   for (const kind of ['punch','signup','face','correction']) assert.ok(admin.includes(`useLive(['${kind}']`),kind)
   for (const file of ['Home.tsx','leave/LeavePortal.tsx','corrections/page.tsx','admin/OnboardingRow.tsx','admin/DocumentsReview.tsx'])
     assert.match(await source(file),/useLive\(/,file)

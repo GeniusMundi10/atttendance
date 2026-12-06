@@ -31,28 +31,46 @@ async function send<T>(path: string, token: string, init: RequestInit): Promise<
   return data as T
 }
 
-// GETs are shared for a short while: screens that ask for the same thing (Admin cards, back-and-forth navigation)
-// get one request. Any write, pull-to-refresh, returning to the app or a change of person empties it.
-const FRESH_MS = 30_000
-const cache = new Map<string, { at: number, data: Promise<unknown> }>()
+// GET answers stay in memory so revisiting a screen paints at once with no request. They are dropped when they can
+// have changed: a live signal of their kind, any write, pull-to-refresh, returning to the app, or a change of person.
+// The age limit is only a backstop for data that has no signal (schedules, profiles).
+const FRESH_MS = 5 * 60_000
+const cache = new Map<string, { at: number, data: Promise<unknown>, value?: unknown }>()
 export function clearApiCache() { cache.clear() }
+/** The last answer for `path`, if it is still in memory; lets a screen draw before its effect runs. */
+export function cached<T>(path: string): T | undefined {
+  const hit = cache.get(path)
+  return hit && Date.now() - hit.at <= FRESH_MS ? hit.value as T | undefined : undefined
+}
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cache.clear() })
 
 // Live updates: the database sends only a signal {kind}; the section that cares re-reads its own data through the API.
 export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding'
 const liveListeners = new Set<(kind: LiveKind) => void>()
+// Which remembered answers each kind of change can affect; everything else stays.
+const LIVE_PATHS: Record<LiveKind, string[]> = {
+  punch: ['/api/employees/', '/api/field/'],
+  leave: ['/api/leave/'],
+  correction: ['/api/corrections/', '/api/employees/'],
+  signup: ['/api/hr/signups', '/api/admin/candidates', '/api/employees-admin'],
+  face: ['/api/me/face-enrollment', '/api/hr/face-enrollment', '/api/employees-admin', '/api/onboarding/'],
+  document: ['/api/documents/', '/api/onboarding/'],
+  onboarding: ['/api/onboarding/'],
+}
 // A hidden tab ignores signals: coming back clears the cache and every screen reloads itself.
 const dispatchLive = (message: { payload?: { kind?: unknown } }) => {
-  if (document.visibilityState === 'visible') liveListeners.forEach(listener => listener(message.payload?.kind as LiveKind))
+  const kind = message.payload?.kind as LiveKind
+  for (const path of cache.keys()) if (LIVE_PATHS[kind]?.some(prefix => path.startsWith(prefix))) cache.delete(path)
+  if (document.visibilityState === 'visible') liveListeners.forEach(listener => listener(kind))
 }
 
-/** Run `reload` after a signal of one of `kinds`, at most once per `minGapMs` (a trailing call covers signals inside the gap). The GET cache is emptied first. */
+/** Run `reload` after a signal of one of `kinds`, at most once per `minGapMs` (a trailing call covers signals inside the gap). The signal already dropped the affected answers, so `reload` reads fresh data. */
 export function useLive(kinds: LiveKind[], reload: () => void, minGapMs = 3000) {
   const latest = useRef({ kinds, reload })
   useEffect(() => { latest.current = { kinds, reload } })
   useEffect(() => {
     let last = 0, timer: ReturnType<typeof setTimeout> | undefined
-    const run = () => { timer = undefined; last = Date.now(); clearApiCache(); latest.current.reload() }
+    const run = () => { timer = undefined; last = Date.now(); latest.current.reload() }
     const listener = (kind: LiveKind) => {
       if (timer || !latest.current.kinds.includes(kind)) return
       const wait = last + minGapMs - Date.now()
@@ -68,8 +86,8 @@ export async function api<T>(path: string, token: string, init: RequestInit = {}
   if ((init.method ?? 'GET').toUpperCase() !== 'GET') { try { return await send<T>(path, token, init) } finally { cache.clear() } }
   let hit = cache.get(path)
   if (!hit || Date.now() - hit.at > FRESH_MS) {
-    const entry = { at: Date.now(), data: send<unknown>(path, token, { ...init, signal: undefined }) }
-    entry.data.catch(() => { if (cache.get(path) === entry) cache.delete(path) })
+    const entry: { at: number, data: Promise<unknown>, value?: unknown } = { at: Date.now(), data: send<unknown>(path, token, { ...init, signal: undefined }) }
+    entry.data.then(value => { entry.value = value }, () => { if (cache.get(path) === entry) cache.delete(path) })
     cache.set(path, hit = entry)
   }
   const signal = init.signal
