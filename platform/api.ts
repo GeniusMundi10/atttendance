@@ -5,6 +5,8 @@ import { BiometricsError, approveFaceEnrollment, cancelFaceEnrollment, claimFace
 import { CorrectionError, listEffectiveDays, listEffectiveDaysByEmployee } from '../features/corrections/corrections.ts'
 import { correctionsApi } from '../features/corrections/http.ts'
 import { profileApi } from '../features/access/http.ts'
+import { fieldApi } from '../features/attendance/http.ts'
+import { documentsApi } from '../features/documents/http.ts'
 import { scheduleApi } from '../features/schedule/http.ts'
 import { ScheduleError } from '../features/schedule/schedule.ts'
 import { portalIdentity } from './auth.ts'
@@ -26,6 +28,8 @@ async function dispatch(request:Request, parts:string[]) {
   if (parts[0] === 'corrections') return correctionsApi(request, parts.slice(1))
   if (parts[0] === 'schedule') return scheduleApi(request, parts.slice(1))
   if (parts[0] === 'profile') return profileApi(request, parts.slice(1))
+  if (parts[0] === 'field') return fieldApi(request, parts.slice(1))
+  if (parts[0] === 'documents') return documentsApi(request, parts.slice(1))
   if (request.method === 'GET' && parts.length === 2 && parts[0] === 'me' && parts[1] === 'face-enrollment') {
     const subject = await portalIdentity(request)
     return transaction(async tx=>{

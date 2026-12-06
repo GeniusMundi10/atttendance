@@ -10,7 +10,7 @@ export async function migrate(pool: Pool, root = resolve('features')) {
   return transaction(async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('elt_schema_migrations'))")
     await client.query('CREATE TABLE IF NOT EXISTS elt_schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())')
-    for (const feature of ['access', 'leave', 'schedule', 'biometrics', 'attendance', 'corrections']) {
+    for (const feature of ['access', 'leave', 'schedule', 'biometrics', 'attendance', 'corrections', 'documents']) {
       const dir = join(root,feature,'migrations')
       const files = (await readdir(dir)).filter(file => file.endsWith('.sql')).sort()
       if (!files.length) throw new Error('Missing migrations for ' + feature)
@@ -37,9 +37,10 @@ export async function migrate(pool: Pool, root = resolve('features')) {
           'access_employee_sites','access_subject_links','access_signup_requests','access_operator_roles','access_manager_reports',
           'kiosk_biometric_devices','kiosk_biometric_requests','kiosk_biometric_challenges',
           'kiosk_face_templates','kiosk_face_enrollment_codes','kiosk_face_registrations','kiosk_face_enrollment_requests',
-          'kiosk_face_enrollment_limits','kiosk_face_registration_resets','kiosk_face_reregistration_requests','attendance_punches','attendance_audit','attendance_outbox',
+          'kiosk_face_enrollment_limits','kiosk_face_registration_resets','kiosk_face_reregistration_requests','attendance_punches','attendance_audit','attendance_outbox','attendance_field_grants','attendance_field_punches',
           'correction_requests','correction_days','leave_work_dates','leave_balances','leave_requests','leave_decisions',
-          'schedule_shifts','schedule_holidays','schedule_assignments','schedule_audit']
+          'schedule_shifts','schedule_holidays','schedule_assignments','schedule_audit',
+          'document_types','employee_documents','document_audit']
         LOOP
           EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
           EXECUTE format('REVOKE ALL ON TABLE %I FROM PUBLIC', t);
