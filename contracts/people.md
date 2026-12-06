@@ -85,7 +85,7 @@ export type EmployeeDocument = { id: string, employeeId: string, type: string, s
   fileKind: 'pdf'|'jpeg'|'png', expiresOn: string | null, reason: string | null, createdAt: string, decidedAt: string | null }
 export async function requiredDocumentsStatus(client, employeeIds: string[]): Promise<Map<string, { required: number, verified: number, missing: string[] }>> // no auth
 ```
-Access: an employee uploads, lists and views only their own, and only non-`hr_only` types. Operators upload any type for anyone, list, view, verify and reject. Every operator view of someone else's file writes a `VIEW` audit row before the link is issued. Uploading a type that already has a `PENDING|VERIFIED` row marks the old one `REPLACED` (needs `replaceNote` when it was `VERIFIED`) and audits `REPLACE`.
+Access: an employee lists and views only their own files (including `hr_only` letters HR uploaded for them) and uploads only non-`hr_only` types. Operators upload any type for anyone, list, view, verify and reject. Every operator view of someone else's file writes a `VIEW` audit row before the link is issued. Signed upload links are created without `x-upsert`, so a confirmed object cannot be overwritten through its old link. Uploading a type that already has a `PENDING|VERIFIED` row marks the old one `REPLACED` (needs `replaceNote` when it was `VERIFIED`) and audits `REPLACE`.
 
 `features/documents/http.ts` → `documentsApi`, under `/api/documents/`:
 | Method path | Body | Response |
