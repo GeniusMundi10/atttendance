@@ -2,7 +2,7 @@
 // PURPOSE: Searchable, paged list of employees for Admin; each row opens that person's page.
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Icon, api, useAuth } from '../AppShell'
+import { Icon, api, cached, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
 import { WORK_LABELS, type EmployeeRow } from './people-types'
@@ -16,8 +16,10 @@ export function PeopleList() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active')
   const [department, setDepartment] = useState('')
-  const [rows, setRows] = useState<EmployeeRow[] | null>(null)
-  const [total, setTotal] = useState(0)
+  // The default list (no search, Active, every department) comes back from memory on a revisit.
+  const first = cached<{ employees: EmployeeRow[], total: number }>('/api/employees-admin/?' + new URLSearchParams({ q: '', status: 'active', department: '', offset: '0' }))
+  const [rows, setRows] = useState<EmployeeRow[] | null>(first?.employees ?? null)
+  const [total, setTotal] = useState(first?.total ?? 0)
   const [message, setMessage] = useState('')
   const [n, setN] = useState(0)
   useEffect(() => { const t = setTimeout(() => setQ(input.trim()), 300); return () => clearTimeout(t) }, [input])

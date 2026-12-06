@@ -3,7 +3,7 @@
 import { ViewTransition, startTransition, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
 import './polish.css'
-import { ApiError, Icon, api, useAuth, useLive } from '../AppShell'
+import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
 import { duration } from '../Home'
 import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
 import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
@@ -36,6 +36,7 @@ const monthShort = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'num
 const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 const dateChip = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const timeOnly = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+let lastUpdated = '' // when the queues last loaded, so a revisit shows it at once
 const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' | 'list' }[] = [
   { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', icon: 'fix' },
   { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
@@ -144,17 +145,18 @@ function RequestCard({ icon, name, sub, tag, index, open, leaving, stale, onTogg
 
 export default function AdminPage() {
   const { token, operator, operatorRole, requireMfa } = useAuth()
-  const [signups, setSignups] = useState<Signup[]>([])
-  const [adminCandidates, setAdminCandidates] = useState<AdminCandidate[]>([])
+  // Every section starts from its last answer in memory (see AppShell's cache), so a revisit paints filled in.
+  const [signups, setSignups] = useState<Signup[]>(() => cached<{ signups: Signup[] }>('/api/hr/signups')?.signups ?? [])
+  const [adminCandidates, setAdminCandidates] = useState<AdminCandidate[]>(() => cached<{ candidates: AdminCandidate[] }>('/api/admin/candidates')?.candidates ?? [])
   const [promotionTarget, setPromotionTarget] = useState('')
-  const [queue, setQueue] = useState<Queue | null>(null)
-  const [roster, setRoster] = useState<Employee[]>([])
-  const [attendance, setAttendance] = useState<Attendance | null>(null)
-  const [team, setTeam] = useState<Record<string, TeamDay>>({})
-  const [graceShifts, setGraceShifts] = useState<{ shiftId: string, name: string, startTime: string, graceMinutes: number }[]>([])
+  const [queue, setQueue] = useState<Queue | null>(() => cached<Queue>('/api/hr/face-enrollment/queue') ?? null)
+  const [roster, setRoster] = useState<Employee[]>(() => cached<{ employees: Employee[] }>('/api/employees')?.employees ?? [])
+  const [attendance, setAttendance] = useState<Attendance | null>(() => cached<{ attendance: Attendance }>('/api/employees/attendance')?.attendance ?? null)
+  const [team, setTeam] = useState<Record<string, TeamDay>>(() => cached<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday())?.team ?? {})
+  const [graceShifts, setGraceShifts] = useState<{ shiftId: string, name: string, startTime: string, graceMinutes: number }[]>(() => cached<{ shifts: { shiftId: string, name: string, startTime: string, graceMinutes: number }[] }>('/api/schedule/grace')?.shifts ?? [])
   const [graceDraft, setGraceDraft] = useState<Record<string, string>>({})
-  const [corrections, setCorrections] = useState<Correction[]>([])
-  const [leave, setLeave] = useState<LeaveRequest[]>([])
+  const [corrections, setCorrections] = useState<Correction[]>(() => cached<{ days: Correction[] }>('/api/corrections/requests?scope=review')?.days ?? [])
+  const [leave, setLeave] = useState<LeaveRequest[]>(() => cached<{ requests: LeaveRequest[] }>('/api/leave/requests')?.requests ?? [])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
@@ -163,7 +165,7 @@ export default function AdminPage() {
   const [liveFace, setLiveFace] = useState(0)
   const [liveCorrection, setLiveCorrection] = useState(0)
   const [livePunch, setLivePunch] = useState(0)
-  const [updatedAt, setUpdatedAt] = useState('')
+  const [updatedAt, setUpdatedAt] = useState(lastUpdated)
   const [view, setView] = useState<View>('home')
   // Which strip is open ('req' or 'att'); the chosen option of each is remembered so its panel keeps content while it folds shut.
   const [openStrip, setOpenStrip] = useState<'req' | 'att' | null>(null)
@@ -177,7 +179,7 @@ export default function AdminPage() {
   const [showAll, setShowAll] = useState(false)
   const [decisionReasons, setDecisionReasons] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
-  const [directory, setDirectory] = useState<DirectoryEntry[]>([])
+  const [directory, setDirectory] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
   const [deptToday, setDeptToday] = useState('')
   const [deptRecords, setDeptRecords] = useState('')
   useOnRefresh(() => setReload(n => n + 1))
@@ -194,6 +196,7 @@ export default function AdminPage() {
     if (!operator) return
     const controller = new AbortController()
     const signal = controller.signal
+    const fromMemory = cached('/api/hr/signups') !== undefined // the stamp moves only when the queues really reloaded
     Promise.all([
       api<{ signups: Signup[] }>('/api/hr/signups', token, { signal }),
       api<Queue>('/api/hr/face-enrollment/queue', token, { signal }),
@@ -211,7 +214,8 @@ export default function AdminPage() {
     ]).then(([s, q, e, t, g, a, c, d]) => {
       if (signal.aborted) return
       setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people)
-      setUpdatedAt(timeOnly.format(new Date()))
+      if (!fromMemory || !lastUpdated) lastUpdated = timeOnly.format(new Date())
+      setUpdatedAt(lastUpdated)
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
   }, [token, operator, operatorRole, reload])

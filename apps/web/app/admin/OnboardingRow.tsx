@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Admin list of people being onboarded: progress, next step, missing documents, Mark complete and Stop.
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, useAuth, useLive } from '../AppShell'
+import { ApiError, api, cached, useAuth, useLive } from '../AppShell'
 import { Avatar } from '../Avatar'
 import { useOnRefresh } from '../PullToRefresh'
 import { STEP_WORDS } from '../onboarding/OnboardingProgress'
@@ -11,8 +11,9 @@ import '../onboarding/onboarding.css'
 
 export function OnboardingRow({ onCount }: { onCount?: (n: number) => void }) {
   const { token } = useAuth()
-  const [people, setPeople] = useState<OnboardingStatus[] | null>(null)
-  const [photos, setPhotos] = useState<Record<string, string | null>>({})
+  const [people, setPeople] = useState<OnboardingStatus[] | null>(() => cached<{ people: OnboardingStatus[] }>('/api/onboarding/people')?.people ?? null)
+  const [photos, setPhotos] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries((cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? []).map(p => [p.employeeId, p.photoUrl])))
   const [message, setMessage] = useState('')
   const load = useCallback(() => Promise.all([
     api<{ people: OnboardingStatus[] }>('/api/onboarding/people', token),

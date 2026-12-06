@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: HR/Admin document tools: pending review queue and which document types are required.
 import { useCallback, useEffect, useState } from 'react'
-import { api, useAuth, useLive } from '../AppShell'
+import { api, cached, useAuth, useLive } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { ViewButton, docError, shortDate } from '../profile/Documents'
 import type { DocumentType, ReviewDocument } from '../../../../features/documents/documents.ts'
@@ -9,8 +9,8 @@ import '../profile/documents.css'
 
 export function DocumentsReview() {
   const { token } = useAuth()
-  const [queue, setQueue] = useState<ReviewDocument[]>([])
-  const [types, setTypes] = useState<DocumentType[]>([])
+  const [queue, setQueue] = useState<ReviewDocument[]>(() => cached<{ documents: ReviewDocument[] }>('/api/documents/review')?.documents ?? [])
+  const [types, setTypes] = useState<DocumentType[]>(() => cached<{ types: DocumentType[] }>('/api/documents/types')?.types ?? [])
   const [rejecting, setRejecting] = useState('')
   const [reason, setReason] = useState('')
   const [message, setMessage] = useState('')

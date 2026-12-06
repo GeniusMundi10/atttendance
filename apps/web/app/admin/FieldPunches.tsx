@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Admin panels for field attendance: grant or revoke access, and review field punches with their location flags.
 import { useEffect, useState, type FormEvent } from 'react'
-import { ApiError, Icon, api, useAuth } from '../AppShell'
+import { ApiError, Icon, api, cached, useAuth } from '../AppShell'
 import { Avatar } from '../Avatar'
 import { useOnRefresh } from '../PullToRefresh'
 import type { DirectoryEntry } from '../../../../features/access/profile.ts'
@@ -16,9 +16,9 @@ const FLAGS: Record<string, string> = { STALE_FIX: 'Old location', LOW_ACCURACY:
 
 export function FieldPunches() {
   const { token } = useAuth()
-  const [grants, setGrants] = useState<Grant[] | null>(null)
-  const [people, setPeople] = useState<DirectoryEntry[]>([])
-  const [punches, setPunches] = useState<Punch[]>([])
+  const [grants, setGrants] = useState<Grant[] | null>(() => cached<{ grants: Grant[] }>('/api/field/grants')?.grants ?? null)
+  const [people, setPeople] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
+  const [punches, setPunches] = useState<Punch[]>(() => cached<{ punches: Punch[] }>(`/api/field/punches?from=${today}&to=${today}`)?.punches ?? [])
   const [from, setFrom] = useState(today), [to, setTo] = useState(today)
   const [who, setWho] = useState(''), [starts, setStarts] = useState(today), [ends, setEnds] = useState(today)
   const [reviewing, setReviewing] = useState(''), [note, setNote] = useState('')

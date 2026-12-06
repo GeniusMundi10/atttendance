@@ -1,14 +1,15 @@
 'use client'
 // PURPOSE: Admin card to read and publish the onboarding policy text (each save is a new version).
 import { useCallback, useEffect, useState } from 'react'
-import { api, useAuth } from '../AppShell'
+import { api, cached, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 
 export function PolicyEditor() {
   const { token } = useAuth()
   const [allowed, setAllowed] = useState(true)
-  const [version, setVersion] = useState<number | null>(null)
-  const [text, setText] = useState('')
+  const remembered = cached<{ policy: { version: number, body: string } | null }>('/api/onboarding/policy')?.policy
+  const [version, setVersion] = useState<number | null>(remembered?.version ?? null)
+  const [text, setText] = useState(remembered?.body ?? '')
   const [message, setMessage] = useState('')
   const load = useCallback(() => Promise.all([
     api<{ policy: { version: number, body: string } | null }>('/api/onboarding/policy', token),

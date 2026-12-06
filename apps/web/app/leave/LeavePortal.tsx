@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Let a signed-in employee apply for paid or unpaid leave and see their requests; LeaveRequests also serves Admin for decisions.
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
-import { Icon, useAuth, useLive } from '../AppShell'
+import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
 import { dayLabel } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
 
@@ -23,11 +23,10 @@ const labels:Record<string,string>={
 }
 const statusText={PENDING:'Pending',APPROVED:'Approved',REJECTED:'Rejected'}
 const done=['Request submitted for approval.','Decision recorded.']
+// Through the shared api(): reads are remembered and dropped on a leave signal or any write. Errors keep their code as the message.
 async function call<T>(path:string,token:string,init?:RequestInit):Promise<T> {
-  const response=await fetch(path,{...init,cache:'no-store',headers:{Authorization:'Bearer '+token,...init?.headers}})
-  const data=await response.json().catch(()=>({}))
-  if (!response.ok) throw Error(typeof data.error==='string'?data.error:'service_unavailable')
-  return data as T
+  try { return await api<T>(path,token,init) }
+  catch (e) { if (e instanceof DOMException) throw e; throw Error(e instanceof ApiError?e.code:'service_unavailable') }
 }
 function Message({message}:{message:string}) {
   const {requireMfa}=useAuth()
@@ -39,7 +38,7 @@ function Message({message}:{message:string}) {
 /** Own requests (`mine`), or requests this reader may decide (Admin). `refresh` reloads when it changes. */
 export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:number,onLoaded?:(requests:LeaveRequest[])=>void}) {
   const {token}=useAuth()
-  const [requests,setRequests]=useState<LeaveRequest[]|null>(null)
+  const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)

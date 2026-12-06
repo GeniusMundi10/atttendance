@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Compact "Expiring soon" card for HR: documents that expire within 30 days. Renders nothing when empty or not permitted.
 import { useCallback, useEffect, useState } from 'react'
-import { api, useAuth } from '../AppShell'
+import { api, cached, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { ViewButton, shortDate } from '../profile/Documents'
 import type { DocumentType, ReviewDocument } from '../../../../features/documents/documents.ts'
@@ -9,8 +9,9 @@ import '../profile/documents.css'
 
 export function ExpiringDocs() {
   const { token } = useAuth()
-  const [docs, setDocs] = useState<ReviewDocument[]>([])
-  const [labels, setLabels] = useState<Record<string, string>>({})
+  const [docs, setDocs] = useState<ReviewDocument[]>(() => cached<{ documents: ReviewDocument[] }>('/api/documents/expiring?days=30')?.documents ?? [])
+  const [labels, setLabels] = useState<Record<string, string>>(() =>
+    Object.fromEntries((cached<{ types: DocumentType[] }>('/api/documents/types')?.types ?? []).map(x => [x.code, x.label])))
   const load = useCallback(() => Promise.all([
     api<{ documents: ReviewDocument[] }>('/api/documents/expiring?days=30', token),
     api<{ types: DocumentType[] }>('/api/documents/types', token),
