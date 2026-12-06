@@ -1,0 +1,9 @@
+/* PURPOSE: Styles for the onboarding progress bar, step list and policy text. */
+.onb-bar { height: 8px; margin: 10px 0; border-radius: 4px; background: #ece5df; overflow: hidden; }
+.onb-bar > span { display: block; height: 100%; background: var(--orange); transition: width .3s ease; }
+.onb-steps { list-style: none; margin: 0; padding: 0; }
+.onb-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.onb-steps li:first-child { border-top: 0; }
+.onb-mark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); font-size: 13px; }
+.onb-mark.done { background: var(--orange); border-color: var(--orange); color: #fff; }
+.onb-policy { white-space: pre-wrap; max-height: 40vh; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }

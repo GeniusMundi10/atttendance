@@ -7,6 +7,7 @@ import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
 import { useOnRefresh } from './PullToRefresh'
 import { FieldCard } from './field/FieldCard'
+import { OnboardingProgress } from './onboarding/OnboardingProgress'
 
 type Receipt = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
 type EffectiveTime = { recordedAt: string, source: 'PUNCH' | 'APPROVED_CORRECTION' }
@@ -195,6 +196,7 @@ export function Home() {
     </header>
     {(message || historyError) && <p className="form-error" role="alert">{message || historyError}</p>}
 
+    <OnboardingProgress />
     <div className={'card today-card' + (onDuty ? ' on' : '')} aria-live="polite">
       {onDuty && <><DutyStreams /><span className="duty-shade" aria-hidden="true" /></>}
       <span className="icon-tile clock-tile"><AnalogClock /></span>
