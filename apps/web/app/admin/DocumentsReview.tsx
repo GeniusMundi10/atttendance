@@ -66,8 +66,10 @@ export function DocumentsReview() {
     </div>
     <div className="card">
       <h2>Required documents</h2>
-      {types.map(t => <label className="doc-head" key={t.code}>{t.label}
-        <input type="checkbox" checked={t.required} onChange={e => void toggle(t.code, e.target.checked)} /></label>)}
+      <p className="muted">Ticked documents count toward onboarding for every employee.</p>
+      {types.map(t => <label className="doc-toggle" key={t.code}>
+        <input type="checkbox" checked={t.required} onChange={e => void toggle(t.code, e.target.checked)} />
+        <span>{t.label}{t.hrOnly && <span className="muted"> · HR uploads</span>}</span></label>)}
     </div>
   </>
 }
