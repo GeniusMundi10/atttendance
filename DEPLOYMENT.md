@@ -22,6 +22,7 @@ Set these in the Vercel project settings. Scope Preview and Production separatel
 |---|---|
 | `DATABASE_URL` | Privileged PostgreSQL runtime connection from the environment's Supabase Connect dialog. Use the Supavisor transaction pooler for serverless traffic. For the migration operator use the direct connection or session pooler. |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | New project URL and publishable key. Needed at **build** time too. |
+| `SUPABASE_SECRET_KEY` | Server-only secret key of the same Supabase project, used by `platform/storage.ts` for the private `profile-photos` (2 MB, JPEG/PNG) and `employee-documents` (5 MB, PDF/JPEG/PNG) buckets. Never a `NEXT_PUBLIC_` variable. |
 | `KIOSK_TEMPLATE_KEY_HEX` | 32-byte hex key that encrypts face templates. **Back it up**; losing it makes every registered face unreadable. |
 | `KIOSK_ENROLLMENT_CODE_KEY_HEX` | Separate 32-byte hex key for enrollment-code digests. |
 | `KIOSK_FACE_ENROLLMENT_NOTICE_VERSION`, `KIOSK_FACE_ENROLLMENT_NOTICE_TEXT` | ELT-approved biometric notice; registration is unavailable without it. |

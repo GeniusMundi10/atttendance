@@ -4,6 +4,7 @@ import { AttendanceActionOrderError, AttendanceConflictError, AttendanceOutTooSo
 import { BiometricsError, approveFaceEnrollment, cancelFaceEnrollment, claimFaceEnrollment, completeFaceEnrollment, enrollFace, fetchRoster, getFaceEnrollmentSessionStatus, getFaceEnrollmentStatus, issueChallenge, issueFaceEnrollmentCode, listFaceEnrollmentQueue, requestFaceReregistration, resetFaceRegistration } from '../features/biometrics/server.ts'
 import { CorrectionError, listEffectiveDays, listEffectiveDaysByEmployee } from '../features/corrections/corrections.ts'
 import { correctionsApi } from '../features/corrections/http.ts'
+import { profileApi } from '../features/access/http.ts'
 import { scheduleApi } from '../features/schedule/http.ts'
 import { ScheduleError } from '../features/schedule/schedule.ts'
 import { portalIdentity } from './auth.ts'
@@ -24,6 +25,7 @@ function enrollmentResponse(result: EnrollmentResult) {
 async function dispatch(request:Request, parts:string[]) {
   if (parts[0] === 'corrections') return correctionsApi(request, parts.slice(1))
   if (parts[0] === 'schedule') return scheduleApi(request, parts.slice(1))
+  if (parts[0] === 'profile') return profileApi(request, parts.slice(1))
   if (request.method === 'GET' && parts.length === 2 && parts[0] === 'me' && parts[1] === 'face-enrollment') {
     const subject = await portalIdentity(request)
     return transaction(async tx=>{

@@ -160,7 +160,8 @@ export default function AdminPage() {
       api<{ signups: Signup[] }>('/api/hr/signups', token, { signal }),
       api<Queue>('/api/hr/face-enrollment/queue', token, { signal }),
       api<{ employees: Employee[] }>('/api/employees', token, { signal }),
-      api<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday(), token, { signal }).catch(() => ({ team: {} as Record<string, TeamDay> })),
+      // No fallback: an empty team would show everyone as off duty.
+      api<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday(), token, { signal }),
       api<{ shifts: typeof graceShifts }>('/api/schedule/grace', token, { signal }).catch(() => ({ shifts: [] as typeof graceShifts })),
       operatorRole === 'ADMIN' ? api<{ candidates: AdminCandidate[] }>('/api/admin/candidates', token, { signal }) : Promise.resolve({ candidates: [] }),
       // A reviewer without access sees an empty corrections list instead of losing the whole page.

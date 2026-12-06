@@ -14,7 +14,7 @@
     "migrate": "node --experimental-strip-types scripts/migrate.ts",
     "whatsapp": "node --experimental-strip-types platform/whatsapp-cli.ts",
     "mobile:sync": "cd apps/mobile && cap sync android",
-    "test:integration": "node --experimental-strip-types --test platform/db.test.ts tests/kiosk.test.ts tests/corrections.test.ts tests/whatsapp.test.ts",
+    "test:integration": "node --experimental-strip-types --test platform/db.test.ts platform/storage.test.ts tests/kiosk.test.ts tests/corrections.test.ts tests/whatsapp.test.ts",
     "test:features": "node --experimental-strip-types scripts/test-features.ts",
     "test:portal": "node --experimental-strip-types --test tests/portal.test.mjs tests/digest.test.ts",
     "check": "npm run typecheck && npm run test:features && npm run test:integration && npm run build && npm run test:portal"
