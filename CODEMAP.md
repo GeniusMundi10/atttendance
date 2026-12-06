@@ -1,6 +1,7 @@
 # ELT Attendance code map
 
 - `contracts/kiosk.md` defines the first online kiosk punch.
+- `contracts/people.md` fixes shared names for profile/photos, grace, documents, onboarding and field attendance (tables, endpoints, exports, web components).
 - `contracts/face-enrollment.md` defines employee self-service issuance, kiosk claim/consent/capture, recovery, account-wide registration, and HR reset.
 - `apps/android` owns the kiosk client. `KioskActivity.kt` handles punch, setup, first-time self-service and supervised enrollment, recovery, local camera self-test and receipts; `EnrollmentPolicy.kt` validates six-digit strings; `EnrollmentRecovery.kt` stores only claim/session references; `Capture.kt` owns multi-frame liveness capture. `LocalDeviceSetup.kt` and `SetupPolicy.kt` own unmanaged setup storage and validation.
 - `features/attendance` belongs to the attendance agent. It owns the authoritative PostgreSQL punch transaction, including the false check-out guard: an OUT within `MIN_SECONDS_BEFORE_OUT` (120 s, measured on the database clock) of the IN is refused as `ATTENDANCE_OUT_TOO_SOON` with `lastRecordedAt` and `waitSeconds`; the kiosk says when check-out will be allowed.
