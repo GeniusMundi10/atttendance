@@ -80,8 +80,9 @@ test('documents: lifecycle, authorization, audit and required status', {
     // HR can upload an OFFER_LETTER for someone; the employee cannot see or open it
     const offer = await upload(hrA, emp, 'OFFER_LETTER')
     assert.equal((await confirmDocument(db, hrA, offer)).status, 'PENDING')
-    assert.ok(!(await listDocuments(db, empA, emp)).some(d => d.type === 'OFFER_LETTER'))
-    await assert.rejects(viewDocument(db, empA, offer), AccessDeniedError)
+    assert.ok((await listDocuments(db, empA, emp)).some(d => d.type === 'OFFER_LETTER'))
+    assert.ok((await viewDocument(db, empA, offer)).url)
+    await assert.rejects(viewDocument(db, otherA, offer), AccessDeniedError)
 
     // A second PAN upload replaces the pending one (no note needed)
     const pan2 = await upload(empA, emp, 'PAN')

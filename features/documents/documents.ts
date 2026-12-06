@@ -57,9 +57,8 @@ export async function setTypeRequired(client: QueryClient, actor: Actor, code: s
 export async function listDocuments(client: QueryClient, actor: Actor, employeeId: string): Promise<EmployeeDocument[]> {
   const me = await self(client, actor)
   if (me.employeeId !== employeeId) await authorizeHrOperator(client, actor)
-  const seeHrOnly = await isOperator(client, actor)
-  return (await client.query<Row>(`${SELECT} WHERE d.employee_id = $1 AND d.status <> 'UPLOADING' AND ($2 OR NOT t.hr_only)
-    ORDER BY d.created_at DESC`, [employeeId, seeHrOnly])).rows.map(shape)
+  return (await client.query<Row>(`${SELECT} WHERE d.employee_id = $1 AND d.status <> 'UPLOADING'
+    ORDER BY d.created_at DESC`, [employeeId])).rows.map(shape)
 }
 
 function expiry(value: unknown): string | null {
@@ -116,7 +115,7 @@ export async function viewDocument(client: QueryClient, actor: Actor, id: string
   const doc = await load(client, id)
   const op = await isOperator(client, actor)
   const owner = doc.employee_id === me.employeeId
-  if (!op && !(owner && !doc.hr_only)) throw new AccessDeniedError()
+  if (!op && !owner) throw new AccessDeniedError()
   if (doc.status === 'UPLOADING') throw new HttpError(409, 'not_pending')
   if (!owner) await audit(client, id, me.employeeId, 'VIEW')
   return { url: await signDownload('employee-documents', doc.storage_path, 60) }

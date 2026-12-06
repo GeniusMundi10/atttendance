@@ -6,6 +6,6 @@ Server for employee documents (`contracts/people.md` section 4). Files live in t
 - Tables: `document_types`, `employee_documents`, `document_audit` (`migrations/001_documents.sql`). Enable RLS on all three; only the server connects.
 - Flow: `POST uploads` makes an `UPLOADING` row and a signed upload URL; the browser PUTs the file; `POST :id/confirm` checks size and magic bytes, then marks it `PENDING`. A bad file is deleted and the row stays `UPLOADING`.
 - A `replaceNote` sent with the upload is kept in that row's `reason` until confirm, which moves it to the replaced row. Replacing a `VERIFIED` document without a note fails with `400 note_required` at upload and again at confirm.
-- Employees cannot see, upload or open `hr_only` types (offer and appointment letters); operators can.
+- Employees cannot upload `hr_only` types (offer and appointment letters) but can list and view their own.
 - Operator views of someone else's file write a `VIEW` audit row before the 60 s link is issued.
 - Test: `npm run test:features` (needs `DOCUMENTS_TEST_DATABASE_URL`, set automatically). Storage is stubbed; real Supabase Storage, bucket creation and a browser PUT are not covered.
