@@ -132,7 +132,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 function PortalShell({ children, path }: { children: ReactNode; path: string }) {
   const [auth, setAuth] = useState<SupabaseClient>()
   const [session, setSession] = useState<Session | null | undefined>(undefined)
-  const [account, setAccount] = useState<'checking' | 'pending' | 'approved' | 'error'>('checking')
+  const [account, setAccount] = useState<'checking' | 'pending' | 'approved' | 'deactivated' | 'error'>('checking')
   const [operator, setOperator] = useState(false)
   const [operatorRole, setOperatorRole] = useState<'HR' | 'ADMIN' | null>(null)
   const [mfa, setMfa] = useState(false)
@@ -158,7 +158,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
     const displayName = typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : (session.user.email ?? 'Employee').split('@')[0]
-    api<{ state: 'pending' | 'approved', operator: boolean, role: 'HR' | 'ADMIN' | null }>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
+    api<{ state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null }>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) { setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) } })
       .catch(() => { if (!controller.signal.aborted) setAccount('error') })
     return () => controller.abort()
@@ -170,6 +170,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const signOut = () => { void auth.auth.signOut() }
   if (account === 'checking') return <Centered><p>Loading your account…</p></Centered>
   if (account === 'error') return <Centered><h1>Can’t reach attendance</h1><p>Check your connection and try again.</p><button onClick={() => setRecheck(n => n + 1)}>Try again</button><button className="link-button" onClick={signOut}>Sign out</button></Centered>
+  if (account === 'deactivated') return <Centered><p>Your account has been deactivated. Contact HR.</p><button onClick={signOut}>Sign out</button></Centered>
   if (account === 'pending') return <Centered>
     <div className="pending-badge">Pending approval</div>
     <h1>You’re on the list</h1>

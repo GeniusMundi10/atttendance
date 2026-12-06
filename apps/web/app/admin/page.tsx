@@ -1,6 +1,7 @@
 'use client'
 // PURPOSE: HR/ADMIN workspace: today's digest and open requests in two expandable strips, then people, access and attendance records.
-import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import Link from 'next/link'
 import './polish.css'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
@@ -11,6 +12,7 @@ import { DocumentsReview } from './DocumentsReview'
 import { ExpiringDocs } from './ExpiringDocs'
 import { FieldPunches } from './FieldPunches'
 import { OnboardingRow } from './OnboardingRow'
+import { PeopleList } from './PeopleList'
 import { PolicyEditor } from './PolicyEditor'
 import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
@@ -153,9 +155,6 @@ export default function AdminPage() {
   const [graceDraft, setGraceDraft] = useState<Record<string, string>>({})
   const [corrections, setCorrections] = useState<Correction[]>([])
   const [leave, setLeave] = useState<LeaveRequest[]>([])
-  const [resetEmployee, setResetEmployee] = useState('')
-  const [resetReason, setResetReason] = useState('')
-  const [resetConfirmation, setResetConfirmation] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
@@ -176,7 +175,6 @@ export default function AdminPage() {
   const [directory, setDirectory] = useState<DirectoryEntry[]>([])
   const [deptToday, setDeptToday] = useState('')
   const [deptRecords, setDeptRecords] = useState('')
-  const [profileDraft, setProfileDraft] = useState<Record<string, { department?: string, jobTitle?: string, birthDate?: string }>>({})
   useOnRefresh(() => setReload(n => n + 1))
 
   function fail(error: unknown, fallback: string) {
@@ -203,7 +201,7 @@ export default function AdminPage() {
       api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal }).catch(() => ({ people: [] as DirectoryEntry[] })),
     ]).then(([s, q, e, t, g, a, c, d]) => {
       if (signal.aborted) return
-      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people); setProfileDraft({})
+      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people)
       setUpdatedAt(timeOnly.format(new Date()))
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
@@ -236,18 +234,7 @@ export default function AdminPage() {
     if (!target || target.role === 'ADMIN') return
     if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/promote', () => `${target.displayName} is now an admin. Ask them to refresh or sign in again.`)) setPromotionTarget('')
   }
-  function reviewReset(event: FormEvent) {
-    event.preventDefault()
-    if (resetEmployee && resetReason.trim()) setResetConfirmation(true)
-  }
-  async function confirmReset() {
-    await act('/api/hr/employees/' + encodeURIComponent(resetEmployee) + '/face-registration/reset', () => 'Face registration reset. The employee can get a new code on their Home screen.',
-      { requestId: crypto.randomUUID(), reason: resetReason.trim() })
-    setResetConfirmation(false); setResetEmployee(''); setResetReason('')
-  }
   if (!operator) return <section><h1>Admin</h1><p className="muted">This area is for HR and admin accounts.</p></section>
-  const resetEmployeeName = roster.find(e => e.employeeId === resetEmployee)?.displayName
-    ?? queue?.reregistrationRequests.find(r => r.employeeId === resetEmployee)?.displayName ?? resetEmployee
   const faceCount = (queue?.pendingApprovals.length ?? 0) + (queue?.reregistrationRequests.length ?? 0)
   const promotee = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
   const dir: Dir = Object.fromEntries(directory.map(d => [d.employeeId, d]))
@@ -292,7 +279,7 @@ export default function AdminPage() {
       </RequestCard>)}
       {queue?.reregistrationRequests.map((r, index) => <RequestCard key={r.requestId} icon="face" name={r.displayName} sub={r.employeeCode} tag="Reset" index={index} open={openCard === 'r' + r.requestId} leaving={false} stale={isStale(r.createdAt)} onToggle={() => toggleCard('r' + r.requestId)}>
         <p>{r.reason}</p>
-        <div className="decide-buttons"><button onClick={() => { setResetEmployee(r.employeeId); setResetReason('Employee request: ' + r.reason); setResetConfirmation(false); setView('people') }}>Prepare reset</button></div>
+        <div className="decide-buttons"><Link className="link-btn" href={'/admin/employee?id=' + encodeURIComponent(r.employeeId) + '&reset=1'}>Prepare reset</Link></div>
       </RequestCard>)}
     </ul> : <p className="muted empty">No face requests are waiting.</p>,
     accounts: signups.length ? <ul className="rq-list">{signups.map((s, index) => <RequestCard key={s.requestId} icon="userplus" name={s.displayName} sub={s.email} tag="New" index={index} open={openCard === s.requestId} leaving={leaving.has(s.requestId)} stale={isStale(s.createdAt)} onToggle={() => toggleCard(s.requestId)}>
@@ -306,6 +293,7 @@ export default function AdminPage() {
     <button type="button" className="back" onClick={() => setView('home')}><Icon name="chevron" size={16} />Admin</button>
     <h1>People and access</h1>
     {message && <p className="notice" role="status">{message}</p>}
+    <PeopleList />
     {graceShifts.length > 0 && <div className="card">
       <h2>Late grace</h2>
       <ul className="action-list">{graceShifts.map(s => <li key={s.shiftId}>
@@ -316,49 +304,8 @@ export default function AdminPage() {
         </form>
       </li>)}</ul>
     </div>}
-    <div className="card">
-      <h2>Department, role and birth date</h2>
-      <ul className="action-list">{roster.map(e => {
-        const entry = dir[e.employeeId]
-        const draft = profileDraft[e.employeeId] ?? {}
-        const department = draft.department ?? entry?.department ?? ''
-        const jobTitle = draft.jobTitle ?? entry?.jobTitle ?? ''
-        const birthDate = draft.birthDate ?? ''
-        return <li key={e.employeeId}>
-          <Avatar name={e.displayName} photoUrl={entry?.photoUrl} />
-          <div><strong>{e.displayName}</strong>
-            <form className="controls" onSubmit={ev => { ev.preventDefault(); void act('/api/profile/' + encodeURIComponent(e.employeeId), () => `${e.displayName}: profile saved.`, { ...(department && { department }), ...(draft.jobTitle !== undefined && { jobTitle }), ...(birthDate && { birthDate }) }) }}>
-              <label>Department<select value={department} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, department: ev.target.value } }))}>
-                <option value="">Not set</option>
-                {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-              </select></label>
-              <label>Role<input maxLength={80} placeholder="e.g. Sales Executive" value={jobTitle} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, jobTitle: ev.target.value } }))} /></label>
-              <label>Birth date<input type="date" value={birthDate} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, birthDate: ev.target.value } }))} /></label>
-              <button type="submit" disabled={busy || (!draft.department && draft.jobTitle === undefined && !draft.birthDate)}>Save</button>
-              <button type="button" className="secondary" disabled={busy} onClick={() => void act('/api/onboarding/' + encodeURIComponent(e.employeeId) + '/start', () => `${e.displayName}: onboarding started.`, {})}>Start onboarding</button>
-            </form></div>
-        </li>
-      })}</ul>
-    </div>
     <PolicyEditor />
     <DocumentsReview />
-    <div className="card">
-      <h2>Reset a face registration</h2>
-      <form className="wide-form" onSubmit={reviewReset}>
-        <label htmlFor="reset-employee">Reset face for<select id="reset-employee" value={resetEmployee} onChange={e => { setResetEmployee(e.target.value); setResetConfirmation(false) }} required>
-          <option value="">Choose an employee</option>
-          {roster.map(e => <option key={e.employeeId} value={e.employeeId}>{e.displayName}</option>)}
-          {resetEmployee && !roster.some(e => e.employeeId === resetEmployee) && <option value={resetEmployee}>{resetEmployeeName}</option>}
-        </select></label>
-        <label htmlFor="reset-reason">Reason (kept for audit)<textarea id="reset-reason" rows={2} required value={resetReason} onChange={e => { setResetReason(e.target.value); setResetConfirmation(false) }} /></label>
-        <button type="submit" className="secondary" disabled={!resetEmployee || !resetReason.trim() || busy}>Review reset</button>
-      </form>
-      {resetConfirmation && <div className="reset-confirmation">
-        <h3>Reset face registration for {resetEmployeeName}?</h3>
-        <p>This will retire the employee’s face templates across all sites and invalidate pending enrollment codes and claims. Attendance, corrections, and leave history stay unchanged.</p>
-        <div className="controls"><button onClick={() => void confirmReset()} disabled={busy}>{busy ? 'Resetting…' : 'Confirm reset'}</button><button className="secondary" onClick={() => setResetConfirmation(false)} disabled={busy}>Cancel</button></div>
-      </div>}
-    </div>
     {operatorRole === 'ADMIN' && <details className="card fold-card" open={!!promotionTarget}>
       {/* Promotion is rare, so the card stays folded and lists only the current admins. */}
       <summary><h2>Admin access</h2><span className="muted">{adminCandidates.filter(c => c.role === 'ADMIN').map(c => c.displayName).join(', ') || 'Only you'}</span></summary>

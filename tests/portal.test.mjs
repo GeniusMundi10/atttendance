@@ -9,7 +9,7 @@ import next from 'next'
 const source=name=>readFile(resolve('apps/web/app',name),'utf8')
 
 test('the employee app keeps the account-wide face-enrollment contract',async()=>{
-  const [home,admin,shell,styles]=await Promise.all([source('Home.tsx'),source('admin/page.tsx'),source('AppShell.tsx'),source('styles.css')])
+  const [home,admin,shell,styles,employee]=await Promise.all([source('Home.tsx'),source('admin/page.tsx'),source('AppShell.tsx'),source('styles.css'),source('admin/employee/page.tsx')])
   assert.match(home,/api<FaceEnrollmentStatus>\('\/api\/me\/face-enrollment'/)
   assert.match(home,/api<IssuedCode>\('\/api\/me\/face-enrollment\/codes'/)
   assert.doesNotMatch(home,/\/api\/me\/face-enrollment[^'`]*selected/)
@@ -26,11 +26,11 @@ test('the employee app keeps the account-wide face-enrollment contract',async()=
   assert.match(home,/className="face-code-visual" aria-hidden="true">\{Array\.from\(visibleCode\.code\)\.map\(\(digit, i\) => <span key=\{i\}>\{digit\}<\/span>\)\}<\/span>/)
   assert.match(home,/Array\.from\(visibleCode\.code\)\.join\(', '\)/)
   assert.match(home,/Valid for <strong>\{countdown\(Date\.parse\(visibleCode\.expiresAt\) - now\)\}<\/strong>/)
-  assert.match(admin,/\/api\/hr\/employees\/' \+ .*face-registration\/reset/)
-  assert.match(admin,/id="reset-employee"/)
-  assert.match(admin,/id="reset-reason"/)
-  assert.match(admin,/Confirm reset/)
-  assert.match(admin,/across all sites and invalidate pending enrollment codes and claims/)
+  assert.match(employee,/\/api\/hr\/employees\/' \+ .*face-registration\/reset/)
+  assert.match(employee,/id="reset-reason"/)
+  assert.match(employee,/Confirm reset/)
+  assert.match(admin,/reset=1/)
+  assert.match(employee,/across all sites and invalidate pending enrollment codes and claims/)
   assert.match(shell,/SecondFactor auth=\{auth\}/)
   assert.match(shell,/signInWithPassword/)
   assert.match(styles,/\.face-code-visual/)
@@ -91,6 +91,6 @@ test('the production portal serves sign-in and protects its API routes',async t=
 test('every portal screen reloads on pull-to-refresh',async()=>{
   const shell=await source('AppShell.tsx')
   assert.match(shell,/<PullToRefresh>\{children\}<\/PullToRefresh>/)
-  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx','field/page.tsx','onboarding/page.tsx'])
+  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])
     assert.match(await source(file),/useOnRefresh\(/,file)
 })
