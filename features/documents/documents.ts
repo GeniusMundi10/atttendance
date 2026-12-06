@@ -99,6 +99,7 @@ export async function confirmDocument(client: QueryClient, actor: Actor, id: str
   const doc = await load(client, id)
   if (doc.uploaded_by !== me.employeeId && !await isOperator(client, actor)) throw new AccessDeniedError()
   if (doc.status !== 'UPLOADING') throw new HttpError(409, 'not_pending')
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('documents:' || $1::text || ':' || $2::text, 0))`, [doc.employee_id, doc.type])
   const old = await liveRow(client, doc.employee_id, doc.type, doc.reason)   // before storage: a missing note must not cost the upload
   const kind = await confirmUpload('employee-documents', doc.storage_path)
   if (old) {
