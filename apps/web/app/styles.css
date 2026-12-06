@@ -421,6 +421,6 @@ tr:last-child td{border-bottom:0}
 }
 
 /* Busy buttons: AppShell's api() sets aria-busy on the button that started a save until it settles. */
-button[aria-busy="true"] { pointer-events: none; }
-button[aria-busy="true"]::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btn-spin .7s linear infinite; }
+button[aria-busy="true"], .file-button[aria-busy="true"] { pointer-events: none; }
+button[aria-busy="true"]::before, .file-button[aria-busy="true"]::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btn-spin .7s linear infinite; }
 @keyframes btn-spin { to { transform: rotate(360deg); } }

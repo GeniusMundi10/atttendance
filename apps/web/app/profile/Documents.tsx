@@ -8,6 +8,8 @@ import type { DocumentType, EmployeeDocument } from '../../../../features/docume
 import './documents.css'
 
 const MAX_BYTES = 5 * 1024 * 1024, KINDS = ['application/pdf', 'image/jpeg', 'image/png']
+// Only these can lapse (a rental agreement, a one-off paper); HR may note when. Aadhaar, PAN, passbook and letters never expire.
+const CAN_EXPIRE = new Set(['ADDRESS_PROOF', 'OTHER'])
 export const shortDate = dayText
 const ERRORS: Record<string, string> = {
   invalid_file: "That file isn't a PDF, JPEG or PNG under 5 MB.", note_required: 'Add a short note.', invalid_type: 'Unknown document type.',
@@ -51,7 +53,6 @@ export default function Documents({ employeeId, operator }: { employeeId: string
   const [busy, setBusy] = useState('')
   const [expiry, setExpiry] = useState<Record<string, string>>({})
   const [note, setNote] = useState<Record<string, string>>({})
-  const [file, setFile] = useState<Record<string, File | undefined>>({})
   const load = useCallback(() => Promise.all([
     api<{ types: DocumentType[] }>('/api/documents/types', token),
     api<{ documents: EmployeeDocument[] }>(operator ? '/api/documents/employee/' + encodeURIComponent(employeeId) : '/api/documents/me', token),
@@ -59,9 +60,7 @@ export default function Documents({ employeeId, operator }: { employeeId: string
   useEffect(() => { setLoaded(false); void load() }, [load])
   useOnRefresh(() => { void load() })
 
-  async function upload(type: string, verified: boolean) {
-    const f = file[type]
-    if (!f) return
+  async function upload(type: string, f: File, verified: boolean) {
     if (!KINDS.includes(f.type) || f.size > MAX_BYTES) { setMessage(ERRORS.invalid_file!); return }
     if (verified && !note[type]?.trim()) { setMessage('Add a short note about why you are replacing this verified document.'); return }
     setBusy(type); setMessage('')
@@ -71,7 +70,7 @@ export default function Documents({ employeeId, operator }: { employeeId: string
       const put = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': f.type }, body: f })
       if (!put.ok) throw new ApiError('upload_failed', {})
       await api('/api/documents/' + documentId + '/confirm', token, { method: 'POST', body: '{}' })
-      setFile(s => ({ ...s, [type]: undefined })); setNote(s => ({ ...s, [type]: '' }))
+      setNote(s => ({ ...s, [type]: '' })); setExpiry(s => ({ ...s, [type]: '' }))
       await load()
     } catch (e) { setMessage(docError(e)) } finally { setBusy('') }
   }
@@ -87,15 +86,23 @@ export default function Documents({ employeeId, operator }: { employeeId: string
         <div><Status doc={current} /></div>
         {t.code === 'AADHAAR' && canUpload && <p className="muted">Upload a masked Aadhaar (only the last 4 digits visible).</p>}
         {mine.map(d => <div className="doc-file" key={d.id}><ViewButton id={d.id} /><span className="muted">{shortDate(d.createdAt)} · {d.fileKind.toUpperCase()}</span></div>)}
-        {canUpload && <div className="doc-actions">
-          <input type="file" aria-label={'Choose file for ' + t.label} accept="application/pdf,image/jpeg,image/png" disabled={busy === t.code}
-            onChange={e => { const f = e.target.files?.[0]; setFile(s => ({ ...s, [t.code]: f })); setMessage('') }} />
-          <input type="date" aria-label="Expiry date (optional)" value={expiry[t.code] ?? ''} onChange={e => setExpiry(s => ({ ...s, [t.code]: e.target.value }))} />
-          {current?.status === 'VERIFIED' && <input type="text" aria-label="Replace note" placeholder="Why are you replacing it?" value={note[t.code] ?? ''}
-            onChange={e => setNote(s => ({ ...s, [t.code]: e.target.value }))} />}
-          <button type="button" disabled={!file[t.code] || busy === t.code} onClick={() => void upload(t.code, current?.status === 'VERIFIED')}>
-            {busy === t.code ? 'Uploading…' : current ? 'Replace' : 'Upload'}</button>
-        </div>}
+        {canUpload && (() => {
+          const verified = current?.status === 'VERIFIED'
+          const blocked = busy === t.code || (verified && !note[t.code]?.trim())
+          return <div className="doc-actions">
+            {operator && CAN_EXPIRE.has(t.code) && <label className="doc-expiry">Expires on (optional)
+              <input type="date" value={expiry[t.code] ?? ''} onChange={e => setExpiry(s => ({ ...s, [t.code]: e.target.value }))} /></label>}
+            {verified && <input type="text" aria-label="Why are you replacing it?" placeholder="Why are you replacing it?" value={note[t.code] ?? ''}
+              onChange={e => setNote(s => ({ ...s, [t.code]: e.target.value }))} />}
+            {/* One tap: the button opens the file picker and the upload starts as soon as a file is chosen. */}
+            <label className={'file-button' + (current ? ' secondary' : '')} aria-busy={busy === t.code || undefined} aria-disabled={blocked || undefined}>
+              {busy === t.code ? 'Uploading…' : current ? 'Replace file' : 'Upload'}
+              <input type="file" className="sr-only" accept="application/pdf,image/jpeg,image/png" disabled={blocked}
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; setMessage(''); if (f) void upload(t.code, f, verified) }} />
+            </label>
+            <span className="muted doc-hint">PDF, JPG or PNG, up to 5 MB</span>
+          </div>
+        })()}
       </div>
     })}
   </div>

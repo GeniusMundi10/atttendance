@@ -12,3 +12,10 @@
 /* Required-documents toggles: compact checkbox rows (the global input rule would make them full-width and 48 px tall). */
 .doc-toggle{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
 .doc-toggle input[type=checkbox]{flex:none;width:20px;height:20px;min-height:0;padding:0;margin:0;border-radius:6px;accent-color:var(--orange);cursor:pointer}
+/* One-tap upload: a label styled as a button wraps a hidden file input, so a tap opens the picker straight away. */
+.file-button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 20px;border:1px solid var(--orange);border-radius:999px;background:var(--orange);color:#fff;font-weight:700;cursor:pointer}
+.file-button.secondary{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.file-button:focus-within{outline:2px solid var(--orange);outline-offset:2px}
+.file-button[aria-disabled=true]{opacity:.5;cursor:not-allowed}
+.doc-hint{font-size:13px}
+.doc-expiry{display:grid;gap:4px;width:100%;font-size:13px;color:var(--muted)}
