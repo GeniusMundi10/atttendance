@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: One Supabase session for password sign-in, approval wait, HR second factor, and portal navigation.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { ViewTransition, createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { SecondFactor } from './SecondFactor'
@@ -218,13 +218,13 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">
-      <nav className="tabs" aria-label="App sections">
+      <nav className="tabs" aria-label="App sections" style={{ viewTransitionName: 'tabs' }}>
         {/* One pill that slides under the active tab; hidden on pages outside the tab bar (e.g. Admin). */}
         <span className="tab-pill" aria-hidden="true" style={{ opacity: active < 0 ? 0 : 1, transform: `translateX(${Math.max(active, 0) * 100}%)` }} />
         {tabs.map((tab, i) => <Link key={tab.href} href={tab.href} className={i === active ? 'on' : undefined} aria-current={path === tab.href ? 'page' : undefined} onClick={() => setTapped(tab.href)}><Icon name={tab.icon} /><span>{tab.label}</span></Link>)}
       </nav>
       <main>
-        <header className="topbar">
+        <header className="topbar" style={{ viewTransitionName: 'topbar' }}>
           <details className="menu" key={path}>
             <summary aria-label="Menu"><Icon name="menu" /></summary>
             <div className="menu-panel">
@@ -236,7 +236,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
           </details>
           <Link href="/" className="wordmark" aria-label="Hr Flow home">Hr <span>Flow</span></Link>
         </header>
-        <PullToRefresh>{children}</PullToRefresh>
+        {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
+        <PullToRefresh><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
       </main>
     </div>
   </AuthContext.Provider>

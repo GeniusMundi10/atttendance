@@ -402,3 +402,19 @@ tr:last-child td{border-bottom:0}
 .search input{min-height:44px;padding:0;border:0;box-shadow:none;background:none}
 .search:focus-within{border-color:var(--orange);box-shadow:0 0 0 3px #ff633022}
 @media(prefers-reduced-motion:reduce){.fold,.strip-pill,.chev{transition:none}}
+
+/* Page transitions (React <ViewTransition> in AppShell and Admin): the old page fades out fast, the new one
+   fades and rises in a little. The header and tab bar are named so they hold still instead of fading. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root) { display: none; }
+::view-transition-new(root) { animation: none; }
+::view-transition-old(.page-out) { animation: 120ms ease-in both page-fade reverse; }
+::view-transition-new(.page-in) { animation: 220ms cubic-bezier(.2,.8,.2,1) 80ms both page-fade, 300ms cubic-bezier(.2,.8,.2,1) both page-rise; }
+::view-transition-group(topbar), ::view-transition-group(tabs) { animation: none; z-index: 100; }
+::view-transition-old(topbar), ::view-transition-old(tabs) { display: none; }
+::view-transition-new(topbar), ::view-transition-new(tabs) { animation: none; }
+@keyframes page-fade { from { opacity: 0; } }
+@keyframes page-rise { from { translate: 0 10px; } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*), ::view-transition-group(*) { animation: none !important; }
+}

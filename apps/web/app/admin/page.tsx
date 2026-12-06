@@ -1,6 +1,6 @@
 'use client'
 // PURPOSE: HR/ADMIN workspace: today's digest and open requests in two expandable strips, then people, access and attendance records.
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { ViewTransition, startTransition, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
 import './polish.css'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
@@ -289,8 +289,12 @@ export default function AdminPage() {
     onboarding: <OnboardingRow onCount={setOnboardingCount} />,
   }
 
-  if (view === 'people') return <section className="admin">
-    <button type="button" className="back" onClick={() => setView('home')}><Icon name="chevron" size={16} />Admin</button>
+  // Admin's sections switch inside one route, so they animate like a page change.
+  const go = (next: View) => startTransition(() => setView(next))
+  const page = (node: ReactNode) => <ViewTransition key={view} enter="page-in" exit="page-out" default="none">{node}</ViewTransition>
+
+  if (view === 'people') return page(<section className="admin">
+    <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Admin</button>
     <h1>People and access</h1>
     {message && <p className="notice" role="status">{message}</p>}
     <PeopleList />
@@ -319,12 +323,12 @@ export default function AdminPage() {
         <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
       </div>}
     </details>}
-  </section>
+  </section>)
 
   if (view === 'records') {
     const needle = query.trim().toLowerCase()
-    return <section className="admin">
-      <button type="button" className="back" onClick={() => setView('home')}><Icon name="chevron" size={16} />Admin</button>
+    return page(<section className="admin">
+      <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Admin</button>
       <h1>Attendance records</h1>
       <label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search employee, day or month" aria-label="Search employees" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="card">
@@ -332,12 +336,12 @@ export default function AdminPage() {
         <AttendanceLookup roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
       </div>
       <FieldPunches />
-    </section>
+    </section>)
   }
 
   const rows = groups[attKey].filter(r => !deptToday || dir[r.employeeId]?.department === deptToday)
   const visible = showAll ? rows : rows.slice(0, 6)
-  return <section className="admin">
+  return page(<section className="admin">
     <h1>Admin</h1>
     <div className="stamp">
       <span className="date-chip"><Icon name="leave" size={14} />{dateChip.format(new Date(today + 'T12:00:00+05:30'))}</span>
@@ -379,8 +383,8 @@ export default function AdminPage() {
     <ExpiringDocs />
 
     <div className="nav-rows">
-      <button type="button" onClick={() => setView('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Find anyone, edit details, activate or deactivate</small></span><Icon name="chevron" size={16} /></button>
-      <button type="button" onClick={() => setView('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b><small>Search and open any employee, day or month</small></span><Icon name="chevron" size={16} /></button>
+      <button type="button" onClick={() => go('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Find anyone, edit details, activate or deactivate</small></span><Icon name="chevron" size={16} /></button>
+      <button type="button" onClick={() => go('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b><small>Search and open any employee, day or month</small></span><Icon name="chevron" size={16} /></button>
     </div>
-  </section>
+  </section>)
 }
