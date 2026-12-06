@@ -198,6 +198,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
             <summary aria-label="Menu"><Icon name="menu" /></summary>
             <div className="menu-panel">
               <p className="menu-email">{value.email}</p>
+              <Link href="/profile"><Icon name="user" size={20} />Profile</Link>
               {operator && <Link href="/admin"><Icon name="admin" size={20} />Admin</Link>}
               <button type="button" onClick={signOut}><Icon name="logout" size={20} />Sign out</button>
             </div>
