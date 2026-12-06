@@ -7,7 +7,7 @@ import { useOnRefresh } from '../PullToRefresh'
 
 type Balance={month:string,credit:number,available:number,reserved:number,used:number}
 type LeaveType='PAID'|'UNPAID'
-type LeaveRequest={id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,status:'PENDING'|'APPROVED'|'REJECTED',note:string,decisionReason:string,createdAt:string,canDecide:boolean,canOverride:boolean}
+export type LeaveRequest={id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,status:'PENDING'|'APPROVED'|'REJECTED',note:string,decisionReason:string,createdAt:string,canDecide:boolean,canOverride:boolean}
 const labels:Record<string,string>={
   date_out_of_window:'Choose a future date in the current month.',
   not_scheduled_work_date:'That day is already off (Sunday or a holiday). Pick a working day.',
@@ -37,7 +37,7 @@ function Message({message}:{message:string}) {
 }
 
 /** Own requests (`mine`), or requests this reader may decide (Admin). `refresh` reloads when it changes. */
-export function LeaveRequests({mine,refresh=0}:{mine:boolean,refresh?:number}) {
+export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:number,onLoaded?:(requests:LeaveRequest[])=>void}) {
   const {token}=useAuth()
   const [requests,setRequests]=useState<LeaveRequest[]|null>(null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
@@ -49,7 +49,7 @@ export function LeaveRequests({mine,refresh=0}:{mine:boolean,refresh?:number}) {
     if (!token) return
     const controller=new AbortController()
     call<{requests:LeaveRequest[]}>('/api/leave/requests',token,{signal:controller.signal})
-      .then(data=>{if (!controller.signal.aborted) setRequests(data.requests)})
+      .then(data=>{if (!controller.signal.aborted) {setRequests(data.requests);onLoaded?.(data.requests)}})
       .catch(e=>{if (!controller.signal.aborted) setMessage(e instanceof Error?e.message:'service_unavailable')})
     return ()=>controller.abort()
   },[token,reload,refresh])

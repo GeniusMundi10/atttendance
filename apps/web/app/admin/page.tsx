@@ -1,22 +1,34 @@
 'use client'
-// PURPOSE: HR/ADMIN workspace for attendance, account and role approvals, leave, and face registration.
-import { useEffect, useState, type FormEvent } from 'react'
-import { ApiError, api, useAuth } from '../AppShell'
+// PURPOSE: HR/ADMIN workspace: today's digest and open requests in two expandable strips, then people, access and attendance records.
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
-import { LeaveRequests } from '../leave/LeavePortal'
+import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
 import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
+import { digest, type Status } from './digest'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
 type Signup = { requestId: string, email: string, displayName: string, createdAt: string }
 type AdminCandidate = { employeeId: string, employeeCode: string, displayName: string, email: string | null, role: 'HR' | 'ADMIN' | null }
 type Employee = { employeeId: string, displayName: string }
+type Correction = { dayId: string, employeeId: string, date: string, proposedIn: string | null, proposedOut: string | null, reason: string, revision: number }
+type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts'
+type View = 'home' | 'people' | 'records'
 type Mode = 'month' | 'employee' | 'day'
 type Attendance = Record<string, { days: EffectiveDay[], punches: Receipt[] }>
 
 const monthShort = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+const dateChip = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
+const timeOnly = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('')
+const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' }[] = [
+  { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', icon: 'fix' },
+  { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
+]
+const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in yet' }, { key: 'late', label: 'Late' }, { key: 'in', label: 'Present' }, { key: 'leave', label: 'On leave' }]
 const present = (days: EffectiveDay[]) => { const n = days.filter(d => d.in).length; return `${n} ${n === 1 ? 'day' : 'days'} present` }
 
 function AttendanceLookup({ roster, attendance }: { roster: Employee[], attendance: Attendance | null }) {
@@ -70,6 +82,40 @@ function AttendanceLookup({ roster, attendance }: { roster: Employee[], attendan
   </>
 }
 
+/** Folds open and shut; its contents are skipped by Tab and screen readers while shut. */
+function Fold({ open, children }: { open: boolean, children: ReactNode }) {
+  return <div className={'fold' + (open ? ' open' : '')} inert={!open}><div>{children}</div></div>
+}
+
+/** Four options in one thin strip; the white pill slides under the open one and hides when none is open. */
+function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
+  const index = Math.max(0, items.findIndex(i => i.key === current))
+  return <div className="strip" role="group" aria-label={label}>
+    <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / 4)`, opacity: shown ? 1 : 0 }} />
+    {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}>
+      {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label">{item.label}</span>{item.count > 0 && <span className="strip-badge">{item.count}</span>}</>
+        : <><span className="strip-num">{item.count}</span><span className="strip-label">{item.label}</span></>}
+    </button>)}
+  </div>
+}
+
+function PanelHead({ title, sub, onHide }: { title: string, sub: string, onHide: () => void }) {
+  return <div className="panel-head"><div><b>{title}</b><span> · {sub}</span></div><button type="button" className="hide" onClick={onHide}>Hide <Icon name="up" size={14} /></button></div>
+}
+
+/** One request: a row that opens to its details and decision buttons. */
+function RequestCard({ icon, name, sub, tag, open, onToggle, children }: { icon: 'leave' | 'fix' | 'face' | 'userplus', name: string, sub: string, tag: string, open: boolean, onToggle: () => void, children: ReactNode }) {
+  return <li className="rq">
+    <button type="button" className="rq-head" aria-expanded={open} onClick={onToggle}>
+      <span className="tile"><Icon name={icon} size={18} /></span>
+      <span className="who"><b>{name}</b><small>{sub}</small></span>
+      <span className="pill pending">{tag}</span>
+      <span className="chev" style={{ transform: open ? 'rotate(180deg)' : undefined }}><Icon name="down" size={16} /></span>
+    </button>
+    <Fold open={open}><div className="rq-body">{children}</div></Fold>
+  </li>
+}
+
 export default function AdminPage() {
   const { token, operator, operatorRole, requireMfa } = useAuth()
   const [signups, setSignups] = useState<Signup[]>([])
@@ -78,12 +124,24 @@ export default function AdminPage() {
   const [queue, setQueue] = useState<Queue | null>(null)
   const [roster, setRoster] = useState<Employee[]>([])
   const [attendance, setAttendance] = useState<Attendance | null>(null)
+  const [corrections, setCorrections] = useState<Correction[]>([])
+  const [leave, setLeave] = useState<LeaveRequest[]>([])
   const [resetEmployee, setResetEmployee] = useState('')
   const [resetReason, setResetReason] = useState('')
   const [resetConfirmation, setResetConfirmation] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
+  const [updatedAt, setUpdatedAt] = useState('')
+  const [view, setView] = useState<View>('home')
+  // Which strip is open ('req' or 'att'); the chosen option of each is remembered so its panel keeps content while it folds shut.
+  const [openStrip, setOpenStrip] = useState<'req' | 'att' | null>(null)
+  const [reqKey, setReqKey] = useState<ReqKey>('leave')
+  const [attKey, setAttKey] = useState<Status>('notin')
+  const [openCard, setOpenCard] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
+  const [decisionReasons, setDecisionReasons] = useState<Record<string, string>>({})
+  const [query, setQuery] = useState('')
   useOnRefresh(() => setReload(n => n + 1))
 
   function fail(error: unknown, fallback: string) {
@@ -99,9 +157,15 @@ export default function AdminPage() {
       api<Queue>('/api/hr/face-enrollment/queue', token, { signal }),
       api<{ employees: Employee[] }>('/api/employees', token, { signal }),
       operatorRole === 'ADMIN' ? api<{ candidates: AdminCandidate[] }>('/api/admin/candidates', token, { signal }) : Promise.resolve({ candidates: [] }),
-    ]).then(([s, q, e, a]) => {
+      // A reviewer without access sees an empty corrections list instead of losing the whole page.
+      api<{ days: Correction[] }>('/api/corrections/requests?scope=review', token, { signal }).catch(error => {
+        if (error instanceof ApiError && error.code === 'mfa_required') throw error
+        return { days: [] as Correction[] }
+      }),
+    ]).then(([s, q, e, a, c]) => {
       if (signal.aborted) return
-      setSignups(s.signups); setQueue(q); setRoster(e.employees); setAdminCandidates(a.candidates)
+      setSignups(s.signups); setQueue(q); setRoster(e.employees); setAdminCandidates(a.candidates); setCorrections(c.days)
+      setUpdatedAt(timeOnly.format(new Date()))
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
   }, [token, operator, operatorRole, reload])
@@ -145,25 +209,52 @@ export default function AdminPage() {
     ?? queue?.reregistrationRequests.find(r => r.employeeId === resetEmployee)?.displayName ?? resetEmployee
   const faceCount = (queue?.pendingApprovals.length ?? 0) + (queue?.reregistrationRequests.length ?? 0)
   const promotee = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
+  const nameOf = (id: string) => roster.find(e => e.employeeId === id)?.displayName ?? 'Employee'
 
-  return <section className="admin">
-    <h1>Admin</h1>
-    <p className="page-lead">Attendance, approvals and requests for your team.</p>
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  const onLeave = new Set(leave.filter(r => r.status === 'APPROVED' && r.workDate === today).map(r => r.employeeId))
+  const { off, groups } = digest(roster, attendance, onLeave, today)
+  const counts: Record<ReqKey, number> = {
+    leave: leave.filter(r => r.status === 'PENDING' && (r.canDecide || r.canOverride)).length,
+    fixes: corrections.length, face: faceCount, accounts: signups.length,
+  }
+  const pickReq = (key: string) => { const same = openStrip === 'req' && reqKey === key; setReqKey(key as ReqKey); setOpenCard(null); setOpenStrip(same ? null : 'req') }
+  const pickAtt = (key: string) => { const same = openStrip === 'att' && attKey === key; setAttKey(key as Status); setShowAll(false); setOpenStrip(same ? null : 'att') }
+  const hide = () => setOpenStrip(null)
+  const toggleCard = (id: string) => setOpenCard(current => current === id ? null : id)
+  const stamp = (iso: string) => timeOnly.format(new Date(iso))
+
+  const reqPanels: Record<ReqKey, ReactNode> = {
+    leave: <LeaveRequests mine={false} onLoaded={setLeave} />,
+    fixes: corrections.length ? <ul className="rq-list">{corrections.map(day => <RequestCard key={day.dayId} icon="fix" name={nameOf(day.employeeId)} sub={dateChip.format(new Date(day.date + 'T12:00:00+05:30'))} tag="Pending" open={openCard === day.dayId} onToggle={() => toggleCard(day.dayId)}>
+      <p>{day.reason}</p>
+      <p className="muted small">In: {day.proposedIn ? stamp(day.proposedIn) : 'No change'} · Out: {day.proposedOut ? stamp(day.proposedOut) : 'No change'}</p>
+      <label>Decision reason<input maxLength={1000} value={decisionReasons[day.dayId] ?? ''} onChange={e => setDecisionReasons(c => ({ ...c, [day.dayId]: e.target.value }))} /></label>
+      <div className="decide-buttons">
+        <button disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} approved.`, { decision: 'APPROVE', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' })}>Approve</button>
+        <button className="secondary" disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} rejected.`, { decision: 'REJECT', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' })}>Reject</button>
+      </div>
+    </RequestCard>)}</ul> : <p className="muted empty">No correction requests are waiting.</p>,
+    face: faceCount ? <ul className="rq-list">
+      {queue?.pendingApprovals.map(p => <RequestCard key={p.employeeId} icon="face" name={p.displayName} sub={p.employeeCode} tag="Approval" open={openCard === 'a' + p.employeeId} onToggle={() => toggleCard('a' + p.employeeId)}>
+        <p>Waiting for approval to register a face.</p>
+        <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/employees/' + encodeURIComponent(p.employeeId) + '/face-enrollment/approve', () => `${p.displayName} can now get an enrollment code.`)}>Approve</button></div>
+      </RequestCard>)}
+      {queue?.reregistrationRequests.map(r => <RequestCard key={r.requestId} icon="face" name={r.displayName} sub={r.employeeCode} tag="Reset" open={openCard === 'r' + r.requestId} onToggle={() => toggleCard('r' + r.requestId)}>
+        <p>{r.reason}</p>
+        <div className="decide-buttons"><button onClick={() => { setResetEmployee(r.employeeId); setResetReason('Employee request: ' + r.reason); setResetConfirmation(false); setView('people') }}>Prepare reset</button></div>
+      </RequestCard>)}
+    </ul> : <p className="muted empty">No face requests are waiting.</p>,
+    accounts: signups.length ? <ul className="rq-list">{signups.map(s => <RequestCard key={s.requestId} icon="userplus" name={s.displayName} sub={s.email} tag="New" open={openCard === s.requestId} onToggle={() => toggleCard(s.requestId)}>
+      <p>Requests access to the portal. An Employee ID is issued on approval.</p>
+      <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/signups/' + encodeURIComponent(s.requestId) + '/approve', r => `${s.displayName} approved as ${String(r.employeeCode)}. They can register their face now.`)}>Approve</button></div>
+    </RequestCard>)}</ul> : <p className="muted empty">No accounts are waiting.</p>,
+  }
+
+  if (view === 'people') return <section className="admin">
+    <button type="button" className="back" onClick={() => setView('home')}><Icon name="chevron" size={16} />Admin</button>
+    <h1>People and access</h1>
     {message && <p className="notice" role="status">{message}</p>}
-
-    <div className="card">
-      <h2>Attendance lookup</h2>
-      <AttendanceLookup roster={roster} attendance={attendance} />
-    </div>
-
-    <div className="card">
-      <h2>New accounts <span className="count">{signups.length}</span></h2>
-      {signups.length ? <ul className="action-list">{signups.map(s => <li key={s.requestId}>
-        <div><strong>{s.displayName}</strong><span className="muted">{s.email}</span></div>
-        <button disabled={busy} onClick={() => void act('/api/hr/signups/' + encodeURIComponent(s.requestId) + '/approve', r => `${s.displayName} approved as ${String(r.employeeCode)}. They can register their face now.`)}>Approve</button>
-      </li>)}</ul> : <p className="muted">No one is waiting.</p>}
-    </div>
-
     {operatorRole === 'ADMIN' && <div className="card">
       <h2>Admin access</h2>
       <p className="muted">Promote an approved account to admin.</p>
@@ -178,26 +269,8 @@ export default function AdminPage() {
         <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
       </div>}
     </div>}
-
-    <div className="admin-block">
-      <h2>Leave requests</h2>
-      <LeaveRequests mine={false} />
-    </div>
-
     <div className="card">
-      <h2>Face registration <span className="count">{faceCount}</span></h2>
-      {queue && queue.pendingApprovals.length > 0 && <>
-        <h3>Waiting for approval</h3>
-        <ul className="action-list">{queue.pendingApprovals.map(p => <li key={p.employeeId}>
-          <div><strong>{p.displayName}</strong><span className="muted">{p.employeeCode}</span></div>
-          <button disabled={busy} onClick={() => void act('/api/hr/employees/' + encodeURIComponent(p.employeeId) + '/face-enrollment/approve', () => `${p.displayName} can now get an enrollment code.`)}>Approve</button>
-        </li>)}</ul>
-      </>}
-      <h3>Re-registration requests</h3>
-      {queue?.reregistrationRequests.length ? <ul className="action-list">{queue.reregistrationRequests.map(r => <li key={r.requestId}>
-        <div><strong>{r.displayName} · {r.employeeCode}</strong><span className="muted">{r.reason}</span></div>
-        <button className="secondary" onClick={() => { setResetEmployee(r.employeeId); setResetReason('Employee request: ' + r.reason); setResetConfirmation(false) }}>Prepare reset</button>
-      </li>)}</ul> : <p className="muted">No open requests.</p>}
+      <h2>Reset a face registration</h2>
       <form className="wide-form" onSubmit={reviewReset}>
         <label htmlFor="reset-employee">Reset face for<select id="reset-employee" value={resetEmployee} onChange={e => { setResetEmployee(e.target.value); setResetConfirmation(false) }} required>
           <option value="">Choose an employee</option>
@@ -212,6 +285,63 @@ export default function AdminPage() {
         <p>This will retire the employee’s face templates across all sites and invalidate pending enrollment codes and claims. Attendance, corrections, and leave history stay unchanged.</p>
         <div className="controls"><button onClick={() => void confirmReset()} disabled={busy}>{busy ? 'Resetting…' : 'Confirm reset'}</button><button className="secondary" onClick={() => setResetConfirmation(false)} disabled={busy}>Cancel</button></div>
       </div>}
+    </div>
+  </section>
+
+  if (view === 'records') {
+    const needle = query.trim().toLowerCase()
+    return <section className="admin">
+      <button type="button" className="back" onClick={() => setView('home')}><Icon name="chevron" size={16} />Admin</button>
+      <h1>Attendance records</h1>
+      <label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search employee, day or month" aria-label="Search employees" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <div className="card">
+        <AttendanceLookup roster={needle ? roster.filter(e => e.displayName.toLowerCase().includes(needle)) : roster} attendance={attendance} />
+      </div>
+    </section>
+  }
+
+  const rows = groups[attKey]
+  const visible = showAll ? rows : rows.slice(0, 6)
+  return <section className="admin">
+    <h1>Admin</h1>
+    <div className="stamp">
+      <span className="date-chip"><Icon name="leave" size={14} />{dateChip.format(new Date(today + 'T12:00:00+05:30'))}</span>
+      {updatedAt && <span className="live"><i />Updated {updatedAt}</span>}
+    </div>
+    {message && <p className="notice" role="status">{message}</p>}
+
+    <div className="digest">
+      <p className="digest-cap">Awaiting your approval</p>
+      <Strip label="Requests" items={REQ.map(r => ({ ...r, count: counts[r.key] }))} current={reqKey} shown={openStrip === 'req'} onPick={pickReq} />
+      <Fold open={openStrip === 'req'}>
+        <div className="panel">
+          <PanelHead title={REQ.find(r => r.key === reqKey)!.label + ' requests'} sub={counts[reqKey] ? counts[reqKey] + ' waiting' : 'all clear'} onHide={hide} />
+          {REQ.map(r => <div key={r.key} hidden={r.key !== reqKey}>{reqPanels[r.key]}</div>)}
+        </div>
+      </Fold>
+      <hr />
+      <p className="digest-cap">Today · {roster.length} employees</p>
+      <Strip label="Today's attendance" items={ATT.map(a => ({ ...a, count: groups[a.key].length }))} current={attKey} shown={openStrip === 'att'} onPick={pickAtt} />
+      <Fold open={openStrip === 'att'}>
+        <div className="panel">
+          <PanelHead title={ATT.find(a => a.key === attKey)!.label} sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide} />
+          {attendance === null ? <p className="muted empty">Loading…</p> : off ? <p className="muted empty">Today is a weekly off, so nobody is expected.</p>
+            : rows.length === 0 ? <p className="muted empty">Nobody here.</p> : <ul className="people-rows">
+              {visible.map(r => <li key={r.employeeId}>
+                <span className="tile avatar" aria-hidden="true">{initials(r.name)}</span>
+                <span className="who"><b>{r.name}</b></span>
+                <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected 9:30 AM'}</b>
+                  <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'in' ? 'On time' : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
+              </li>)}
+              {rows.length > visible.length && <li className="more"><button type="button" onClick={() => setShowAll(true)}>Show {rows.length - visible.length} more</button></li>}
+            </ul>}
+        </div>
+      </Fold>
+    </div>
+
+    <div className="nav-rows">
+      <button type="button" onClick={() => setView('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Administrators and face resets</small></span><Icon name="chevron" size={16} /></button>
+      <button type="button" onClick={() => setView('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b><small>Search and open any employee, day or month</small></span><Icon name="chevron" size={16} /></button>
     </div>
   </section>
 }
