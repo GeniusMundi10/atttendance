@@ -23,7 +23,7 @@ export async function profileApi(request: Request, parts: string[]): Promise<Res
     return run((tx, a) => readProfile(tx, a, id))
   } else if (parts.length === 1 && post) {
     const id = uuid(parts[0]), data = await body(request)
-    return run((tx, a) => updateEmployeeProfile(tx, a, id, { department: data.department, birthDate: data.birthDate }))
+    return run((tx, a) => updateEmployeeProfile(tx, a, id, { department: data.department, jobTitle: data.jobTitle, birthDate: data.birthDate }))
   }
   throw new HttpError(404, 'unknown_endpoint')
 }

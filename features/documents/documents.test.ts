@@ -38,7 +38,7 @@ test('documents: lifecycle, authorization, audit and required status', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile']) await db.query(await read(`../access/migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title']) await db.query(await read(`../access/migrations/${f}.sql`))
     await db.query(await read('./migrations/001_documents.sql'))
     const [emp, other, hr] = [randomUUID(), randomUUID(), randomUUID()]
     for (const [id, name] of [[emp, 'Employee'], [other, 'Other'], [hr, 'Hr']]) {

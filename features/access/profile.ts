@@ -1,4 +1,4 @@
-// PURPOSE: Employee profile (department, birth date, photo) and directory with birth-year privacy.
+// PURPOSE: Employee profile (department, role, birth date, photo) and directory with birth-year privacy.
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../../platform/http.ts'
 import { confirmUpload, remove, signDownload, signDownloads, signUpload } from '../../platform/storage.ts'
@@ -12,11 +12,11 @@ export const DEPARTMENT_LABELS: Record<Department, string> = {
   ACCOUNTS: 'Accounts', TECH: 'Tech', FOUNDERS_OFFICE: 'Founders Office',
 }
 export type Profile = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
-  birthDate: string | null, photoUrl: string | null }
+  jobTitle: string | null, birthDate: string | null, photoUrl: string | null }
 export type DirectoryEntry = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
-  birthday: string | null, photoUrl: string | null }
+  jobTitle: string | null, birthday: string | null, photoUrl: string | null }
 
-type Row = { id: string, employee_code: string, display_name: string, department: Department | null,
+type Row = { id: string, employee_code: string, display_name: string, department: Department | null, job_title: string | null,
   birth_date: string | null, photo_path: string | null }
 
 async function self(client: QueryClient, actor: Actor): Promise<Actor> {
@@ -27,12 +27,12 @@ async function self(client: QueryClient, actor: Actor): Promise<Actor> {
 
 async function profileOf(client: QueryClient, employeeId: string): Promise<Profile> {
   const row = (await client.query<Row>(
-    `SELECT id, employee_code, display_name, department, to_char(birth_date,'YYYY-MM-DD') AS birth_date, photo_path
+    `SELECT id, employee_code, display_name, department, job_title, to_char(birth_date,'YYYY-MM-DD') AS birth_date, photo_path
        FROM access_employees WHERE id = $1 AND active`, [employeeId])).rows[0]
   if (!row) throw new AccessDeniedError()
   return {
     employeeId: row.id, employeeCode: row.employee_code, displayName: row.display_name, department: row.department,
-    birthDate: row.birth_date, photoUrl: row.photo_path ? await signDownload('profile-photos', row.photo_path, 3600) : null,
+    jobTitle: row.job_title, birthDate: row.birth_date, photoUrl: row.photo_path ? await signDownload('profile-photos', row.photo_path, 3600) : null,
   }
 }
 
@@ -60,12 +60,18 @@ export async function updateOwnProfile(client: QueryClient, actor: Actor, input:
 }
 
 export async function updateEmployeeProfile(client: QueryClient, actor: Actor, employeeId: string,
-  input: { department?: unknown, birthDate?: unknown }): Promise<Profile> {
+  input: { department?: unknown, jobTitle?: unknown, birthDate?: unknown }): Promise<Profile> {
   await authorizeHrOperator(client, actor)
   const sets: string[] = [], values: unknown[] = [employeeId]
   if (input.department !== undefined) {
     if (input.department !== null && !DEPARTMENTS.includes(input.department as Department)) throw new HttpError(400, 'invalid_department')
     values.push(input.department); sets.push(`department = $${values.length}`)
+  }
+  if (input.jobTitle !== undefined) {
+    // Blank clears the role; otherwise up to 80 characters after trimming.
+    const title = typeof input.jobTitle === 'string' ? input.jobTitle.trim() : input.jobTitle === null ? '' : undefined
+    if (title === undefined || title.length > 80) throw new HttpError(400, 'invalid_job_title')
+    values.push(title || null); sets.push(`job_title = $${values.length}`)
   }
   if (input.birthDate !== undefined) { values.push(birthDateOf(input.birthDate)); sets.push(`birth_date = $${values.length}`) }
   if (sets.length) {
@@ -100,7 +106,7 @@ export async function listDirectory(client: QueryClient, actor: Actor): Promise<
   const people = await listReadableEmployees(client, actor, { limit: 100 })
   if (!people.length) return []
   const rows = (await client.query<Omit<Row, 'birth_date'> & { birthday: string | null }>(
-    `SELECT id, employee_code, display_name, department, to_char(birth_date,'MM-DD') AS birthday, photo_path
+    `SELECT id, employee_code, display_name, department, job_title, to_char(birth_date,'MM-DD') AS birthday, photo_path
        FROM access_employees WHERE id = ANY($1::uuid[])`, [people.map(p => p.employeeId)])).rows
   const operator = me.operatorRole === 'HR' || me.operatorRole === 'ADMIN'
   const visible = (r: { id: string, photo_path: string | null }) => (operator || r.id === me.employeeId) ? r.photo_path : null
@@ -112,7 +118,7 @@ export async function listDirectory(client: QueryClient, actor: Actor): Promise<
     if (!r) return []
     const path = visible(r)
     return [{ employeeId: r.id, employeeCode: r.employee_code, displayName: r.display_name, department: r.department,
-      birthday: r.birthday, photoUrl: path ? links.get(path) ?? null : null }]
+      jobTitle: r.job_title, birthday: r.birthday, photoUrl: path ? links.get(path) ?? null : null }]
   })
 }
 

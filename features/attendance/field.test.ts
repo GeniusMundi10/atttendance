@@ -20,7 +20,7 @@ test('field attendance: grants, punches, flags and review', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile']) await db.query(await read(`../access/migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title']) await db.query(await read(`../access/migrations/${f}.sql`))
     for (const f of ['001_punches', '002_whatsapp_retry', '003_field']) await db.query(await read(`./migrations/${f}.sql`))
     const [emp, other, admin, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Site'])

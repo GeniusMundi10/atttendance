@@ -176,7 +176,7 @@ export default function AdminPage() {
   const [directory, setDirectory] = useState<DirectoryEntry[]>([])
   const [deptToday, setDeptToday] = useState('')
   const [deptRecords, setDeptRecords] = useState('')
-  const [profileDraft, setProfileDraft] = useState<Record<string, { department?: string, birthDate?: string }>>({})
+  const [profileDraft, setProfileDraft] = useState<Record<string, { department?: string, jobTitle?: string, birthDate?: string }>>({})
   useOnRefresh(() => setReload(n => n + 1))
 
   function fail(error: unknown, fallback: string) {
@@ -331,22 +331,24 @@ export default function AdminPage() {
       </li>)}</ul>
     </div>}
     <div className="card">
-      <h2>Department and birth date</h2>
+      <h2>Department, role and birth date</h2>
       <ul className="action-list">{roster.map(e => {
         const entry = dir[e.employeeId]
         const draft = profileDraft[e.employeeId] ?? {}
         const department = draft.department ?? entry?.department ?? ''
+        const jobTitle = draft.jobTitle ?? entry?.jobTitle ?? ''
         const birthDate = draft.birthDate ?? ''
         return <li key={e.employeeId}>
           <Avatar name={e.displayName} photoUrl={entry?.photoUrl} />
           <div><strong>{e.displayName}</strong>
-            <form className="controls" onSubmit={ev => { ev.preventDefault(); void act('/api/profile/' + encodeURIComponent(e.employeeId), () => `${e.displayName}: profile saved.`, { ...(department && { department }), ...(birthDate && { birthDate }) }) }}>
+            <form className="controls" onSubmit={ev => { ev.preventDefault(); void act('/api/profile/' + encodeURIComponent(e.employeeId), () => `${e.displayName}: profile saved.`, { ...(department && { department }), ...(draft.jobTitle !== undefined && { jobTitle }), ...(birthDate && { birthDate }) }) }}>
               <label>Department<select value={department} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, department: ev.target.value } }))}>
                 <option value="">Not set</option>
                 {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
               </select></label>
+              <label>Role<input maxLength={80} placeholder="e.g. Sales Executive" value={jobTitle} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, jobTitle: ev.target.value } }))} /></label>
               <label>Birth date<input type="date" value={birthDate} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, birthDate: ev.target.value } }))} /></label>
-              <button type="submit" disabled={busy || (!draft.department && !draft.birthDate)}>Save</button>
+              <button type="submit" disabled={busy || (!draft.department && draft.jobTitle === undefined && !draft.birthDate)}>Save</button>
               <button type="button" className="secondary" disabled={busy} onClick={() => void act('/api/onboarding/' + encodeURIComponent(e.employeeId) + '/start', () => `${e.displayName}: onboarding started.`, {})}>Start onboarding</button>
             </form></div>
         </li>
@@ -417,7 +419,7 @@ export default function AdminPage() {
             : rows.length === 0 ? <p className="muted empty">Nobody here.</p> : <ul className="people-rows">
               {visible.map((r, index) => <li key={r.employeeId} style={{ '--i': index } as CSSProperties}>
                 <Avatar name={r.name} photoUrl={dir[r.employeeId]?.photoUrl} />
-                <span className="who"><b>{r.name}</b>{dir[r.employeeId]?.department && <small>{DEPARTMENT_LABELS[dir[r.employeeId]!.department as Department]}</small>}</span>
+                <span className="who"><b>{r.name}</b>{(dir[r.employeeId]?.department || dir[r.employeeId]?.jobTitle) && <small>{[dir[r.employeeId]!.department && DEPARTMENT_LABELS[dir[r.employeeId]!.department as Department], dir[r.employeeId]!.jobTitle].filter(Boolean).join(' · ')}</small>}</span>
                 <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected 9:30 AM'}</b>
                   <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'in' ? 'On time' : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
               </li>)}

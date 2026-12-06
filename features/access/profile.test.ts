@@ -20,7 +20,7 @@ test('profile: validation, authorization, directory privacy and facts', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile']) await db.query(await read(`./migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title']) await db.query(await read(`./migrations/${f}.sql`))
     const [emp, other, hr, admin] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     for (const [id, name] of [[emp, 'Employee'], [other, 'Other'], [hr, 'Hr'], [admin, 'Admin']]) {
       await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)', [id, name])
@@ -55,6 +55,11 @@ test('profile: validation, authorization, directory privacy and facts', {
     assert.equal((await updateEmployeeProfile(db, hrA, emp, { department: 'TECH' })).department, 'TECH')
     assert.equal((await updateEmployeeProfile(db, adminA, emp, { department: 'SALES' })).department, 'SALES')
     assert.equal((await updateEmployeeProfile(db, adminA, emp, { department: null })).department, null)
+    assert.equal((await updateEmployeeProfile(db, hrA, emp, { jobTitle: '  Sales Executive ' })).jobTitle, 'Sales Executive')
+    await assert.rejects(updateEmployeeProfile(db, hrA, emp, { jobTitle: 'x'.repeat(81) }), bad('invalid_job_title'))
+    await assert.rejects(updateEmployeeProfile(db, hrA, emp, { jobTitle: 5 }), bad('invalid_job_title'))
+    await assert.rejects(updateEmployeeProfile(db, empA, emp, { jobTitle: 'Boss' }), AccessDeniedError)
+    assert.equal((await updateEmployeeProfile(db, hrA, emp, { jobTitle: '' })).jobTitle, null)
     assert.equal((await readProfile(db, hrA, emp)).birthDate, '1990-05-17')
 
     // Directory: MM-DD only; others' photos never reach a non-operator, and no photo means no storage call

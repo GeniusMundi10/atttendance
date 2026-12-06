@@ -25,7 +25,7 @@ export async function remove(bucket: Bucket, paths: string[]): Promise<void>
 Storage paths are made by the server only, never taken from the client: photos `<employeeId>/<uuid>.img`, documents `<employeeId>/<documentId>`. Buckets are private; the coordinator creates them with the same size/type limits.
 
 ## 2. Profile: `features/access`
-Migration `004_profile.sql` on `access_employees`: `department text CHECK (department IN ('SALES','MARKETING','OPERATIONS','HR','ADMIN','ACCOUNTS','TECH','FOUNDERS_OFFICE'))`, `birth_date date CHECK (birth_date >= '1940-01-01')`, `photo_path text`, `pending_photo_path text`.
+Migration `004_profile.sql` on `access_employees`: `department text CHECK (department IN ('SALES','MARKETING','OPERATIONS','HR','ADMIN','ACCOUNTS','TECH','FOUNDERS_OFFICE'))`, `birth_date date CHECK (birth_date >= '1940-01-01')`, `photo_path text`, `pending_photo_path text`. Migration `005_job_title.sql` adds `job_title text` (role, e.g. "Sales Executive"; up to 80 chars, HR-set; blank clears; `400 invalid_job_title`), returned as `jobTitle` on `Profile` and `DirectoryEntry` and accepted by POST `:employeeId`.
 
 `features/access/profile.ts`:
 ```ts
