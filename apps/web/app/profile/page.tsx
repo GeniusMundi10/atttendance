@@ -7,6 +7,7 @@ import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
 import { useOnRefresh } from '../PullToRefresh'
 import type { EffectiveDay } from '../history/DayRow'
 import type { Profile } from '../../../../features/access/profile.ts'
+import Documents from './Documents'
 import './profile.css'
 
 type Leave = { employeeId: string, workDate: string, leaveType: 'PAID' | 'UNPAID', status: string }
@@ -68,6 +69,10 @@ export default function ProfilePage() {
           <dt>Leave availed</dt><dd>{data.paid} paid · {data.unpaid} unpaid</dd>
           <dt>Corrections used</dt><dd>{data.fixes} of {CORRECTION_LIMIT}</dd>
         </dl>
+      </div>
+      <div className="card">
+        <h2>Documents</h2>
+        <Documents employeeId={p.employeeId} operator={false} />
       </div>
     </>}
   </section>
