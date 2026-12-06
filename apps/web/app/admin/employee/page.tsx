@@ -21,7 +21,9 @@ const ERRORS: Record<string, string> = {
   invalid_birth_date: 'Check the birth date.',
   invalid_work_type: 'Choose Office, Field or Work from home.',
   reason_required: 'Add a reason.',
-  invalid_reason: 'Add a reason (up to 500 characters).',
+  invalid_job_title: 'Keep the role under 80 characters.',
+  no_sign_in_account: "This person hasn't signed up yet, so there is no sign-in email to change.",
+  auth_admin_failed: "The sign-in service didn't accept that change. Try again.",
   cannot_deactivate_self: "You can't deactivate your own account.",
   access_denied: "You don't have access to do that.",
   forbidden: "Only an admin can deactivate an admin.",
@@ -37,14 +39,14 @@ function show(field: string, v: unknown) {
   return field === 'department' ? DEPARTMENT_LABELS[s as keyof typeof DEPARTMENT_LABELS] ?? s : field === 'workType' ? WORK_LABELS[s as keyof typeof WORK_LABELS] ?? s : s
 }
 
-/** One history row in plain words. The detail shape is read defensively: {old,new} objects keyed by field name. */
+/** One history row in plain words. employee.update detail is {changed: {field: {from, to}}}. */
 function sentence(h: EmployeeDetail['history'][number]) {
   const who = h.actorName ?? 'Someone', d = h.detail
-  const o = d.old as Record<string, unknown> | undefined, n = d.new as Record<string, unknown> | undefined
+  const changed = (d.changed ?? {}) as Record<string, { from?: unknown, to?: unknown }>
   let what: string
   if (h.action === 'employee.update') {
-    const keys = n && typeof n === 'object' ? Object.keys(n) : Array.isArray(d.fields) ? d.fields.map(String) : []
-    what = keys.length ? keys.map(k => o && k in o ? `changed ${FIELDS[k] ?? k} from ${show(k, o[k])} to ${show(k, n?.[k])}` : `changed ${FIELDS[k] ?? k}`).join(', ') : 'updated details'
+    const keys = Object.keys(changed)
+    what = keys.length ? keys.map(k => `changed ${FIELDS[k] ?? k} from ${show(k, changed[k]?.from)} to ${show(k, changed[k]?.to)}`).join(', ') : 'updated details'
   } else if (h.action === 'employee.email') what = 'changed the sign-in email'
   else if (h.action === 'employee.deactivate') what = 'deactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
   else if (h.action === 'employee.reactivate') what = 'reactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
