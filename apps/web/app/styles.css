@@ -52,7 +52,18 @@ label input,label select,label textarea{font-size:16px;font-weight:400}
 /* Solid strip behind the phone status bar so scrolled content never runs under the clock and icons. */
 .shell::before{content:'';position:fixed;z-index:20;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--paper)}
 .shell>main{width:100%;max-width:760px;margin:0 auto;padding:calc(8px + env(safe-area-inset-top)) 16px calc(112px + env(safe-area-inset-bottom))}
-.topbar{display:flex;align-items:center;gap:14px;height:56px;margin-bottom:8px}
+/* Pull to refresh: a small ring drops from under the top bar; the page eases down with it. */
+html{overscroll-behavior-y:contain}
+.ptr{position:fixed;z-index:15;top:calc(64px + env(safe-area-inset-top));left:50%;width:30px;height:30px;border-radius:50%;background:var(--surface);box-shadow:0 2px 8px #26201624;pointer-events:none;opacity:0;transition:transform .25s ease,opacity .2s ease}
+.ptr::after{content:'';position:absolute;inset:7px;border-radius:50%;border:2px solid var(--peach);border-top-color:var(--orange)}
+.ptr.dragging{transition:none}
+.ptr.spinning::after{animation:ptr-spin .7s linear infinite}
+.ptr-body{transition:transform .25s ease}
+.ptr.dragging+.ptr-body{transition:none}
+@keyframes ptr-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ptr,.ptr-body{transition:none}.ptr.spinning::after{animation-duration:2s}}
+/* The header is its own layer (view-transition-name), so it sits above page content for its menu to show over cards. */
+.topbar{position:relative;z-index:20;display:flex;align-items:center;gap:14px;height:56px;margin-bottom:8px}
 .wordmark{color:var(--ink);font-size:22px;font-weight:700;letter-spacing:-.03em}
 .wordmark span{color:var(--orange)}
 .menu{position:relative}
@@ -332,3 +343,107 @@ tr:last-child td{border-bottom:0}
   .day-list li{grid-template-columns:1.4fr 1fr 1fr;font-size:14px}
   .day-list li>span:nth-child(4){display:none}
 }
+
+/* Admin home: two thin strips (requests, today) that fold open to their data. */
+.stamp{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-8px 0 14px}
+.date-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:12px;font-weight:700}
+.date-chip svg{color:var(--orange)}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.live i{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
+.digest{margin-bottom:14px;padding:10px 8px 8px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.digest hr{height:1px;margin:10px 6px;border:0;background:var(--line)}
+.digest-cap{margin:0 6px 6px;font-size:12px;font-weight:700;color:var(--muted)}
+.strip{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;border-radius:14px;background:#ece5df}
+.strip-pill{position:absolute;top:3px;bottom:3px;width:calc((100% - 6px) / 4);border-radius:11px;background:var(--surface);transition:left .28s cubic-bezier(.3,.9,.3,1),opacity .2s ease}
+.strip button{all:unset;box-sizing:border-box;position:relative;z-index:1;min-height:54px;display:grid;justify-items:center;align-content:center;gap:2px;color:var(--muted);font-size:11px;text-align:center;cursor:pointer;border-radius:11px}
+.strip button.on{color:var(--ink);font-weight:700}
+.strip button:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
+.strip-num{font-size:22px;font-weight:700;line-height:1.1;letter-spacing:-.03em}
+.strip-badge{position:absolute;top:4px;right:calc(50% - 30px);min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;display:grid;place-items:center;border-radius:9px;background:var(--orange);color:#fff;font-size:11px;font-weight:700}
+.fold{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .3s cubic-bezier(.22,1,.36,1),visibility 0s linear .3s}
+.fold.open{grid-template-rows:1fr;visibility:visible;transition-delay:0s}
+.fold>div{min-height:0;overflow:hidden}
+.panel{padding:0 2px 4px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 4px 6px 6px}
+.panel-head span{color:var(--muted);font-size:12px}
+.hide{all:unset;box-sizing:border-box;min-height:44px;margin:-8px 0;padding:0 8px 0 12px;display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer}
+.hide:focus-visible{outline:3px solid var(--orange);outline-offset:-3px;border-radius:10px}
+.rq-list,.people-rows{margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
+.panel .empty{border:1px solid var(--line);border-radius:16px;background:var(--paper)}
+.rq+.rq,.people-rows li+li{border-top:1px solid var(--line)}
+.rq-head,.people-rows li,.nav-rows button{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:12px;text-align:left}
+.rq-head,.nav-rows button{all:unset;display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:56px;padding:12px;cursor:pointer}
+.rq-head:focus-visible,.nav-rows button:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
+.tile{flex:none;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--muted)}
+.avatar{font-size:12px;font-weight:700;letter-spacing:0}
+.who{flex:1;min-width:0}
+.who b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.when{text-align:right;font-size:13px}
+.when b{display:block}
+.pill{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;font-style:normal}
+.rq-head .pill{margin:0}
+.pill.pending,.pill.late{background:var(--orange-soft);color:#b53d12}
+.pill.notin{background:var(--peach);color:var(--ink)}
+.pill.in{background:var(--green-soft);color:#147a3c}
+.pill.leave{background:var(--paper);color:var(--muted)}
+.chev{flex:none;display:grid;color:var(--muted);transition:transform .28s cubic-bezier(.22,1,.36,1)}
+.rq-body{padding:0 12px 14px 60px;font-size:13px}
+.rq-body p{margin:0 0 6px}
+.rq-body .decide-buttons{margin-top:10px}
+.rq-body label{display:block;margin-top:8px}
+.people-rows .more{padding:0}
+.people-rows .more button{all:unset;box-sizing:border-box;width:100%;min-height:44px;display:grid;place-items:center;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.nav-rows{border:1px solid var(--line);border-radius:20px;background:var(--surface);overflow:hidden}
+.nav-rows button+button{border-top:1px solid var(--line)}
+.nav-rows button>svg:last-child{flex:none;color:var(--muted)}
+.back{all:unset;display:inline-flex;align-items:center;min-height:44px;margin-top:2px;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.back svg{transform:rotate(180deg)}
+.search{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:0 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--muted)}
+.search input{min-height:44px;padding:0;border:0;box-shadow:none;background:none}
+.search:focus-within{border-color:var(--orange);box-shadow:0 0 0 3px #ff633022}
+@media(prefers-reduced-motion:reduce){.fold,.strip-pill,.chev{transition:none}}
+
+/* Page transitions (React <ViewTransition> in AppShell and Admin): the old page fades out fast, the new one
+   fades and rises in a little. The header and tab bar are named so they hold still instead of fading. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root) { display: none; }
+::view-transition-new(root) { animation: none; }
+::view-transition-old(.page-out) { animation: 120ms ease-in both page-fade reverse; }
+::view-transition-new(.page-in) { animation: 220ms cubic-bezier(.2,.8,.2,1) 80ms both page-fade, 300ms cubic-bezier(.2,.8,.2,1) both page-rise; }
+::view-transition-group(topbar), ::view-transition-group(tabs) { animation: none; z-index: 100; }
+::view-transition-old(topbar), ::view-transition-old(tabs) { display: none; }
+::view-transition-new(topbar), ::view-transition-new(tabs) { animation: none; }
+@keyframes page-fade { from { opacity: 0; } }
+@keyframes page-rise { from { translate: 0 10px; } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*), ::view-transition-group(*) { animation: none !important; }
+}
+
+/* Busy buttons: AppShell's api() sets aria-busy on the button that started a save until it settles. */
+button[aria-busy="true"], .file-button[aria-busy="true"] { pointer-events: none; }
+button[aria-busy="true"]::before, .file-button[aria-busy="true"]::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btn-spin .7s linear infinite; }
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* One-tap upload: a label styled as a button wraps a hidden file input, so a tap opens the picker straight away. */
+.file-button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 20px;border:1px solid var(--orange);border-radius:999px;background:var(--orange);color:#fff;font-weight:700;cursor:pointer}
+.file-button.secondary{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.file-button:focus-within{outline:2px solid var(--orange);outline-offset:2px}
+.file-button[aria-disabled=true]{opacity:.5;cursor:not-allowed}
+
+/* Day / Month / Year dropdowns for a birth date. */
+.date-parts{display:grid;grid-template-columns:1fr 1.3fr 1.2fr;gap:8px}
+.date-parts>span{grid-column:1/-1;font-size:13px;color:#5e5a54;font-weight:600}
+.date-parts select{font-size:16px}
+
+/* First-open hint above the header: left line draws, the icon turns in, the words appear, the right line draws, then the strip folds away (PullHint.tsx). */
+.pull-hint{display:flex;align-items:center;gap:8px;height:22px;overflow:hidden;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em;animation:hint-out .45s ease 2.8s forwards}
+.pull-hint .hint-line{flex:1;height:1.5px;border-radius:2px;background:currentColor;opacity:.45;transform:scaleX(0);transform-origin:left;animation:hint-draw .6s ease-out forwards}
+.pull-hint .hint-line.late{animation-delay:1.15s}
+.pull-hint svg{flex:none;color:var(--orange);opacity:0;animation:hint-turn .6s ease-out .55s forwards}
+.pull-hint .hint-text{white-space:nowrap;opacity:0;animation:hint-fade .4s ease-out .85s forwards}
+@keyframes hint-draw{to{transform:scaleX(1)}}
+@keyframes hint-turn{from{opacity:0;transform:rotate(-200deg) scale(.6)}to{opacity:1;transform:none}}
+@keyframes hint-fade{from{opacity:0;transform:translateX(-4px)}to{opacity:1;transform:none}}
+@keyframes hint-out{to{height:0;opacity:0}}
+@media (prefers-reduced-motion: reduce){.pull-hint>*{animation:none!important;opacity:1;transform:none}}

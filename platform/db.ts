@@ -4,9 +4,13 @@ import pg, { type PoolClient } from 'pg'
 let pool: pg.Pool | undefined
 export function database() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required')
-  // Keep per-process connections low because serverless instances scale independently.
-  return pool ??= new pg.Pool({connectionString: process.env.DATABASE_URL, max: 2,
-    connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, allowExitOnIdle: true})
+  // Keep per-process connections low in production because serverless instances scale independently;
+  // there the function sits next to the database (bom1), so a request holds a connection for milliseconds.
+  // A dev machine is ~230 ms per round trip away and a new connection costs ~2.5 s, so it gets more
+  // connections and both keep idle ones for a minute instead of reconnecting after every pause.
+  return pool ??= new pg.Pool({connectionString: process.env.DATABASE_URL,
+    max: process.env.NODE_ENV === 'production' ? 2 : 6,
+    connectionTimeoutMillis: 15000, idleTimeoutMillis: 60000, allowExitOnIdle: true})
 }
 
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>, source = database()) {

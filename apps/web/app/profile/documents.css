@@ -1,0 +1,16 @@
+/* PURPOSE: Small layout rules for the document rows, review queue and expiring card. */
+.doc-row{padding:12px 0;border-top:1px solid var(--line)}
+.doc-row:first-of-type{border-top:0}
+.doc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.doc-file{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.doc-file button,.doc-actions button{min-height:36px;padding:6px 14px}
+.doc-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.doc-actions input[type=text]{flex:1;min-width:160px}
+.doc-actions input,.doc-picker select{min-height:40px}
+.doc-picker select{width:100%;margin-bottom:8px}
+.pill.bad{background:#fbe3dc;color:#9a3c24}
+/* Required-documents toggles: compact checkbox rows (the global input rule would make them full-width and 48 px tall). */
+.doc-toggle{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
+.doc-toggle input[type=checkbox]{flex:none;width:20px;height:20px;min-height:0;padding:0;margin:0;border-radius:6px;accent-color:var(--orange);cursor:pointer}
+.doc-hint{font-size:13px}
+.doc-expiry{display:grid;gap:4px;width:100%;font-size:13px;color:var(--muted)}

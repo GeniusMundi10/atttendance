@@ -1,0 +1,22 @@
+/* PURPOSE: Admin motion and markers: rows rise in as a strip opens, counts pop on change, approved requests collapse away, and a dot flags requests waiting over two days. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes polish-rise { from { opacity: 0; transform: translateY(6px); } }
+  @keyframes polish-pop { from { opacity: .3; transform: scale(.7); } }
+  @keyframes polish-leave { from { opacity: 1; max-height: 400px; } to { opacity: 0; max-height: 0; } }
+  /* Rows stagger by --i (30 ms each, capped at 240 ms) and replay each time their strip opens. */
+  .fold.open .rq:not(.leaving), .fold.open .people-rows > li {
+    animation: polish-rise .2s ease both;
+    animation-delay: min(calc(var(--i, 0) * 30ms), 240ms);
+  }
+  .strip-num, .strip-badge { animation: polish-pop .3s cubic-bezier(.22, 1, .36, 1); }
+  .rq.leaving { overflow: hidden; animation: polish-leave .25s ease forwards; }
+}
+.stale-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e0a100; box-shadow: 0 0 0 3px #fff4dc; }
+.strip .stale-dot { position: absolute; top: 6px; left: calc(50% + 33px); width: 7px; height: 7px; box-shadow: none; }
+/* Leave cards use the request-card rows without a toggle, so their head is not a button. */
+div.rq-head { cursor: default; }
+/* Folded cards (Admin access): the summary is the card header. */
+.fold-card>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.fold-card>summary::-webkit-details-marker{display:none}
+.fold-card>summary h2{margin:0}
+.fold-card[open]>summary{margin-bottom:12px}

@@ -1,0 +1,244 @@
+'use client'
+// PURPOSE: /admin/employee?id=: one person's details, status, onboarding, documents, face reset and change history for HR/Admin.
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { ApiError, Icon, api, useAuth } from '../../AppShell'
+import { useOnRefresh } from '../../PullToRefresh'
+import { Avatar, DEPARTMENT_LABELS } from '../../Avatar'
+import Documents from '../../profile/Documents'
+import { WORK_LABELS, WORK_TYPES, type EmployeeDetail } from '../people-types'
+import type { OnboardingStatus } from '../../../../../features/onboarding/onboarding.ts'
+import '../people.css'
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Day, month and year dropdowns instead of the browser's dd-mm-yyyy box. A half-filled date is sent as is and the server answers "Check the birth date." */
+function BirthDate({ value, onChange }: { value: string, onChange: (v: string) => void }) {
+  const [y = '', m = '', d = ''] = value.split('-')
+  const pick = (i: number, v: string) => { const p = [y, m, d]; p[i] = v; onChange(p.join('') ? p.join('-') : '') }
+  const top = new Date().getFullYear() - 15
+  const days = new Date(Number(y) || 2000, Number(m) || 1, 0).getDate()
+  return <div className="date-parts" role="group" aria-labelledby="birth-date-label">
+    <span id="birth-date-label">Birth date</span>
+    <select aria-label="Day" value={d} onChange={e => pick(2, e.target.value)}><option value="">Day</option>
+      {Array.from({ length: days }, (_, i) => String(i + 1).padStart(2, '0')).map(v => <option key={v} value={v}>{Number(v)}</option>)}</select>
+    <select aria-label="Month" value={m} onChange={e => pick(1, e.target.value)}><option value="">Month</option>
+      {MONTHS.map((name, i) => <option key={name} value={String(i + 1).padStart(2, '0')}>{name}</option>)}</select>
+    <select aria-label="Year" value={y} onChange={e => pick(0, e.target.value)}><option value="">Year</option>
+      {Array.from({ length: 66 }, (_, i) => String(top - i)).map(v => <option key={v} value={v}>{v}</option>)}</select>
+  </div>
+}
+
+const ERRORS: Record<string, string> = {
+  invalid_whatsapp_number: 'That WhatsApp number does not look right. Use a format like +91 98765 43210.',
+  invalid_email: 'That email address does not look right.',
+  email_taken: 'Someone else already uses that email.',
+  auth_admin_unavailable: "Email change isn't set up on the server yet.",
+  invalid_display_name: 'Enter a full name (up to 120 characters).',
+  invalid_department: 'Choose a department from the list.',
+  invalid_birth_date: 'Check the birth date.',
+  invalid_work_type: 'Choose Office, Field or Work from home.',
+  reason_required: 'Add a reason.',
+  invalid_job_title: 'Keep the role under 80 characters.',
+  no_sign_in_account: "This person hasn't signed up yet, so there is no sign-in email to change.",
+  auth_admin_failed: "The sign-in service didn't accept that change. Try again.",
+  cannot_deactivate_self: "You can't deactivate your own account.",
+  access_denied: "You don't have access to do that.",
+  forbidden: "Only an admin can deactivate an admin.",
+  mfa_required: 'Sign in again with your security code.',
+}
+const err = (e: unknown) => e instanceof ApiError ? ERRORS[e.code] ?? 'That did not go through. Try again.' : 'That did not go through. Try again.'
+const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+const FIELDS: Record<string, string> = { displayName: 'name', whatsappNumber: 'WhatsApp number', workType: 'work type', department: 'department', jobTitle: 'role', birthDate: 'birth date' }
+
+function show(field: string, v: unknown) {
+  if (v == null || v === '') return 'not set'
+  const s = String(v)
+  return field === 'department' ? DEPARTMENT_LABELS[s as keyof typeof DEPARTMENT_LABELS] ?? s : field === 'workType' ? WORK_LABELS[s as keyof typeof WORK_LABELS] ?? s : s
+}
+
+/** One history row in plain words. employee.update detail is {changed: {field: {from, to}}}. */
+function sentence(h: EmployeeDetail['history'][number]) {
+  const who = h.actorName ?? 'Someone', d = h.detail
+  const changed = (d.changed ?? {}) as Record<string, { from?: unknown, to?: unknown }>
+  let what: string
+  if (h.action === 'employee.update') {
+    const keys = Object.keys(changed)
+    what = keys.length ? keys.map(k => `changed ${FIELDS[k] ?? k} from ${show(k, changed[k]?.from)} to ${show(k, changed[k]?.to)}`).join(', ') : 'updated details'
+  } else if (h.action === 'employee.email') what = 'changed the sign-in email'
+  else if (h.action === 'employee.deactivate') what = 'deactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
+  else if (h.action === 'employee.reactivate') what = 'reactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
+  else what = h.action
+  return `${who} ${what} · ${when.format(new Date(h.at))}`
+}
+
+function Employee() {
+  const { token, operator } = useAuth()
+  const params = useSearchParams()
+  const id = params.get('id') ?? ''
+  const [emp, setEmp] = useState<EmployeeDetail | null>(null)
+  const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null)
+  const [denied, setDenied] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [form, setForm] = useState({ displayName: '', email: '', whatsappNumber: '', department: '', jobTitle: '', workType: 'OFFICE', birthDate: '' })
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [deactivating, setDeactivating] = useState(false)
+  const [statusReason, setStatusReason] = useState('')
+  const [statusConfirm, setStatusConfirm] = useState(false)
+  const [resetReason, setResetReason] = useState('')
+  const [resetConfirm, setResetConfirm] = useState(false)
+  const resetRef = useRef<HTMLDetailsElement>(null)
+  const wantsReset = params.get('reset') === '1'
+  const [n, setN] = useState(0)
+  useOnRefresh(() => setN(v => v + 1))
+
+  const fill = useCallback((e: EmployeeDetail) => {
+    setEmp(e)
+    setForm({ displayName: e.displayName, email: e.email ?? '', whatsappNumber: e.whatsappNumber ?? '', department: e.department ?? '', jobTitle: e.jobTitle ?? '', workType: e.workType, birthDate: e.birthDate ?? '' })
+  }, [])
+  useEffect(() => {
+    if (!operator || !id) return
+    const c = new AbortController()
+    Promise.all([
+      api<EmployeeDetail>('/api/employees-admin/' + encodeURIComponent(id), token, { signal: c.signal }),
+      api<{ people: OnboardingStatus[] }>('/api/onboarding/people', token, { signal: c.signal }).catch(() => ({ people: [] as OnboardingStatus[] })),
+    ]).then(([e, o]) => { fill(e); setOnboarding(o.people.find(p => p.employeeId === id) ?? null); setLoadError('') })
+      .catch(e => {
+        if (c.signal.aborted) return
+        if (e instanceof ApiError && (e.code === 'access_denied' || e.code === 'forbidden')) setDenied(true)
+        else setLoadError('Could not load this person. Pull down to try again.')
+      })
+    return () => c.abort()
+  }, [token, operator, id, n, fill])
+  useEffect(() => {
+    if (wantsReset && emp && resetRef.current) { resetRef.current.open = true; resetRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  }, [wantsReset, emp?.employeeId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const base = '/api/employees-admin/' + encodeURIComponent(id)
+  async function run(fn: () => Promise<string | void>) {
+    if (busy) return
+    setBusy(true); setMessage(''); setError('')
+    try { const m = await fn(); if (m) setMessage(m) } catch (e) { setError(err(e)) } finally { setBusy(false) }
+  }
+  function save(ev: FormEvent) {
+    ev.preventDefault()
+    if (!emp) return
+    const body: Record<string, string | null> = {}
+    if (form.displayName.trim() !== emp.displayName) body.displayName = form.displayName.trim()
+    if (form.whatsappNumber.trim() !== (emp.whatsappNumber ?? '')) body.whatsappNumber = form.whatsappNumber.trim() || null
+    if (form.department !== (emp.department ?? '')) body.department = form.department || null
+    if (form.jobTitle.trim() !== (emp.jobTitle ?? '')) body.jobTitle = form.jobTitle.trim() || null
+    if (form.workType !== emp.workType) body.workType = form.workType
+    if (form.birthDate !== (emp.birthDate ?? '')) body.birthDate = form.birthDate || null
+    const emailChanged = form.email.trim() !== (emp.email ?? '')
+    if (!Object.keys(body).length && !emailChanged) return setMessage('Nothing to save.')
+    void run(async () => {
+      let latest = emp
+      if (Object.keys(body).length) latest = await api<EmployeeDetail>(base, token, { method: 'POST', body: JSON.stringify(body) })
+      if (emailChanged) latest = await api<EmployeeDetail>(base + '/email', token, { method: 'POST', body: JSON.stringify({ email: form.email.trim() }) })
+      fill(latest)
+      return emailChanged ? 'Saved. They will sign in with the new email.' : 'Saved.'
+    })
+  }
+  const setActive = (active: boolean) => run(async () => {
+    fill(await api<EmployeeDetail>(base + '/active', token, { method: 'POST', body: JSON.stringify({ active, reason: statusReason.trim() }) }))
+    setDeactivating(false); setStatusConfirm(false); setStatusReason('')
+    return active ? 'Reactivated.' : 'Deactivated.'
+  })
+  const onboard = (action: 'start' | 'stop') => run(async () => {
+    await api(`/api/onboarding/${encodeURIComponent(id)}/${action}`, token, { method: 'POST', body: '{}' })
+    setN(v => v + 1)
+    return action === 'start' ? 'Onboarding started.' : 'Onboarding stopped.'
+  })
+  const reset = () => run(async () => {
+    await api('/api/hr/employees/' + encodeURIComponent(id) + '/face-registration/reset', token, { method: 'POST', body: JSON.stringify({ requestId: crypto.randomUUID(), reason: resetReason.trim() }) })
+    setResetConfirm(false); setResetReason(''); setN(v => v + 1)
+    return 'Face registration reset. The employee can get a new code on their Home screen.'
+  })
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }))
+
+  if (!operator || denied) return <section><h1>Employee</h1><p className="muted">You don't have access to this page.</p></section>
+  return <section className="admin">
+    <Link href="/admin" className="back"><Icon name="chevron" size={16} />Admin · People and access</Link>
+    {!id ? <p className="muted">No one selected.</p> : loadError ? <p className="form-error" role="alert">{loadError}</p> : !emp ? <p className="muted">Loading…</p> : <>
+      <div className="emp-head">
+        <Avatar name={emp.displayName} photoUrl={emp.photoUrl} size={64} />
+        <div><h1>{emp.displayName}</h1>
+          <span className="muted">{emp.employeeCode}</span>
+          <div className="chips">
+            <span className={'chip ' + (emp.active ? 'ok' : 'warn')}>{emp.active ? 'Active' : 'Inactive'}</span>
+            {emp.operatorRole && <span className="chip">{emp.operatorRole === 'ADMIN' ? 'Admin' : 'HR'}</span>}
+            <span className="chip">{emp.faceRegistered ? 'Face registered' : 'No face registered'}</span>
+          </div></div>
+      </div>
+      {message && <p className="notice" role="status">{message}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+
+      <form className="card emp-form" onSubmit={save}>
+        <h2>Details</h2>
+        <label>Full name<input required maxLength={120} value={form.displayName} onChange={set('displayName')} /></label>
+        <label>Email (sign-in)<input type="email" value={form.email} onChange={set('email')} /></label>
+        <label>WhatsApp number<input type="tel" placeholder="+91 98765 43210" value={form.whatsappNumber} onChange={set('whatsappNumber')} /></label>
+        <label>Department<select value={form.department} onChange={set('department')}>
+          <option value="">Not set</option>
+          {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        </select></label>
+        <label>Role<input maxLength={80} placeholder="e.g. Sales Executive" value={form.jobTitle} onChange={set('jobTitle')} /></label>
+        <label>Work type<select value={form.workType} onChange={set('workType')}>
+          {WORK_TYPES.map(w => <option key={w} value={w}>{WORK_LABELS[w]}</option>)}
+        </select></label>
+        <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
+        <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
+      </form>
+
+      <div className="card">
+        <h2>Status</h2>
+        {emp.active ? !deactivating ? <button type="button" className="secondary" onClick={() => setDeactivating(true)}>Deactivate</button> : <form className="emp-form" onSubmit={ev => { ev.preventDefault(); if (statusReason.trim()) setStatusConfirm(true) }}>
+          <label>Reason (kept for audit)<textarea rows={2} required maxLength={500} value={statusReason} onChange={e => { setStatusReason(e.target.value); setStatusConfirm(false) }} /></label>
+          <div className="controls"><button type="submit" className="secondary" disabled={!statusReason.trim() || busy}>Review</button><button type="button" className="secondary" onClick={() => { setDeactivating(false); setStatusConfirm(false) }}>Cancel</button></div>
+        </form> : <form className="emp-form" onSubmit={ev => { ev.preventDefault(); if (statusReason.trim()) setStatusConfirm(true) }}>
+          <label>Reason (kept for audit)<textarea rows={2} required maxLength={500} value={statusReason} onChange={e => { setStatusReason(e.target.value); setStatusConfirm(false) }} /></label>
+          <div><button type="submit" disabled={!statusReason.trim() || busy}>Reactivate</button></div>
+        </form>}
+        {statusConfirm && <div className="reset-confirmation">
+          <h3>{emp.active ? `Deactivate ${emp.displayName}?` : `Reactivate ${emp.displayName}?`}</h3>
+          <p>{emp.active ? "They won't be able to sign in or punch at the kiosk. Their history is kept." : 'They will be able to sign in and punch again.'}</p>
+          <div className="controls"><button disabled={busy} onClick={() => void setActive(!emp.active)}>{emp.active ? 'Confirm deactivate' : 'Confirm reactivate'}</button><button className="secondary" disabled={busy} onClick={() => setStatusConfirm(false)}>Cancel</button></div>
+        </div>}
+      </div>
+
+      <div className="card">
+        <h2>Onboarding</h2>
+        {onboarding && <p className="muted">{onboarding.doneCount} of {onboarding.total} done</p>}
+        <div className="controls"><button type="button" disabled={busy} onClick={() => void onboard('start')}>Start onboarding</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void onboard('stop')}>Stop</button></div>
+      </div>
+
+      <div className="card"><h2>Documents</h2><Documents key={id} employeeId={id} operator /></div>
+
+      <details className="card fold-card" ref={resetRef}>
+        <summary><h2>Face registration</h2><span className="muted">{emp.faceRegistered ? 'Registered' : 'Not registered'}</span></summary>
+        <form className="wide-form" onSubmit={(ev: FormEvent) => { ev.preventDefault(); if (resetReason.trim()) setResetConfirm(true) }}>
+          <label htmlFor="reset-reason">Reason (kept for audit)<textarea id="reset-reason" rows={2} required value={resetReason} onChange={e => { setResetReason(e.target.value); setResetConfirm(false) }} /></label>
+          <button type="submit" className="secondary" disabled={!resetReason.trim() || busy}>Review reset</button>
+        </form>
+        {resetConfirm && <div className="reset-confirmation">
+          <h3>Reset face registration for {emp.displayName}?</h3>
+          <p>This will retire the employee’s face templates across all sites and invalidate pending enrollment codes and claims. Attendance, corrections, and leave history stay unchanged.</p>
+          <div className="controls"><button onClick={() => void reset()} disabled={busy}>{busy ? 'Resetting…' : 'Confirm reset'}</button><button className="secondary" onClick={() => setResetConfirm(false)} disabled={busy}>Cancel</button></div>
+        </div>}
+      </details>
+
+      <div className="card">
+        <h2>History</h2>
+        {emp.history.length ? <ul className="emp-history">{emp.history.map((h, i) => <li key={i}>{sentence(h)}</li>)}</ul> : <p className="muted">No changes yet.</p>}
+      </div>
+    </>}
+  </section>
+}
+
+export default function Page() {
+  return <Suspense fallback={<p className="muted">Loading…</p>}><Employee /></Suspense>
+}

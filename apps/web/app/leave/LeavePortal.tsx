@@ -1,12 +1,13 @@
 'use client'
 // PURPOSE: Let a signed-in employee apply for paid or unpaid leave and see their requests; LeaveRequests also serves Admin for decisions.
-import { useEffect, useState, type FormEvent } from 'react'
-import { useAuth } from '../AppShell'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
 import { dayLabel } from '../Home'
+import { useOnRefresh } from '../PullToRefresh'
 
 type Balance={month:string,credit:number,available:number,reserved:number,used:number}
 type LeaveType='PAID'|'UNPAID'
-type LeaveRequest={id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,status:'PENDING'|'APPROVED'|'REJECTED',note:string,decisionReason:string,createdAt:string,canDecide:boolean,canOverride:boolean}
+export type LeaveRequest={id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,status:'PENDING'|'APPROVED'|'REJECTED',note:string,decisionReason:string,createdAt:string,canDecide:boolean,canOverride:boolean}
 const labels:Record<string,string>={
   date_out_of_window:'Choose a future date in the current month.',
   not_scheduled_work_date:'That day is already off (Sunday or a holiday). Pick a working day.',
@@ -16,38 +17,39 @@ const labels:Record<string,string>={
   reason_required:'Enter a reason for this decision.',
   self_decision_forbidden:'You cannot decide your own request.',
   manager_cannot_override:'Only HR or an administrator can override a decision.',
-  already_decided:'This request has already been decided. Refresh the page.',
+  already_decided:'This request has already been decided. Pull down to see it.',
   access_denied:'You do not have access to this request.',
   sign_in_required:'Sign in to continue.',
 }
 const statusText={PENDING:'Pending',APPROVED:'Approved',REJECTED:'Rejected'}
 const done=['Request submitted for approval.','Decision recorded.']
+// Through the shared api(): reads are remembered and dropped on a leave signal or any write. Errors keep their code as the message.
 async function call<T>(path:string,token:string,init?:RequestInit):Promise<T> {
-  const response=await fetch(path,{...init,cache:'no-store',headers:{Authorization:'Bearer '+token,...init?.headers}})
-  const data=await response.json().catch(()=>({}))
-  if (!response.ok) throw Error(typeof data.error==='string'?data.error:'service_unavailable')
-  return data as T
+  try { return await api<T>(path,token,init) }
+  catch (e) { if (e instanceof DOMException) throw e; throw Error(e instanceof ApiError?e.code:'service_unavailable') }
 }
 function Message({message}:{message:string}) {
   const {requireMfa}=useAuth()
   useEffect(()=>{if (message==='mfa_required') requireMfa()},[message])
-  const friendly=labels[message]??(message==='mfa_required'?'Verify your authenticator to continue.':message==='service_unavailable'?'Leave is temporarily unavailable. Refresh to retry.':message)
+  const friendly=labels[message]??(message==='mfa_required'?'Verify your authenticator to continue.':message==='service_unavailable'?'Leave is temporarily unavailable. Pull down to try again.':message)
   return friendly?<p role="status" className={done.includes(message)?'notice':'form-error'}>{friendly}</p>:null
 }
 
 /** Own requests (`mine`), or requests this reader may decide (Admin). `refresh` reloads when it changes. */
-export function LeaveRequests({mine,refresh=0}:{mine:boolean,refresh?:number}) {
+export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:number,onLoaded?:(requests:LeaveRequest[])=>void}) {
   const {token}=useAuth()
-  const [requests,setRequests]=useState<LeaveRequest[]|null>(null)
+  const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
+  useOnRefresh(()=>setReload(n=>n+1))
+  useLive(['leave'],()=>setReload(n=>n+1))
   useEffect(()=>{
     if (!token) return
     const controller=new AbortController()
     call<{requests:LeaveRequest[]}>('/api/leave/requests',token,{signal:controller.signal})
-      .then(data=>{if (!controller.signal.aborted) setRequests(data.requests)})
+      .then(data=>{if (!controller.signal.aborted) {setRequests(data.requests);onLoaded?.(data.requests)}})
       .catch(e=>{if (!controller.signal.aborted) setMessage(e instanceof Error?e.message:'service_unavailable')})
     return ()=>controller.abort()
   },[token,reload,refresh])
@@ -64,14 +66,14 @@ export function LeaveRequests({mine,refresh=0}:{mine:boolean,refresh?:number}) {
     .sort((a,b)=>Number(b.status==='PENDING')-Number(a.status==='PENDING'))
   return <>
     <Message message={message}/>
-    {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="leave-requests">{shown.map(request=><li key={request.id} className="card">
-      <div className="leave-row">
-        <div>
-          <strong>{mine?'':request.employeeName+' · '}{dayLabel.format(new Date(request.workDate+'T12:00:00+05:30'))}</strong>
-          <p>{request.leaveType==='PAID'?'Paid leave':'Unpaid leave'}</p>
-        </div>
+    {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((request,index)=><li key={request.id} className="rq" style={{'--i':index} as CSSProperties}>
+      <div className="rq-head">
+        <span className="tile"><Icon name="leave" size={18}/></span>
+        <span className="who"><b>{mine?'':request.employeeName+' · '}{dayLabel.format(new Date(request.workDate+'T12:00:00+05:30'))}</b><small>{request.leaveType==='PAID'?'Paid leave':'Unpaid leave'}</small></span>
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
+        {!mine&&request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*24*60*60*1000&&<><span className="stale-dot" aria-hidden="true"/><span className="sr-only">waiting over 2 days</span></>}
       </div>
+      <div className="rq-body">
       {request.note && <p className="leave-note"><b>Reason</b>{request.note}</p>}
       {request.decisionReason && <p className={'leave-note '+request.status.toLowerCase()}><b>{request.status==='REJECTED'?'Rejection reason':'Decision note'}</b>{request.decisionReason}</p>}
       {!mine&&!(request.canDecide||request.canOverride)&&<p className="muted small own-note">Your request · needs another HR or admin to decide</p>}
@@ -84,6 +86,7 @@ export function LeaveRequests({mine,refresh=0}:{mine:boolean,refresh?:number}) {
             :request.canOverride?<button className="secondary" disabled={busy||!reason} onClick={()=>void decide(request.id,request.status==='APPROVED'?'REJECT':'APPROVE')}>Override to {request.status==='APPROVED'?'reject':'approve'}</button>:null}</div>
         </div>
       })()}
+      </div>
     </li>)}</ul>:<p className="muted">{mine?'No leave requests yet.':'No leave requests to handle.'}</p>}
   </>
 }
@@ -97,15 +100,18 @@ export function LeavePortal() {
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
+  useOnRefresh(()=>setReload(n=>n+1))
+  const [live,setLive]=useState(0)
+  useLive(['leave'],()=>setLive(n=>n+1)) // the list below reloads itself
+  useEffect(()=>{setBalance(undefined)},[token])
   useEffect(()=>{
-    setBalance(undefined)
     if (!token) return
     const controller=new AbortController()
     call<{balance:Balance}>('/api/leave/balance',token,{signal:controller.signal})
       .then(a=>{if (!controller.signal.aborted) setBalance(a.balance)})
       .catch(e=>{if (!controller.signal.aborted) setMessage(e instanceof Error?e.message:'service_unavailable')})
     return ()=>controller.abort()
-  },[token,reload])
+  },[token,reload,live])
   // No paid day left: default to unpaid so the form stays usable.
   useEffect(()=>{if (balance?.available===0) setLeaveType('UNPAID')},[balance?.available])
   async function apply(event:FormEvent) {
@@ -143,7 +149,7 @@ export function LeavePortal() {
     </form>
     <p className="muted small">One paid day is credited each month and does not carry forward.</p>
 
-    <div className="section-head"><h2>My requests</h2><button className="link-button" onClick={()=>setReload(x=>x+1)}>Refresh</button></div>
+    <h2>My requests</h2>
     <LeaveRequests mine refresh={reload}/>
   </section>
 }

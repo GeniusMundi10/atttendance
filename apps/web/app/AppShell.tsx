@@ -1,11 +1,13 @@
 'use client'
 // PURPOSE: One Supabase session for password sign-in, approval wait, HR second factor, and portal navigation.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { ViewTransition, createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
+import { PullToRefresh } from './PullToRefresh'
+import { PullHint } from './PullHint'
 
 type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
@@ -20,8 +22,7 @@ export class ApiError extends Error {
   data: Record<string, unknown>
   constructor(code: string, data: Record<string, unknown>) { super(code); this.code = code; this.data = data }
 }
-/** JSON call to the portal API with the signed-in bearer token. Throws ApiError carrying the server's error code. */
-export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+async function send<T>(path: string, token: string, init: RequestInit): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Authorization', 'Bearer ' + token)
   if (init.body) headers.set('Content-Type', 'application/json')
@@ -29,6 +30,100 @@ export async function api<T>(path: string, token: string, init: RequestInit = {}
   const data = await res.json().catch(() => ({})) as Record<string, unknown>
   if (!res.ok) throw new ApiError(typeof data.error === 'string' ? data.error : 'service_unavailable', data)
   return data as T
+}
+
+// GET answers stay in memory so revisiting a screen paints at once with no request. They are dropped when they can
+// have changed: a live signal of their kind, any write, pull-to-refresh, returning to the app, or a change of person.
+// The age limit is only a backstop for data that has no signal (schedules, profiles).
+const FRESH_MS = 5 * 60_000
+const cache = new Map<string, { at: number, data: Promise<unknown>, value?: unknown }>()
+export function clearApiCache() { cache.clear() }
+/** The last answer for `path`, if it is still in memory; lets a screen draw before its effect runs. */
+export function cached<T>(path: string): T | undefined {
+  const hit = cache.get(path)
+  return hit && Date.now() - hit.at <= FRESH_MS ? hit.value as T | undefined : undefined
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cache.clear() })
+
+// Live updates: the database sends only a signal {kind}; the section that cares re-reads its own data through the API.
+export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding'
+const liveListeners = new Set<(kind: LiveKind) => void>()
+// Which remembered answers each kind of change can affect; everything else stays.
+const LIVE_PATHS: Record<LiveKind, string[]> = {
+  punch: ['/api/employees/', '/api/field/'],
+  leave: ['/api/leave/'],
+  correction: ['/api/corrections/', '/api/employees/'],
+  signup: ['/api/hr/signups', '/api/admin/candidates', '/api/employees-admin'],
+  face: ['/api/me/face-enrollment', '/api/hr/face-enrollment', '/api/employees-admin', '/api/onboarding/'],
+  document: ['/api/documents/', '/api/onboarding/'],
+  onboarding: ['/api/onboarding/'],
+}
+// A hidden tab ignores signals: coming back clears the cache and every screen reloads itself.
+const dispatchLive = (message: { payload?: { kind?: unknown } }) => {
+  const kind = message.payload?.kind as LiveKind
+  for (const path of cache.keys()) if (LIVE_PATHS[kind]?.some(prefix => path.startsWith(prefix))) cache.delete(path)
+  if (document.visibilityState === 'visible') liveListeners.forEach(listener => listener(kind))
+}
+
+/** Run `reload` after a signal of one of `kinds`, at most once per `minGapMs` (a trailing call covers signals inside the gap). The signal already dropped the affected answers, so `reload` reads fresh data. */
+export function useLive(kinds: LiveKind[], reload: () => void, minGapMs = 3000) {
+  const latest = useRef({ kinds, reload })
+  useEffect(() => { latest.current = { kinds, reload } })
+  useEffect(() => {
+    let last = 0, timer: ReturnType<typeof setTimeout> | undefined
+    const run = () => { timer = undefined; last = Date.now(); latest.current.reload() }
+    const listener = (kind: LiveKind) => {
+      if (timer || !latest.current.kinds.includes(kind)) return
+      const wait = last + minGapMs - Date.now()
+      if (wait <= 0) run(); else timer = setTimeout(run, wait)
+    }
+    liveListeners.add(listener)
+    return () => { liveListeners.delete(listener); clearTimeout(timer) }
+  }, [minGapMs])
+}
+
+// Every save shows on the button that started it: the button pressed (or the form's submit button) just before a
+// write gets aria-busy, which styles.css draws as a spinner and makes unpressable, until that write settles.
+let pressed: { el: HTMLButtonElement, at: number } | undefined
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', e => { const b = (e.target as Element | null)?.closest?.('button'); if (b) pressed = { el: b, at: Date.now() } }, true)
+  document.addEventListener('submit', e => { const b = (e as SubmitEvent).submitter; if (b instanceof HTMLButtonElement) pressed = { el: b, at: Date.now() } }, true)
+}
+function markBusy() {
+  const el = pressed && Date.now() - pressed.at < 1500 ? pressed.el : undefined
+  if (!el) return () => {}
+  el.dataset.busy = String(Number(el.dataset.busy ?? 0) + 1)
+  el.setAttribute('aria-busy', 'true')
+  return () => {
+    const left = Number(el.dataset.busy) - 1
+    if (left > 0) { el.dataset.busy = String(left); return }
+    delete el.dataset.busy
+    el.removeAttribute('aria-busy')
+    if (pressed?.el === el) pressed.at = Date.now() // a follow-up save from the same press keeps the spinner
+  }
+}
+
+/** JSON call to the portal API with the signed-in bearer token. Throws ApiError carrying the server's error code. */
+export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+  if ((init.method ?? 'GET').toUpperCase() !== 'GET') {
+    const done = markBusy()
+    try { return await send<T>(path, token, init) } finally { cache.clear(); done() }
+  }
+  let hit = cache.get(path)
+  if (!hit || Date.now() - hit.at > FRESH_MS) {
+    const entry: { at: number, data: Promise<unknown>, value?: unknown } = { at: Date.now(), data: send<unknown>(path, token, { ...init, signal: undefined }) }
+    entry.data.then(value => { entry.value = value }, () => { if (cache.get(path) === entry) cache.delete(path) })
+    cache.set(path, hit = entry)
+  }
+  const signal = init.signal
+  if (!signal) return hit.data as Promise<T>
+  // The shared request keeps going for the next reader; only this caller stops waiting.
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(new DOMException('Aborted', 'AbortError'))
+    if (signal.aborted) return abort()
+    signal.addEventListener('abort', abort, { once: true })
+    ;(hit.data as Promise<T>).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 // Outline icons, 24px grid, drawn with the current text colour.
@@ -50,6 +145,16 @@ const icons = {
   filter: 'M22 3H2l8 9.46V19l4 2v-8.54z',
   kiosk: 'M4 4h16v11H4zM8 21h8M12 15v6',
   refresh: 'M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5',
+  userplus: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 11h-6M19 8v6M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+  up: 'm18 15-6-6-6 6',
+  search: 'M21 21l-4.3-4.3M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
+  cake: 'M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1M2 21h20M7 8v3M12 8v3M17 8v3M7 4h.01M12 4h.01M17 4h.01',
+  file: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8',
+  pin: 'M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  camera: 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  user: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  list: 'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
   code: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h3v3h-3z',
 }
 export function Icon({ name, size = 22 }: { name: keyof typeof icons, size?: number }) {
@@ -118,10 +223,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   return <PortalShell path={path}>{children}</PortalShell>
 }
 
+type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null }
+let supabase: SupabaseClient | undefined // one client per tab, even when React mounts the shell twice
+
 function PortalShell({ children, path }: { children: ReactNode; path: string }) {
   const [auth, setAuth] = useState<SupabaseClient>()
   const [session, setSession] = useState<Session | null | undefined>(undefined)
-  const [account, setAccount] = useState<'checking' | 'pending' | 'approved' | 'error'>('checking')
+  const [account, setAccount] = useState<'checking' | 'pending' | 'approved' | 'deactivated' | 'error'>('checking')
   const [operator, setOperator] = useState(false)
   const [operatorRole, setOperatorRole] = useState<'HR' | 'ADMIN' | null>(null)
   const [mfa, setMfa] = useState(false)
@@ -132,7 +240,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   useEffect(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
     if (!url || !key) { setSession(null); return }
-    const client = createClient(url, key)
+    const client = supabase ??= createClient(url, key)
     setAuth(client)
     void client.auth.getSession().then(({ data }) => setSession(data.session))
     const { data } = client.auth.onAuthStateChange((event, next) => { setSession(next); if (event === 'SIGNED_OUT') setMfa(false) })
@@ -141,17 +249,33 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const token = session?.access_token
   const userId = session?.user.id
   // Keyed on the person, not the token: a routine token renewal must not blank the app or lose typed text.
+  const checkedUser = useRef<string>(undefined)
   useEffect(() => {
-    setAccount('checking')
+    clearApiCache()
+    // A pull re-checks role and status quietly; only a new person or a screen that isn't the app shows Loading.
+    const sameUser = checkedUser.current === userId
+    checkedUser.current = userId
+    setAccount(state => sameUser && state === 'approved' ? state : 'checking')
     if (!token || !session) return
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
     const displayName = typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : (session.user.email ?? 'Employee').split('@')[0]
-    api<{ state: 'pending' | 'approved', operator: boolean, role: 'HR' | 'ADMIN' | null }>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
+    send<Account>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) { setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) } })
       .catch(() => { if (!controller.signal.aborted) setAccount('error') })
     return () => controller.abort()
   }, [userId, recheck])
+
+  // Realtime is optional: if a channel cannot be joined the app simply keeps working without live updates.
+  const approved = account === 'approved'
+  useEffect(() => {
+    if (!auth || !approved || !token || !userId) return
+    auth.realtime.setAuth(token)
+    const channels = [`user:${userId}`, ...(operator ? ['ops'] : [])].map(topic =>
+      auth.channel(topic, { config: { private: true } }).on('broadcast', { event: 'changed' }, dispatchLive).subscribe())
+    return () => { channels.forEach(channel => { void auth.removeChannel(channel) }) }
+  }, [auth, approved, userId, operator])
+  useEffect(() => { if (auth && approved && token) auth.realtime.setAuth(token) }, [token])
 
   if (session === undefined) return <Centered><p>Loading…</p></Centered>
   if (!auth) return <Centered><h1>Not configured</h1><p>Sign-in has not been configured on this server. Contact HR.</p></Centered>
@@ -159,13 +283,13 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const signOut = () => { void auth.auth.signOut() }
   if (account === 'checking') return <Centered><p>Loading your account…</p></Centered>
   if (account === 'error') return <Centered><h1>Can’t reach attendance</h1><p>Check your connection and try again.</p><button onClick={() => setRecheck(n => n + 1)}>Try again</button><button className="link-button" onClick={signOut}>Sign out</button></Centered>
-  if (account === 'pending') return <Centered>
+  if (account === 'deactivated') return <Centered><p>Your account has been deactivated. Contact HR.</p><button onClick={signOut}>Sign out</button></Centered>
+  if (account === 'pending') return <PullToRefresh onPull={() => setRecheck(n => n + 1)}><Centered>
     <div className="pending-badge">Pending approval</div>
     <h1>You’re on the list</h1>
     <p>An admin needs to approve your account. After that you get your Employee ID and can register your face at the kiosk.</p>
-    <button onClick={() => setRecheck(n => n + 1)}>Check again</button>
     <button className="link-button" onClick={signOut}>Sign out</button>
-  </Centered>
+  </Centered></PullToRefresh>
   if (mfa && operatorRole !== 'ADMIN') return <Centered>
     <p>HR accounts confirm sign-in with the 6-digit code from an authenticator app.</p>
     <SecondFactor auth={auth} onVerified={() => { void auth.auth.refreshSession().then(({ data }) => { setSession(data.session); setMfa(false) }) }} />
@@ -176,24 +300,27 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">
-      <nav className="tabs" aria-label="App sections">
+      <nav className="tabs" aria-label="App sections" style={{ viewTransitionName: 'tabs' }}>
         {/* One pill that slides under the active tab; hidden on pages outside the tab bar (e.g. Admin). */}
         <span className="tab-pill" aria-hidden="true" style={{ opacity: active < 0 ? 0 : 1, transform: `translateX(${Math.max(active, 0) * 100}%)` }} />
         {tabs.map((tab, i) => <Link key={tab.href} href={tab.href} className={i === active ? 'on' : undefined} aria-current={path === tab.href ? 'page' : undefined} onClick={() => setTapped(tab.href)}><Icon name={tab.icon} /><span>{tab.label}</span></Link>)}
       </nav>
       <main>
-        <header className="topbar">
+        <PullHint />
+        <header className="topbar" style={{ viewTransitionName: 'topbar' }}>
           <details className="menu" key={path}>
             <summary aria-label="Menu"><Icon name="menu" /></summary>
             <div className="menu-panel">
               <p className="menu-email">{value.email}</p>
+              <Link href="/profile"><Icon name="user" size={20} />Profile</Link>
               {operator && <Link href="/admin"><Icon name="admin" size={20} />Admin</Link>}
               <button type="button" onClick={signOut}><Icon name="logout" size={20} />Sign out</button>
             </div>
           </details>
           <Link href="/" className="wordmark" aria-label="Hr Flow home">Hr <span>Flow</span></Link>
         </header>
-        {children}
+        {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
+        <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
       </main>
     </div>
   </AuthContext.Provider>

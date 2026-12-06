@@ -57,3 +57,11 @@ Feature test command: `node --experimental-strip-types --test --experimental-tes
 Set `ACCESS_TEST_DATABASE_URL` to a dedicated PostgreSQL test database to run
 the database tests. Each run creates and drops an isolated schema with synthetic
 identities. Without that variable, the database test is reported as skipped.
+
+## Profile
+
+`004_profile.sql` adds department, birth date and photo paths to `access_employees`. `profile.ts` serves profile, photo upload/confirm and directory (`/api/profile/` via `http.ts`); the directory exposes only `MM-DD` birthdays. Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/profile.test.ts` with `ACCESS_TEST_DATABASE_URL` set. Real storage calls are not covered.
+
+## Employee management
+
+`006_employee_admin.sql` adds `access_employees.work_type` (OFFICE, FIELD, WFH) and `access_employee_audit`. `employees.ts` lets operators search, read, edit, change a sign-in email (through `platform/supabase-admin.ts`, needs `SUPABASE_SECRET_KEY`), and deactivate or reactivate employees, each change audited; `http.ts` exports `employeesAdminApi` for `/api/employees-admin/`. Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/employees.test.ts` with `ACCESS_TEST_DATABASE_URL` set. The real Supabase email change is not covered (stubbed `fetch`).

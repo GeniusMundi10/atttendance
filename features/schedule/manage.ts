@@ -1,7 +1,7 @@
 // PURPOSE: Let HR/admin create shifts, assign employees, and maintain site holiday calendars with audit.
 import { randomUUID } from 'node:crypto'
 import { AccessDeniedError, type Actor, type QueryClient } from '../access/access.ts'
-import { isoDate, ScheduleError, verifiedActor } from './schedule.ts'
+import { isoDate, operator, ScheduleError, verifiedActor } from './schedule.ts'
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 function id(value:unknown):string { if (typeof value!=='string' || !UUID.test(value)) throw new ScheduleError('invalid_id'); return value }
 function text(value:unknown,max:number,code:string):string {
@@ -11,12 +11,6 @@ function text(value:unknown,max:number,code:string):string {
 function minutes(value:unknown,code:string):number {
   if (typeof value!=='number' || !Number.isInteger(value) || value<1 || value>1440) throw new ScheduleError(code)
   return value
-}
-async function operator(client:QueryClient,actor:Actor):Promise<string> {
-  const current=await verifiedActor(client,actor)
-  const role=await client.query("SELECT 1 FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') FOR SHARE",[current.employeeId])
-  if (!role.rows.length || (current.operatorRole!=='ADMIN' && actor.aal!=='aal2')) throw new AccessDeniedError()
-  return current.employeeId
 }
 async function audit(client:QueryClient,actorId:string|null,action:string,subject:string,detail:object) {
   await client.query('INSERT INTO schedule_audit(id,actor_employee_id,action,subject,detail) VALUES ($1,$2,$3,$4,$5)',
@@ -117,4 +111,19 @@ export async function listSites(client:QueryClient,actor:Actor):Promise<{id:stri
   if (!role.rows.length) return []
   const result=await client.query<{id:string,name:string}>('SELECT id,name FROM access_sites WHERE active ORDER BY name')
   return result.rows
+}
+export async function listShiftGrace(client:QueryClient,actor:Actor):Promise<{shiftId:string,name:string,startTime:string,graceMinutes:number}[]> {
+  await operator(client,actor)
+  const r=await client.query<{id:string,name:string,start_time:string,grace_minutes:number}>("SELECT id,name,to_char(start_time,'HH24:MI') AS start_time,grace_minutes FROM schedule_shifts ORDER BY name")
+  return r.rows.map(x=>({shiftId:x.id,name:x.name,startTime:x.start_time,graceMinutes:x.grace_minutes}))
+}
+export async function setShiftGrace(client:QueryClient,actor:Actor,input:{shiftId:unknown,graceMinutes:unknown}):Promise<{shiftId:string,graceMinutes:number}> {
+  const actorId=await operator(client,actor)
+  const shiftId=id(input.shiftId), to=input.graceMinutes
+  if (typeof to!=='number' || !Number.isInteger(to) || to<0 || to>120) throw new ScheduleError('invalid_grace')
+  const old=await client.query<{grace_minutes:number}>('SELECT grace_minutes FROM schedule_shifts WHERE id=$1 FOR UPDATE',[shiftId])
+  if (!old.rows.length) throw new ScheduleError('unknown_shift',404)
+  await client.query('UPDATE schedule_shifts SET grace_minutes=$2 WHERE id=$1',[shiftId,to])
+  await audit(client,actorId,'shift.grace',shiftId,{from:old.rows[0]!.grace_minutes,to})
+  return {shiftId,graceMinutes:to}
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
+import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, corrected, worked, type EffectiveDay, type Receipt } from './DayRow'
 
 type Filter = 'all' | 'corrected' | 'incomplete'
@@ -25,6 +26,8 @@ export default function HistoryPage() {
   const [message, setMessage] = useState('')
   const [chosenMonth, setChosenMonth] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [reload, setReload] = useState(0)
+  useOnRefresh(() => setReload(n => n + 1))
   useEffect(() => {
     const controller = new AbortController()
     api<{ employeeId: string }>('/api/me/face-enrollment', token, { signal: controller.signal })
@@ -36,7 +39,7 @@ export default function HistoryPage() {
         else setMessage('Could not load your history. Try again.')
       })
     return () => controller.abort()
-  }, [token])
+  }, [token, reload])
 
   // Days arrive newest first; group them by IST month, keeping that order.
   const months = new Map<string, EffectiveDay[]>()
