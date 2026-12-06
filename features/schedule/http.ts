@@ -3,9 +3,9 @@ import { resolveAuthenticatedSubject } from '../access/access.ts'
 import { portalIdentity } from '../../platform/auth.ts'
 import { transaction } from '../../platform/db.ts'
 import { body, HttpError, json, uuid } from '../../platform/http.ts'
-import { assignShift, listSites, removeHoliday, saveHoliday, saveShift } from './manage.ts'
-import { listHolidays, listShifts, readSchedule } from './schedule.ts'
-/** Routes: GET setup, GET days/:employeeId?from&to, GET holidays/:employeeId?year, POST shifts|assignments|holidays|holidays/:id/remove. */
+import { assignShift, listShiftGrace, listSites, removeHoliday, saveHoliday, saveShift, setShiftGrace } from './manage.ts'
+import { listHolidays, listShifts, readSchedule, teamToday } from './schedule.ts'
+/** Routes: GET setup, GET days/:employeeId?from&to, GET holidays/:employeeId?year, GET today?date= (team, operator), GET grace, POST shifts|assignments|holidays|holidays/:id/remove|shifts/:shiftId/grace. */
 export async function scheduleApi(request:Request,parts:string[]):Promise<Response> {
   const subject=await portalIdentity(request)
   const query=new URL(request.url).searchParams
@@ -28,6 +28,17 @@ export async function scheduleApi(request:Request,parts:string[]):Promise<Respon
     const employeeId=uuid(parts[1])
     return transaction(async tx=>json({holidays:await listHolidays(tx,await resolveAuthenticatedSubject(tx,subject),
       {employeeId,year:query.get('year')})}))
+  }
+  if (get && parts.length===1 && parts[0]==='today') {
+    return transaction(async tx=>json({team:await teamToday(tx,await resolveAuthenticatedSubject(tx,subject),query.get('date') as string)}))
+  }
+  if (get && parts.length===1 && parts[0]==='grace') {
+    return transaction(async tx=>json({shifts:await listShiftGrace(tx,await resolveAuthenticatedSubject(tx,subject))}))
+  }
+  if (post && parts.length===3 && parts[0]==='shifts' && parts[2]==='grace') {
+    const data=await body(request)
+    const shiftId=uuid(parts[1])
+    return transaction(async tx=>json(await setShiftGrace(tx,await resolveAuthenticatedSubject(tx,subject),{shiftId,graceMinutes:data.graceMinutes})))
   }
   if (post && parts.length===1 && parts[0]==='shifts') {
     const data=await body(request)

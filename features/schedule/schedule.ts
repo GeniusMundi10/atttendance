@@ -1,5 +1,5 @@
 // PURPOSE: Publish each employee's effective shift and day type for leave and attendance calculations.
-import { AccessDeniedError, authorizeReceiptRead, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts'
+import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts'
 export class ScheduleError extends Error {
   code:string
   status:number
@@ -75,6 +75,36 @@ export async function verifiedActor(client:QueryClient,actor:Actor):Promise<Acto
   const current=await resolveAuthenticatedSubject(client,actor)
   if (current.employeeId!==actor.employeeId) throw new AccessDeniedError()
   return current
+}
+/** HR/admin only: the verified operator's employee id (HR needs MFA). */
+export async function operator(client:QueryClient,actor:Actor):Promise<string> {
+  const current=await verifiedActor(client,actor)
+  const role=await client.query("SELECT 1 FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') FOR SHARE",[current.employeeId])
+  if (!role.rows.length || (current.operatorRole!=='ADMIN' && actor.aal!=='aal2')) throw new AccessDeniedError()
+  return current.employeeId
+}
+/** Admin-digest view of one date. Grace stays server-side: it is not part of Shift or ScheduleDay. */
+export type TeamDay = { kind:DayKind, startTime:string|null, graceMinutes:number }
+/** Operator only. Same day rules as scheduleDays, in one query for every employee listReadableEmployees returns (max 100). */
+export async function teamToday(client:QueryClient,actor:Actor,date:string):Promise<Record<string,TeamDay>> {
+  await operator(client,actor)
+  isoDate(date)
+  const ids=(await listReadableEmployees(client,actor,{limit:100})).map(e=>e.employeeId)
+  const result=await client.query<{id:string,shift_id:string|null,start_time:string|null,grace:number|null,weekly_off:boolean|null,classification:string|null}>(
+    `SELECT e.id, s.id AS shift_id, to_char(s.start_time,'HH24:MI') AS start_time, s.grace_minutes AS grace,
+        (EXTRACT(ISODOW FROM $2::date)::smallint = ANY(s.weekly_off_days)) AS weekly_off, h.classification
+      FROM unnest($1::uuid[]) e(id)
+      LEFT JOIN LATERAL (SELECT a.site_id,a.shift_id FROM schedule_assignments a
+          WHERE a.employee_id=e.id AND a.effective_from<=$2::date ORDER BY a.effective_from DESC LIMIT 1) x ON true
+      LEFT JOIN schedule_shifts s ON s.id=COALESCE(x.shift_id,$3::uuid)
+      LEFT JOIN LATERAL (SELECT hd.classification FROM schedule_holidays hd
+          WHERE hd.shift_id=s.id AND hd.holiday_date=$2::date AND hd.removed_at IS NULL
+            AND (hd.site_id=x.site_id OR x.site_id IS NULL)
+          ORDER BY hd.classification='HOLIDAY' DESC LIMIT 1) h ON true`,[ids,date,STANDARD_SHIFT_ID])
+  return Object.fromEntries(result.rows.map(r=>{
+    const kind:DayKind=r.shift_id===null?'UNASSIGNED':r.classification==='HOLIDAY'?'HOLIDAY':r.weekly_off===true?'WEEKLY_OFF':'WORKING'
+    return [r.id,{kind,startTime:r.start_time,graceMinutes:r.grace??10}]
+  }))
 }
 /** Employee, assigned manager, or HR/admin may read a schedule; the same scope as receipts. */
 export async function readSchedule(client:QueryClient,actor:Actor,input:{employeeId:string,from:unknown,to:unknown}):Promise<ScheduleDay[]> {

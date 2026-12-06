@@ -7,6 +7,7 @@ import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
 import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
 import { digest, type Status } from './digest'
+import type { TeamDay } from '../../../../features/schedule/schedule.ts'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
@@ -124,6 +125,9 @@ export default function AdminPage() {
   const [queue, setQueue] = useState<Queue | null>(null)
   const [roster, setRoster] = useState<Employee[]>([])
   const [attendance, setAttendance] = useState<Attendance | null>(null)
+  const [team, setTeam] = useState<Record<string, TeamDay>>({})
+  const [graceShifts, setGraceShifts] = useState<{ shiftId: string, name: string, startTime: string, graceMinutes: number }[]>([])
+  const [graceDraft, setGraceDraft] = useState<Record<string, string>>({})
   const [corrections, setCorrections] = useState<Correction[]>([])
   const [leave, setLeave] = useState<LeaveRequest[]>([])
   const [resetEmployee, setResetEmployee] = useState('')
@@ -156,15 +160,17 @@ export default function AdminPage() {
       api<{ signups: Signup[] }>('/api/hr/signups', token, { signal }),
       api<Queue>('/api/hr/face-enrollment/queue', token, { signal }),
       api<{ employees: Employee[] }>('/api/employees', token, { signal }),
+      api<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday(), token, { signal }).catch(() => ({ team: {} as Record<string, TeamDay> })),
+      api<{ shifts: typeof graceShifts }>('/api/schedule/grace', token, { signal }).catch(() => ({ shifts: [] as typeof graceShifts })),
       operatorRole === 'ADMIN' ? api<{ candidates: AdminCandidate[] }>('/api/admin/candidates', token, { signal }) : Promise.resolve({ candidates: [] }),
       // A reviewer without access sees an empty corrections list instead of losing the whole page.
       api<{ days: Correction[] }>('/api/corrections/requests?scope=review', token, { signal }).catch(error => {
         if (error instanceof ApiError && error.code === 'mfa_required') throw error
         return { days: [] as Correction[] }
       }),
-    ]).then(([s, q, e, a, c]) => {
+    ]).then(([s, q, e, t, g, a, c]) => {
       if (signal.aborted) return
-      setSignups(s.signups); setQueue(q); setRoster(e.employees); setAdminCandidates(a.candidates); setCorrections(c.days)
+      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days)
       setUpdatedAt(timeOnly.format(new Date()))
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
@@ -213,7 +219,7 @@ export default function AdminPage() {
 
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
   const onLeave = new Set(leave.filter(r => r.status === 'APPROVED' && r.workDate === today).map(r => r.employeeId))
-  const { off, groups } = digest(roster, attendance, onLeave, today)
+  const { off, groups } = digest(roster, attendance, onLeave, today, team)
   const counts: Record<ReqKey, number> = {
     leave: leave.filter(r => r.status === 'PENDING' && (r.canDecide || r.canOverride)).length,
     fixes: corrections.length, face: faceCount, accounts: signups.length,
@@ -268,6 +274,16 @@ export default function AdminPage() {
         <p>{promotee.employeeCode}{promotee.email ? ` · ${promotee.email}` : ''} will be able to approve accounts and manage attendance, leave, and face registration without an authenticator.</p>
         <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
       </div>}
+    </div>}
+    {graceShifts.length > 0 && <div className="card">
+      <h2>Late grace</h2>
+      <ul className="action-list">{graceShifts.map(s => <li key={s.shiftId}>
+        <div><strong>{s.name}</strong><span className="muted">Starts {s.startTime}</span></div>
+        <form className="controls" onSubmit={e => { e.preventDefault(); void act('/api/schedule/shifts/' + encodeURIComponent(s.shiftId) + '/grace', () => `${s.name}: late after ${graceDraft[s.shiftId]} min.`, { graceMinutes: Number(graceDraft[s.shiftId]) }) }}>
+          <label>Late after <input type="number" min={0} max={120} step={1} required style={{ width: '4.5em' }} value={graceDraft[s.shiftId] ?? String(s.graceMinutes)} onChange={e => setGraceDraft(d => ({ ...d, [s.shiftId]: e.target.value }))} /> min</label>
+          <button type="submit" disabled={busy || graceDraft[s.shiftId] === undefined}>Save</button>
+        </form>
+      </li>)}</ul>
     </div>}
     <div className="card">
       <h2>Reset a face registration</h2>
