@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../AppShell'
 import { dayLabel } from '../Home'
+import { useOnRefresh } from '../PullToRefresh'
 
 type Balance={month:string,credit:number,available:number,reserved:number,used:number}
 type LeaveType='PAID'|'UNPAID'
@@ -43,6 +44,7 @@ export function LeaveRequests({mine,refresh=0}:{mine:boolean,refresh?:number}) {
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
+  useOnRefresh(()=>setReload(n=>n+1))
   useEffect(()=>{
     if (!token) return
     const controller=new AbortController()
@@ -97,6 +99,7 @@ export function LeavePortal() {
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
+  useOnRefresh(()=>setReload(n=>n+1))
   useEffect(()=>{
     setBalance(undefined)
     if (!token) return

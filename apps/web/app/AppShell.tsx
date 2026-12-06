@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
+import { PullToRefresh } from './PullToRefresh'
 
 type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
@@ -193,7 +194,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
           </details>
           <Link href="/" className="wordmark" aria-label="Hr Flow home">Hr <span>Flow</span></Link>
         </header>
-        {children}
+        <PullToRefresh>{children}</PullToRefresh>
       </main>
     </div>
   </AuthContext.Provider>

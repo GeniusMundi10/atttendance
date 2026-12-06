@@ -3,6 +3,7 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useState, type FormEvent } from 'react'
 import { SecondFactor } from '../SecondFactor'
+import { useOnRefresh } from '../PullToRefresh'
 type Day={date:string,kind:'WORKING'|'WEEKLY_OFF'|'HOLIDAY'|'UNASSIGNED',holidayName:string|null,restrictedHoliday:string|null,shiftName:string|null,startTime:string|null}
 type Shift={id:string,name:string,startTime:string,requiredMinutes:number,weeklyOffDays:number[]}
 type Person={employeeId:string,displayName:string}
@@ -35,6 +36,7 @@ export function SchedulePortal() {
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
+  useOnRefresh(()=>setReload(n=>n+1))
   useEffect(()=>{
     const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
     if (!url || !key) {setMessage('Sign-in has not been configured. Contact HR.');return}

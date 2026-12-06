@@ -87,3 +87,10 @@ test('the production portal serves sign-in and protects its API routes',async t=
   const whatsappGet=await fetch(url+'/api/internal/whatsapp')
   assert.equal(whatsappGet.status,405)
 })
+
+test('every portal screen reloads on pull-to-refresh',async()=>{
+  const shell=await source('AppShell.tsx')
+  assert.match(shell,/<PullToRefresh>\{children\}<\/PullToRefresh>/)
+  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx'])
+    assert.match(await source(file),/useOnRefresh\(/,file)
+})

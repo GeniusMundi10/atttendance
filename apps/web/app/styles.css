@@ -52,6 +52,16 @@ label input,label select,label textarea{font-size:16px;font-weight:400}
 /* Solid strip behind the phone status bar so scrolled content never runs under the clock and icons. */
 .shell::before{content:'';position:fixed;z-index:20;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--paper)}
 .shell>main{width:100%;max-width:760px;margin:0 auto;padding:calc(8px + env(safe-area-inset-top)) 16px calc(112px + env(safe-area-inset-bottom))}
+/* Pull to refresh: a small ring drops from under the top bar; the page eases down with it. */
+html{overscroll-behavior-y:contain}
+.ptr{position:fixed;z-index:15;top:calc(64px + env(safe-area-inset-top));left:50%;width:30px;height:30px;border-radius:50%;background:var(--surface);box-shadow:0 2px 8px #26201624;pointer-events:none;opacity:0;transition:transform .25s ease,opacity .2s ease}
+.ptr::after{content:'';position:absolute;inset:7px;border-radius:50%;border:2px solid var(--peach);border-top-color:var(--orange)}
+.ptr.dragging{transition:none}
+.ptr.spinning::after{animation:ptr-spin .7s linear infinite}
+.ptr-body{transition:transform .25s ease}
+.ptr.dragging+.ptr-body{transition:none}
+@keyframes ptr-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ptr,.ptr-body{transition:none}.ptr.spinning::after{animation-duration:2s}}
 .topbar{display:flex;align-items:center;gap:14px;height:56px;margin-bottom:8px}
 .wordmark{color:var(--ink);font-size:22px;font-weight:700;letter-spacing:-.03em}
 .wordmark span{color:var(--orange)}

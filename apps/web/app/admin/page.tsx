@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
 import { LeaveRequests } from '../leave/LeavePortal'
+import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
@@ -83,6 +84,7 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
+  useOnRefresh(() => setReload(n => n + 1))
 
   function fail(error: unknown, fallback: string) {
     if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()

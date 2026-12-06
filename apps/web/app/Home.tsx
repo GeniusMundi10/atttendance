@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ApiError, Icon, api, useAuth } from './AppShell'
 import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
+import { useOnRefresh } from './PullToRefresh'
 
 type Receipt = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
 type EffectiveTime = { recordedAt: string, source: 'PUNCH' | 'APPROVED_CORRECTION' }
@@ -104,6 +105,7 @@ export function Home() {
 
   // No server polling: data reloads when the screen opens, when the employee returns to the app, or on a button tap.
   const reload = () => setFaceReload(n => n + 1)
+  useOnRefresh(reload)
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') reload() }
     document.addEventListener('visibilitychange', onReturn)

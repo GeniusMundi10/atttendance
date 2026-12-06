@@ -2,6 +2,7 @@
 // PURPOSE: Account details, biometric issues (ask HR to reset the registered face), and sign out.
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, useAuth } from '../AppShell'
+import { useOnRefresh } from '../PullToRefresh'
 
 type Status = { displayName: string, registered: boolean, approvalPending: boolean, reregistrationRequested: boolean, employeeCode: string | null }
 const labels: Record<string, string> = {
@@ -16,6 +17,7 @@ export default function SettingsPage() {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  useOnRefresh(() => setReload(n => n + 1))
   useEffect(() => {
     const controller = new AbortController()
     api<Status>('/api/me/face-enrollment', token, { signal: controller.signal })
