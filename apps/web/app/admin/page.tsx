@@ -1,6 +1,7 @@
 'use client'
 // PURPOSE: HR/ADMIN workspace: today's digest and open requests in two expandable strips, then people, access and attendance records.
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import './polish.css'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
 import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
@@ -33,6 +34,8 @@ const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userp
   { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
 ]
 const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in yet' }, { key: 'late', label: 'Late' }, { key: 'in', label: 'Present' }, { key: 'leave', label: 'On leave' }]
+/** Waiting more than two days since it was submitted. */
+const isStale = (iso?: string | null) => !!iso && Date.now() - new Date(iso).getTime() > 2 * 24 * 60 * 60 * 1000
 const present = (days: EffectiveDay[]) => { const n = days.filter(d => d.in).length; return `${n} ${n === 1 ? 'day' : 'days'} present` }
 
 function DepartmentFilter({ value, onChange }: { value: string, onChange: (value: string) => void }) {
@@ -100,13 +103,15 @@ function Fold({ open, children }: { open: boolean, children: ReactNode }) {
 }
 
 /** Four options in one thin strip; the white pill slides under the open one and hides when none is open. */
-function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
+function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
   const index = Math.max(0, items.findIndex(i => i.key === current))
+  // The count is keyed so React remounts it on change and the pop animation replays.
   return <div className="strip" role="group" aria-label={label}>
     <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / 4)`, opacity: shown ? 1 : 0 }} />
     {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}>
-      {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label">{item.label}</span>{item.count > 0 && <span className="strip-badge">{item.count}</span>}</>
-        : <><span className="strip-num">{item.count}</span><span className="strip-label">{item.label}</span></>}
+      {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label">{item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
+          {item.stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">waiting over 2 days</span></>}</>
+        : <><span key={item.count} className="strip-num">{item.count}</span><span className="strip-label">{item.label}</span></>}
     </button>)}
   </div>
 }
@@ -116,12 +121,13 @@ function PanelHead({ title, sub, onHide }: { title: string, sub: string, onHide:
 }
 
 /** One request: a row that opens to its details and decision buttons. */
-function RequestCard({ icon, name, sub, tag, open, onToggle, children }: { icon: 'leave' | 'fix' | 'face' | 'userplus', name: string, sub: string, tag: string, open: boolean, onToggle: () => void, children: ReactNode }) {
-  return <li className="rq">
+function RequestCard({ icon, name, sub, tag, index, open, leaving, stale, onToggle, children }: { icon: 'leave' | 'fix' | 'face' | 'userplus', name: string, sub: string, tag: string, index: number, open: boolean, leaving: boolean, stale: boolean, onToggle: () => void, children: ReactNode }) {
+  return <li className={'rq' + (leaving ? ' leaving' : '')} style={{ '--i': index } as CSSProperties}>
     <button type="button" className="rq-head" aria-expanded={open} onClick={onToggle}>
       <span className="tile"><Icon name={icon} size={18} /></span>
       <span className="who"><b>{name}</b><small>{sub}</small></span>
       <span className="pill pending">{tag}</span>
+      {stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">waiting over 2 days</span></>}
       <span className="chev" style={{ transform: open ? 'rotate(180deg)' : undefined }}><Icon name="down" size={16} /></span>
     </button>
     <Fold open={open}><div className="rq-body">{children}</div></Fold>
@@ -154,6 +160,9 @@ export default function AdminPage() {
   const [reqKey, setReqKey] = useState<ReqKey>('leave')
   const [attKey, setAttKey] = useState<Status>('notin')
   const [openCard, setOpenCard] = useState<string | null>(null)
+  // Cards decided in this visit: they collapse before the list reloads. Cleared whenever the lists reload.
+  const [leaving, setLeaving] = useState<Set<string>>(() => new Set())
+  useEffect(() => { setLeaving(new Set()) }, [corrections, signups, queue])
   const [showAll, setShowAll] = useState(false)
   const [decisionReasons, setDecisionReasons] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
@@ -202,14 +211,16 @@ export default function AdminPage() {
     // Keyed on the roster alone: a token renewal reloads the roster first, so this runs once, not twice.
   }, [roster])
 
-  async function act(path: string, done: (result: Record<string, unknown>) => string, body?: unknown): Promise<boolean> {
+  async function act(path: string, done: (result: Record<string, unknown>) => string, body?: unknown, leavingId?: string): Promise<boolean> {
     if (busy) return false
     setBusy(true)
     setMessage('')
     try {
       const result = await api<Record<string, unknown>>(path, token, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
       setMessage(done(result))
-      setReload(n => n + 1)
+      // A decided card collapses for 250 ms, then the list reloads without it.
+      if (leavingId) { setLeaving(ids => new Set(ids).add(leavingId)); setTimeout(() => setReload(n => n + 1), 250) }
+      else setReload(n => n + 1)
       return true
     } catch (error) { fail(error, 'That action did not go through. Try again.'); return false } finally { setBusy(false) }
   }
@@ -242,6 +253,13 @@ export default function AdminPage() {
     leave: leave.filter(r => r.status === 'PENDING' && (r.canDecide || r.canOverride)).length,
     fixes: corrections.length, face: faceCount, accounts: signups.length,
   }
+  // Corrections carry only the day they are about, not a submitted date, so they never get the stale dot.
+  const stale: Record<ReqKey, boolean> = {
+    leave: leave.some(r => r.status === 'PENDING' && (r.canDecide || r.canOverride) && isStale(r.createdAt)),
+    fixes: false,
+    face: (queue?.reregistrationRequests ?? []).some(r => isStale(r.createdAt)),
+    accounts: signups.some(s => isStale(s.createdAt)),
+  }
   const pickReq = (key: string) => { const same = openStrip === 'req' && reqKey === key; setReqKey(key as ReqKey); setOpenCard(null); setOpenStrip(same ? null : 'req') }
   const pickAtt = (key: string) => { const same = openStrip === 'att' && attKey === key; setAttKey(key as Status); setShowAll(false); setOpenStrip(same ? null : 'att') }
   const hide = () => setOpenStrip(null)
@@ -250,28 +268,28 @@ export default function AdminPage() {
 
   const reqPanels: Record<ReqKey, ReactNode> = {
     leave: <LeaveRequests mine={false} onLoaded={setLeave} />,
-    fixes: corrections.length ? <ul className="rq-list">{corrections.map(day => <RequestCard key={day.dayId} icon="fix" name={nameOf(day.employeeId)} sub={dateChip.format(new Date(day.date + 'T12:00:00+05:30'))} tag="Pending" open={openCard === day.dayId} onToggle={() => toggleCard(day.dayId)}>
+    fixes: corrections.length ? <ul className="rq-list">{corrections.map((day, index) => <RequestCard key={day.dayId} icon="fix" name={nameOf(day.employeeId)} sub={dateChip.format(new Date(day.date + 'T12:00:00+05:30'))} tag="Pending" index={index} open={openCard === day.dayId} leaving={leaving.has(day.dayId)} stale={false} onToggle={() => toggleCard(day.dayId)}>
       <p>{day.reason}</p>
       <p className="muted small">In: {day.proposedIn ? stamp(day.proposedIn) : 'No change'} · Out: {day.proposedOut ? stamp(day.proposedOut) : 'No change'}</p>
       <label>Decision reason<input maxLength={1000} value={decisionReasons[day.dayId] ?? ''} onChange={e => setDecisionReasons(c => ({ ...c, [day.dayId]: e.target.value }))} /></label>
       <div className="decide-buttons">
-        <button disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} approved.`, { decision: 'APPROVE', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' })}>Approve</button>
-        <button className="secondary" disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} rejected.`, { decision: 'REJECT', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' })}>Reject</button>
+        <button disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} approved.`, { decision: 'APPROVE', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Approve</button>
+        <button className="secondary" disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} rejected.`, { decision: 'REJECT', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Reject</button>
       </div>
     </RequestCard>)}</ul> : <p className="muted empty">No correction requests are waiting.</p>,
     face: faceCount ? <ul className="rq-list">
-      {queue?.pendingApprovals.map(p => <RequestCard key={p.employeeId} icon="face" name={p.displayName} sub={p.employeeCode} tag="Approval" open={openCard === 'a' + p.employeeId} onToggle={() => toggleCard('a' + p.employeeId)}>
+      {queue?.pendingApprovals.map((p, index) => <RequestCard key={p.employeeId} icon="face" name={p.displayName} sub={p.employeeCode} tag="Approval" index={index} open={openCard === 'a' + p.employeeId} leaving={leaving.has('a' + p.employeeId)} stale={false} onToggle={() => toggleCard('a' + p.employeeId)}>
         <p>Waiting for approval to register a face.</p>
-        <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/employees/' + encodeURIComponent(p.employeeId) + '/face-enrollment/approve', () => `${p.displayName} can now get an enrollment code.`)}>Approve</button></div>
+        <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/employees/' + encodeURIComponent(p.employeeId) + '/face-enrollment/approve', () => `${p.displayName} can now get an enrollment code.`, undefined, 'a' + p.employeeId)}>Approve</button></div>
       </RequestCard>)}
-      {queue?.reregistrationRequests.map(r => <RequestCard key={r.requestId} icon="face" name={r.displayName} sub={r.employeeCode} tag="Reset" open={openCard === 'r' + r.requestId} onToggle={() => toggleCard('r' + r.requestId)}>
+      {queue?.reregistrationRequests.map((r, index) => <RequestCard key={r.requestId} icon="face" name={r.displayName} sub={r.employeeCode} tag="Reset" index={index} open={openCard === 'r' + r.requestId} leaving={false} stale={isStale(r.createdAt)} onToggle={() => toggleCard('r' + r.requestId)}>
         <p>{r.reason}</p>
         <div className="decide-buttons"><button onClick={() => { setResetEmployee(r.employeeId); setResetReason('Employee request: ' + r.reason); setResetConfirmation(false); setView('people') }}>Prepare reset</button></div>
       </RequestCard>)}
     </ul> : <p className="muted empty">No face requests are waiting.</p>,
-    accounts: signups.length ? <ul className="rq-list">{signups.map(s => <RequestCard key={s.requestId} icon="userplus" name={s.displayName} sub={s.email} tag="New" open={openCard === s.requestId} onToggle={() => toggleCard(s.requestId)}>
+    accounts: signups.length ? <ul className="rq-list">{signups.map((s, index) => <RequestCard key={s.requestId} icon="userplus" name={s.displayName} sub={s.email} tag="New" index={index} open={openCard === s.requestId} leaving={leaving.has(s.requestId)} stale={isStale(s.createdAt)} onToggle={() => toggleCard(s.requestId)}>
       <p>Requests access to the portal. An Employee ID is issued on approval.</p>
-      <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/signups/' + encodeURIComponent(s.requestId) + '/approve', r => `${s.displayName} approved as ${String(r.employeeCode)}. They can register their face now.`)}>Approve</button></div>
+      <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/signups/' + encodeURIComponent(s.requestId) + '/approve', r => `${s.displayName} approved as ${String(r.employeeCode)}. They can register their face now.`, undefined, s.requestId)}>Approve</button></div>
     </RequestCard>)}</ul> : <p className="muted empty">No accounts are waiting.</p>,
   }
 
@@ -368,7 +386,7 @@ export default function AdminPage() {
 
     <div className="digest">
       <p className="digest-cap">Awaiting your approval</p>
-      <Strip label="Requests" items={REQ.map(r => ({ ...r, count: counts[r.key] }))} current={reqKey} shown={openStrip === 'req'} onPick={pickReq} />
+      <Strip label="Requests" items={REQ.map(r => ({ ...r, count: counts[r.key], stale: stale[r.key] }))} current={reqKey} shown={openStrip === 'req'} onPick={pickReq} />
       <Fold open={openStrip === 'req'}>
         <div className="panel">
           <PanelHead title={REQ.find(r => r.key === reqKey)!.label + ' requests'} sub={counts[reqKey] ? counts[reqKey] + ' waiting' : 'all clear'} onHide={hide} />
@@ -384,7 +402,7 @@ export default function AdminPage() {
           <DepartmentFilter value={deptToday} onChange={setDeptToday} />
           {attendance === null ? <p className="muted empty">Loading…</p> : off ? <p className="muted empty">Today is a weekly off, so nobody is expected.</p>
             : rows.length === 0 ? <p className="muted empty">Nobody here.</p> : <ul className="people-rows">
-              {visible.map(r => <li key={r.employeeId}>
+              {visible.map((r, index) => <li key={r.employeeId} style={{ '--i': index } as CSSProperties}>
                 <Avatar name={r.name} photoUrl={dir[r.employeeId]?.photoUrl} />
                 <span className="who"><b>{r.name}</b>{dir[r.employeeId]?.department && <small>{DEPARTMENT_LABELS[dir[r.employeeId]!.department as Department]}</small>}</span>
                 <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected 9:30 AM'}</b>

@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Let a signed-in employee apply for paid or unpaid leave and see their requests; LeaveRequests also serves Admin for decisions.
-import { useEffect, useState, type FormEvent } from 'react'
-import { useAuth } from '../AppShell'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { Icon, useAuth } from '../AppShell'
 import { dayLabel } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
 
@@ -66,14 +66,14 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
     .sort((a,b)=>Number(b.status==='PENDING')-Number(a.status==='PENDING'))
   return <>
     <Message message={message}/>
-    {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="leave-requests">{shown.map(request=><li key={request.id} className="card">
-      <div className="leave-row">
-        <div>
-          <strong>{mine?'':request.employeeName+' · '}{dayLabel.format(new Date(request.workDate+'T12:00:00+05:30'))}</strong>
-          <p>{request.leaveType==='PAID'?'Paid leave':'Unpaid leave'}</p>
-        </div>
+    {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((request,index)=><li key={request.id} className="rq" style={{'--i':index} as CSSProperties}>
+      <div className="rq-head">
+        <span className="tile"><Icon name="leave" size={18}/></span>
+        <span className="who"><b>{mine?'':request.employeeName+' · '}{dayLabel.format(new Date(request.workDate+'T12:00:00+05:30'))}</b><small>{request.leaveType==='PAID'?'Paid leave':'Unpaid leave'}</small></span>
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
+        {!mine&&request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*24*60*60*1000&&<><span className="stale-dot" aria-hidden="true"/><span className="sr-only">waiting over 2 days</span></>}
       </div>
+      <div className="rq-body">
       {request.note && <p className="leave-note"><b>Reason</b>{request.note}</p>}
       {request.decisionReason && <p className={'leave-note '+request.status.toLowerCase()}><b>{request.status==='REJECTED'?'Rejection reason':'Decision note'}</b>{request.decisionReason}</p>}
       {!mine&&!(request.canDecide||request.canOverride)&&<p className="muted small own-note">Your request · needs another HR or admin to decide</p>}
@@ -86,6 +86,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
             :request.canOverride?<button className="secondary" disabled={busy||!reason} onClick={()=>void decide(request.id,request.status==='APPROVED'?'REJECT':'APPROVE')}>Override to {request.status==='APPROVED'?'reject':'approve'}</button>:null}</div>
         </div>
       })()}
+      </div>
     </li>)}</ul>:<p className="muted">{mine?'No leave requests yet.':'No leave requests to handle.'}</p>}
   </>
 }
