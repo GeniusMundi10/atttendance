@@ -10,7 +10,7 @@ export async function migrate(pool: Pool, root = resolve('features')) {
   return transaction(async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('elt_schema_migrations'))")
     await client.query('CREATE TABLE IF NOT EXISTS elt_schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())')
-    for (const feature of ['access', 'leave', 'schedule', 'biometrics', 'attendance', 'corrections', 'documents', 'onboarding']) {
+    for (const feature of ['access', 'leave', 'schedule', 'biometrics', 'attendance', 'corrections', 'documents', 'onboarding', 'live']) {
       const dir = join(root,feature,'migrations')
       const files = (await readdir(dir)).filter(file => file.endsWith('.sql')).sort()
       if (!files.length) throw new Error('Missing migrations for ' + feature)
