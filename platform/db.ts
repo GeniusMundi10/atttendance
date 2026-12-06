@@ -5,8 +5,10 @@ let pool: pg.Pool | undefined
 export function database() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required')
   // Keep per-process connections low because serverless instances scale independently.
+  // Admin loads ~15 requests at once, so queue for a connection a while instead of failing at 5 s.
+  // ponytail: queueing on 2 connections; share one directory load across Admin cards if Admin feels slow.
   return pool ??= new pg.Pool({connectionString: process.env.DATABASE_URL, max: 2,
-    connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, allowExitOnIdle: true})
+    connectionTimeoutMillis: 15000, idleTimeoutMillis: 10000, allowExitOnIdle: true})
 }
 
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>, source = database()) {

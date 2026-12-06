@@ -15,3 +15,8 @@
 .strip .stale-dot { position: absolute; top: 6px; left: calc(50% + 33px); width: 7px; height: 7px; box-shadow: none; }
 /* Leave cards use the request-card rows without a toggle, so their head is not a button. */
 div.rq-head { cursor: default; }
+/* Folded cards (Admin access): the summary is the card header. */
+.fold-card>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.fold-card>summary::-webkit-details-marker{display:none}
+.fold-card>summary h2{margin:0}
+.fold-card[open]>summary{margin-bottom:12px}

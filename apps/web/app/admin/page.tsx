@@ -306,20 +306,6 @@ export default function AdminPage() {
     <button type="button" className="back" onClick={() => setView('home')}><Icon name="chevron" size={16} />Admin</button>
     <h1>People and access</h1>
     {message && <p className="notice" role="status">{message}</p>}
-    {operatorRole === 'ADMIN' && <div className="card">
-      <h2>Admin access</h2>
-      <p className="muted">Promote an approved account to admin.</p>
-      {adminCandidates.length ? <ul className="action-list">{adminCandidates.map(candidate => <li key={candidate.employeeId}>
-        <div><strong>{candidate.displayName} · {candidate.employeeCode}</strong><span className="muted">{candidate.email ?? 'Linked account'}{candidate.role === 'HR' ? ' · HR' : ''}</span></div>
-        {candidate.role === 'ADMIN' ? <span className="muted">Admin</span>
-          : <button disabled={busy} onClick={() => setPromotionTarget(candidate.employeeId)}>Make admin</button>}
-      </li>)}</ul> : <p className="muted">No other approved accounts.</p>}
-      {promotee && promotee.role !== 'ADMIN' && <div className="reset-confirmation">
-        <h3>Give {promotee.displayName} admin access?</h3>
-        <p>{promotee.employeeCode}{promotee.email ? ` · ${promotee.email}` : ''} will be able to approve accounts and manage attendance, leave, and face registration without an authenticator.</p>
-        <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
-      </div>}
-    </div>}
     {graceShifts.length > 0 && <div className="card">
       <h2>Late grace</h2>
       <ul className="action-list">{graceShifts.map(s => <li key={s.shiftId}>
@@ -373,6 +359,19 @@ export default function AdminPage() {
         <div className="controls"><button onClick={() => void confirmReset()} disabled={busy}>{busy ? 'Resetting…' : 'Confirm reset'}</button><button className="secondary" onClick={() => setResetConfirmation(false)} disabled={busy}>Cancel</button></div>
       </div>}
     </div>
+    {operatorRole === 'ADMIN' && <details className="card fold-card" open={!!promotionTarget}>
+      {/* Promotion is rare, so the card stays folded and lists only the current admins. */}
+      <summary><h2>Admin access</h2><span className="muted">{adminCandidates.filter(c => c.role === 'ADMIN').map(c => c.displayName).join(', ') || 'Only you'}</span></summary>
+      <label htmlFor="promote-employee">Give admin access to<select id="promote-employee" value={promotionTarget} onChange={e => setPromotionTarget(e.target.value)}>
+        <option value="">Choose a person</option>
+        {adminCandidates.filter(c => c.role !== 'ADMIN').map(c => <option key={c.employeeId} value={c.employeeId}>{c.displayName} · {c.employeeCode}{c.role === 'HR' ? ' · HR' : ''}</option>)}
+      </select></label>
+      {promotee && promotee.role !== 'ADMIN' && <div className="reset-confirmation">
+        <h3>Give {promotee.displayName} admin access?</h3>
+        <p>{promotee.employeeCode}{promotee.email ? ` · ${promotee.email}` : ''} will be able to approve accounts and manage attendance, leave, and face registration without an authenticator.</p>
+        <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
+      </div>}
+    </details>}
   </section>
 
   if (view === 'records') {
