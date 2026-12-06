@@ -1,0 +1,9 @@
+/* PURPOSE: The few rules the field attendance screens and Admin field panels need beyond the shared styles. */
+.field-big{width:100%;min-height:96px;font-size:22px;margin:8px 0}
+.field-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.field-row>div{flex:1;min-width:0;display:grid}
+.field-tag,.field-chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--orange-soft);color:var(--muted)}
+.field-chip.warn{background:#fdeee9;color:#9a3c24}
+.field-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.field-form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px}
+.field-form label{display:grid;gap:4px;font-size:14px;color:var(--muted)}

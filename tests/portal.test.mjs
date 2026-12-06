@@ -91,6 +91,6 @@ test('the production portal serves sign-in and protects its API routes',async t=
 test('every portal screen reloads on pull-to-refresh',async()=>{
   const shell=await source('AppShell.tsx')
   assert.match(shell,/<PullToRefresh>\{children\}<\/PullToRefresh>/)
-  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx'])
+  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx','field/page.tsx'])
     assert.match(await source(file),/useOnRefresh\(/,file)
 })
