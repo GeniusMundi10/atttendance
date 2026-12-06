@@ -62,7 +62,8 @@ html{overscroll-behavior-y:contain}
 .ptr.dragging+.ptr-body{transition:none}
 @keyframes ptr-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.ptr,.ptr-body{transition:none}.ptr.spinning::after{animation-duration:2s}}
-.topbar{display:flex;align-items:center;gap:14px;height:56px;margin-bottom:8px}
+/* The header is its own layer (view-transition-name), so it sits above page content for its menu to show over cards. */
+.topbar{position:relative;z-index:20;display:flex;align-items:center;gap:14px;height:56px;margin-bottom:8px}
 .wordmark{color:var(--ink);font-size:22px;font-weight:700;letter-spacing:-.03em}
 .wordmark span{color:var(--orange)}
 .menu{position:relative}
