@@ -37,7 +37,6 @@ export type Profile = { employeeId: string, employeeCode: string, displayName: s
 export type DirectoryEntry = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
   birthday: string | null /* 'MM-DD', never the year */, photoUrl: string | null /* operator or self only */ }
 export async function readProfile(client, actor, employeeId): Promise<Profile>               // self or operator
-export async function updateOwnProfile(client, actor, input: { birthDate: unknown }): Promise<Profile>
 export async function updateEmployeeProfile(client, actor, employeeId, input: { department?: unknown, birthDate?: unknown }): Promise<Profile> // operator
 export async function startPhotoUpload(client, actor): Promise<{ uploadUrl: string }>         // sets pending_photo_path
 export async function confirmPhoto(client, actor): Promise<Profile>                            // jpeg|png only; old object removed
@@ -50,7 +49,6 @@ Errors: `400 invalid_department`, `400 invalid_birth_date` (not a real date, bef
 | Method path | Body | Response |
 |---|---|---|
 | GET `me` | | `Profile` |
-| POST `me` | `{birthDate}` | `Profile` |
 | POST `me/photo/upload-url` | `{}` | `{uploadUrl}` |
 | POST `me/photo/confirm` | `{}` | `Profile` |
 | GET `directory` | | `{people: DirectoryEntry[]}` |

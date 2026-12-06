@@ -5,8 +5,8 @@ import { body, HttpError, json, uuid } from '../../platform/http.ts'
 import { resolveAuthenticatedSubject } from './access.ts'
 import type { Actor, QueryClient } from './access.ts'
 import { changeEmployeeEmail, listEmployees, readEmployee, setEmployeeActive, updateEmployee } from './employees.ts'
-import { confirmPhoto, listDirectory, readProfile, startPhotoUpload, updateEmployeeProfile, updateOwnProfile } from './profile.ts'
-/** Routes: GET|POST me, POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET|POST :employeeId. */
+import { confirmPhoto, listDirectory, readProfile, startPhotoUpload, updateEmployeeProfile } from './profile.ts'
+/** Routes: GET me (employees change only their photo; HR sets birth date, department and role), POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET|POST :employeeId. */
 export async function profileApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request)
   const get = request.method === 'GET', post = request.method === 'POST'
@@ -14,7 +14,6 @@ export async function profileApi(request: Request, parts: string[]): Promise<Res
     transaction(async tx => json(await work(tx, await resolveAuthenticatedSubject(tx, subject))))
   if (parts[0] === 'me') {
     if (parts.length === 1 && get) return run((tx, a) => readProfile(tx, a, a.employeeId))
-    if (parts.length === 1 && post) { const data = await body(request); return run((tx, a) => updateOwnProfile(tx, a, { birthDate: data.birthDate })) }
     if (parts.length === 3 && post && parts[1] === 'photo' && parts[2] === 'upload-url') { await body(request); return run((tx, a) => startPhotoUpload(tx, a)) }
     if (parts.length === 3 && post && parts[1] === 'photo' && parts[2] === 'confirm') { await body(request); return run((tx, a) => confirmPhoto(tx, a)) }
   } else if (parts.length === 1 && get && parts[0] === 'directory') {

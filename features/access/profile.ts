@@ -53,12 +53,6 @@ export function birthDateOf(value: unknown): string {
   return date
 }
 
-export async function updateOwnProfile(client: QueryClient, actor: Actor, input: { birthDate: unknown }): Promise<Profile> {
-  const me = await self(client, actor)
-  await client.query('UPDATE access_employees SET birth_date = $2 WHERE id = $1', [me.employeeId, birthDateOf(input.birthDate)])
-  return profileOf(client, me.employeeId)
-}
-
 export async function updateEmployeeProfile(client: QueryClient, actor: Actor, employeeId: string,
   input: { department?: unknown, jobTitle?: unknown, birthDate?: unknown }): Promise<Profile> {
   await authorizeHrOperator(client, actor)

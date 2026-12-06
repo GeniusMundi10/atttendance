@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { AccessDeniedError, resolveAuthenticatedSubject } from './access.ts'
-import { listDirectory, profileFacts, readProfile, updateEmployeeProfile, updateOwnProfile } from './profile.ts'
+import { listDirectory, profileFacts, readProfile, updateEmployeeProfile } from './profile.ts'
 
 const read = (path: string) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const bad = (code: string) => (e: unknown) => (e as { status?: number, code?: string }).status === 400 && (e as { code?: string }).code === code
@@ -38,14 +38,16 @@ test('profile: validation, authorization, directory privacy and facts', {
     // Birth date validation
     const year = new Date(Date.now() + 330 * 60000).getUTCFullYear()
     for (const v of ['2001-02-30', 'nope', '1939-12-31', `${year - 10}-01-01`, `${year + 1}-01-01`, null, 5])
-      await assert.rejects(updateOwnProfile(db, empA, { birthDate: v }), bad('invalid_birth_date'), String(v))
+      await assert.rejects(updateEmployeeProfile(db, adminA, emp, { birthDate: v }), bad('invalid_birth_date'), String(v))
     await assert.rejects(updateEmployeeProfile(db, adminA, emp, { birthDate: '1990-13-01' }), bad('invalid_birth_date'))
     await assert.rejects(updateEmployeeProfile(db, adminA, emp, { department: 'CEO' }), bad('invalid_department'))
     await assert.rejects(updateEmployeeProfile(db, adminA, emp, { department: 7 }), bad('invalid_department'))
 
-    // Self read/update; nobody else's profile
-    const own = await updateOwnProfile(db, empA, { birthDate: '1990-05-17' })
+    // HR sets the birth date; the employee reads it but can't change it, and sees nobody else's profile
+    await updateEmployeeProfile(db, adminA, emp, { birthDate: '1990-05-17' })
+    const own = await readProfile(db, empA, emp)
     assert.deepEqual([own.birthDate, own.department, own.photoUrl], ['1990-05-17', null, null])
+    await assert.rejects(updateEmployeeProfile(db, empA, emp, { birthDate: '1991-01-01' }), AccessDeniedError)
     assert.equal((await readProfile(db, empA, emp)).birthDate, '1990-05-17')
     await assert.rejects(readProfile(db, empA, other), AccessDeniedError)
     await assert.rejects(updateEmployeeProfile(db, empA, emp, { department: 'TECH' }), AccessDeniedError)
