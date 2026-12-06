@@ -4,10 +4,13 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
 import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
+import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
+import { Birthdays } from './Birthdays'
 import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
 import { digest, type Status } from './digest'
 import type { TeamDay } from '../../../../features/schedule/schedule.ts'
+import type { Department, DirectoryEntry } from '../../../../features/access/profile.ts'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
@@ -16,6 +19,7 @@ type AdminCandidate = { employeeId: string, employeeCode: string, displayName: s
 type Employee = { employeeId: string, displayName: string }
 type Correction = { dayId: string, employeeId: string, date: string, proposedIn: string | null, proposedOut: string | null, reason: string, revision: number }
 type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts'
+type Dir = Record<string, DirectoryEntry>
 type View = 'home' | 'people' | 'records'
 type Mode = 'month' | 'employee' | 'day'
 type Attendance = Record<string, { days: EffectiveDay[], punches: Receipt[] }>
@@ -24,7 +28,6 @@ const monthShort = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'num
 const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 const dateChip = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const timeOnly = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('')
 const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' }[] = [
   { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', icon: 'fix' },
   { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
@@ -32,7 +35,14 @@ const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userp
 const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in yet' }, { key: 'late', label: 'Late' }, { key: 'in', label: 'Present' }, { key: 'leave', label: 'On leave' }]
 const present = (days: EffectiveDay[]) => { const n = days.filter(d => d.in).length; return `${n} ${n === 1 ? 'day' : 'days'} present` }
 
-function AttendanceLookup({ roster, attendance }: { roster: Employee[], attendance: Attendance | null }) {
+function DepartmentFilter({ value, onChange }: { value: string, onChange: (value: string) => void }) {
+  return <label className="dept-filter">Department<select value={value} onChange={e => onChange(e.target.value)}>
+    <option value="">All departments</option>
+    {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+  </select></label>
+}
+
+function AttendanceLookup({ roster, attendance, dir }: { roster: Employee[], attendance: Attendance | null, dir: Dir }) {
   const [mode, setMode] = useState<Mode>('month')
   const [month, setMonth] = useState(() => istToday().slice(0, 7))
   const [day, setDay] = useState(istToday)
@@ -59,6 +69,7 @@ function AttendanceLookup({ roster, attendance }: { roster: Employee[], attendan
       : mode === 'month' ? <ul className="recent">{roster.map(e => {
         const days = inMonth(e.employeeId)
         return <li key={e.employeeId} className="tappable"><button type="button" onClick={() => { setSelected(e.employeeId); setMode('employee') }}>
+          <Avatar name={e.displayName} photoUrl={dir[e.employeeId]?.photoUrl} size={28} />
           <span className="day">{e.displayName}</span>
           <span className="range">{present(days)}</span>
           <span className="hours">{total(days)}</span>
@@ -146,6 +157,10 @@ export default function AdminPage() {
   const [showAll, setShowAll] = useState(false)
   const [decisionReasons, setDecisionReasons] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
+  const [directory, setDirectory] = useState<DirectoryEntry[]>([])
+  const [deptToday, setDeptToday] = useState('')
+  const [deptRecords, setDeptRecords] = useState('')
+  const [profileDraft, setProfileDraft] = useState<Record<string, { department?: string, birthDate?: string }>>({})
   useOnRefresh(() => setReload(n => n + 1))
 
   function fail(error: unknown, fallback: string) {
@@ -169,9 +184,10 @@ export default function AdminPage() {
         if (error instanceof ApiError && error.code === 'mfa_required') throw error
         return { days: [] as Correction[] }
       }),
-    ]).then(([s, q, e, t, g, a, c]) => {
+      api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal }).catch(() => ({ people: [] as DirectoryEntry[] })),
+    ]).then(([s, q, e, t, g, a, c, d]) => {
       if (signal.aborted) return
-      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days)
+      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people); setProfileDraft({})
       setUpdatedAt(timeOnly.format(new Date()))
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
@@ -216,6 +232,7 @@ export default function AdminPage() {
     ?? queue?.reregistrationRequests.find(r => r.employeeId === resetEmployee)?.displayName ?? resetEmployee
   const faceCount = (queue?.pendingApprovals.length ?? 0) + (queue?.reregistrationRequests.length ?? 0)
   const promotee = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
+  const dir: Dir = Object.fromEntries(directory.map(d => [d.employeeId, d]))
   const nameOf = (id: string) => roster.find(e => e.employeeId === id)?.displayName ?? 'Employee'
 
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
@@ -287,6 +304,27 @@ export default function AdminPage() {
       </li>)}</ul>
     </div>}
     <div className="card">
+      <h2>Department and birth date</h2>
+      <ul className="action-list">{roster.map(e => {
+        const entry = dir[e.employeeId]
+        const draft = profileDraft[e.employeeId] ?? {}
+        const department = draft.department ?? entry?.department ?? ''
+        const birthDate = draft.birthDate ?? ''
+        return <li key={e.employeeId}>
+          <Avatar name={e.displayName} photoUrl={entry?.photoUrl} />
+          <div><strong>{e.displayName}</strong>
+            <form className="controls" onSubmit={ev => { ev.preventDefault(); void act('/api/profile/' + encodeURIComponent(e.employeeId), () => `${e.displayName}: profile saved.`, { ...(department && { department }), ...(birthDate && { birthDate }) }) }}>
+              <label>Department<select value={department} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, department: ev.target.value } }))}>
+                <option value="">Not set</option>
+                {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </select></label>
+              <label>Birth date<input type="date" value={birthDate} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, birthDate: ev.target.value } }))} /></label>
+              <button type="submit" disabled={busy || (!draft.department && !draft.birthDate)}>Save</button>
+            </form></div>
+        </li>
+      })}</ul>
+    </div>
+    <div className="card">
       <h2>Reset a face registration</h2>
       <form className="wide-form" onSubmit={reviewReset}>
         <label htmlFor="reset-employee">Reset face for<select id="reset-employee" value={resetEmployee} onChange={e => { setResetEmployee(e.target.value); setResetConfirmation(false) }} required>
@@ -312,12 +350,13 @@ export default function AdminPage() {
       <h1>Attendance records</h1>
       <label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search employee, day or month" aria-label="Search employees" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="card">
-        <AttendanceLookup roster={needle ? roster.filter(e => e.displayName.toLowerCase().includes(needle)) : roster} attendance={attendance} />
+        <DepartmentFilter value={deptRecords} onChange={setDeptRecords} />
+        <AttendanceLookup roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
       </div>
     </section>
   }
 
-  const rows = groups[attKey]
+  const rows = groups[attKey].filter(r => !deptToday || dir[r.employeeId]?.department === deptToday)
   const visible = showAll ? rows : rows.slice(0, 6)
   return <section className="admin">
     <h1>Admin</h1>
@@ -342,11 +381,12 @@ export default function AdminPage() {
       <Fold open={openStrip === 'att'}>
         <div className="panel">
           <PanelHead title={ATT.find(a => a.key === attKey)!.label} sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide} />
+          <DepartmentFilter value={deptToday} onChange={setDeptToday} />
           {attendance === null ? <p className="muted empty">Loading…</p> : off ? <p className="muted empty">Today is a weekly off, so nobody is expected.</p>
             : rows.length === 0 ? <p className="muted empty">Nobody here.</p> : <ul className="people-rows">
               {visible.map(r => <li key={r.employeeId}>
-                <span className="tile avatar" aria-hidden="true">{initials(r.name)}</span>
-                <span className="who"><b>{r.name}</b></span>
+                <Avatar name={r.name} photoUrl={dir[r.employeeId]?.photoUrl} />
+                <span className="who"><b>{r.name}</b>{dir[r.employeeId]?.department && <small>{DEPARTMENT_LABELS[dir[r.employeeId]!.department as Department]}</small>}</span>
                 <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected 9:30 AM'}</b>
                   <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'in' ? 'On time' : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
               </li>)}
@@ -355,6 +395,8 @@ export default function AdminPage() {
         </div>
       </Fold>
     </div>
+
+    <Birthdays people={directory} />
 
     <div className="nav-rows">
       <button type="button" onClick={() => setView('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Administrators and face resets</small></span><Icon name="chevron" size={16} /></button>

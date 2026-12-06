@@ -1,0 +1,10 @@
+/* PURPOSE: The few rules the profile screens, photo circle and birthdays need beyond the shared styles. */
+.avatar-photo{flex:none;border-radius:50%;object-fit:cover;background:var(--orange-soft)}
+.profile-head{display:flex;align-items:center;gap:16px}
+.profile-head>div{display:grid;min-width:0}
+.profile-facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0 0}
+.profile-facts dt{color:var(--muted)}
+.profile-facts dd{margin:0;font-weight:600}
+.photo-row{display:flex;align-items:center;gap:16px;margin-bottom:12px}
+.birthdays li.today strong{color:var(--orange)}
+.dept-filter{margin:10px 0}
