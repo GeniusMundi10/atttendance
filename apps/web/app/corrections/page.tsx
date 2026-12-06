@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Let employees request attendance date corrections and authorized reviewers decide each date.
 import { useEffect, useState, type FormEvent } from 'react'
-import { useAuth } from '../AppShell'
+import { useAuth, useLive } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 
 type Day = {dayId:string,requestId:string,employeeId:string,date:string,proposedIn:string|null,proposedOut:string|null,
@@ -37,8 +37,9 @@ export default function CorrectionsPage() {
   const [needMfa,setNeedMfa]=useState(false)
   const [reload,setReload]=useState(0)
   useOnRefresh(()=>setReload(n=>n+1))
+  useLive(['correction'],()=>setReload(n=>n+1))
+  useEffect(()=>{setMine([]);setReview([]);setNeedMfa(false)},[token])
   useEffect(()=>{
-    setMine([]);setReview([]);setNeedMfa(false)
     if (!token) return
     let active=true
     Promise.all([call<{days:Day[]}>('/api/corrections/requests?scope=mine',token),

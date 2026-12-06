@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Let a signed-in employee apply for paid or unpaid leave and see their requests; LeaveRequests also serves Admin for decisions.
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
-import { Icon, useAuth } from '../AppShell'
+import { Icon, useAuth, useLive } from '../AppShell'
 import { dayLabel } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
 
@@ -45,6 +45,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
   useOnRefresh(()=>setReload(n=>n+1))
+  useLive(['leave'],()=>setReload(n=>n+1))
   useEffect(()=>{
     if (!token) return
     const controller=new AbortController()
@@ -101,15 +102,17 @@ export function LeavePortal() {
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
   useOnRefresh(()=>setReload(n=>n+1))
+  const [live,setLive]=useState(0)
+  useLive(['leave'],()=>setLive(n=>n+1)) // the list below reloads itself
+  useEffect(()=>{setBalance(undefined)},[token])
   useEffect(()=>{
-    setBalance(undefined)
     if (!token) return
     const controller=new AbortController()
     call<{balance:Balance}>('/api/leave/balance',token,{signal:controller.signal})
       .then(a=>{if (!controller.signal.aborted) setBalance(a.balance)})
       .catch(e=>{if (!controller.signal.aborted) setMessage(e instanceof Error?e.message:'service_unavailable')})
     return ()=>controller.abort()
-  },[token,reload])
+  },[token,reload,live])
   // No paid day left: default to unpaid so the form stays usable.
   useEffect(()=>{if (balance?.available===0) setLeaveType('UNPAID')},[balance?.available])
   async function apply(event:FormEvent) {

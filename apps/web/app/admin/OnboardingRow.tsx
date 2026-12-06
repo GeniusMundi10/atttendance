@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Admin list of people being onboarded: progress, next step, missing documents, Mark complete and Stop.
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, useAuth } from '../AppShell'
+import { ApiError, api, useAuth, useLive } from '../AppShell'
 import { Avatar } from '../Avatar'
 import { useOnRefresh } from '../PullToRefresh'
 import { STEP_WORDS } from '../onboarding/OnboardingProgress'
@@ -21,6 +21,7 @@ export function OnboardingRow({ onCount }: { onCount?: (n: number) => void }) {
     .catch(() => { setPeople(null); onCount?.(0) }), [token, onCount])
   useEffect(() => { void load() }, [load])
   useOnRefresh(() => { void load() })
+  useLive(['onboarding', 'document', 'face'], () => { void load() })
 
   async function act(p: OnboardingStatus, action: 'complete' | 'stop') {
     setMessage('')

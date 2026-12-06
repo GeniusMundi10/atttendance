@@ -99,3 +99,15 @@ test('every portal screen reloads on pull-to-refresh',async()=>{
   for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])
     assert.match(await source(file),/useOnRefresh\(/,file)
 })
+
+test('live updates join private channels and reload only the section that changed',async()=>{
+  const [shell,admin]=await Promise.all([source('AppShell.tsx'),source('admin/page.tsx')])
+  assert.match(shell,/auth\.realtime\.setAuth\(token\)/)
+  assert.match(shell,/config: \{ private: true \}/)
+  assert.match(shell,/\{ event: 'changed' \}/)
+  assert.match(shell,/user:\$\{userId\}`, \.\.\.\(operator \? \['ops'\]/)
+  assert.match(shell,/clearApiCache\(\); latest\.current\.reload\(\)/)
+  for (const kind of ['punch','signup','face','correction']) assert.ok(admin.includes(`useLive(['${kind}']`),kind)
+  for (const file of ['Home.tsx','leave/LeavePortal.tsx','corrections/page.tsx','admin/OnboardingRow.tsx','admin/DocumentsReview.tsx'])
+    assert.match(await source(file),/useLive\(/,file)
+})
