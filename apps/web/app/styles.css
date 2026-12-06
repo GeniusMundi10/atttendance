@@ -435,3 +435,15 @@ button[aria-busy="true"]::before, .file-button[aria-busy="true"]::before { conte
 .date-parts{display:grid;grid-template-columns:1fr 1.3fr 1.2fr;gap:8px}
 .date-parts>span{grid-column:1/-1;font-size:13px;color:#5e5a54;font-weight:600}
 .date-parts select{font-size:16px}
+
+/* First-open hint above the header: left line draws, the icon turns in, the words appear, the right line draws, then the strip folds away (PullHint.tsx). */
+.pull-hint{display:flex;align-items:center;gap:8px;height:22px;overflow:hidden;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em;animation:hint-out .45s ease 2.8s forwards}
+.pull-hint .hint-line{flex:1;height:1.5px;border-radius:2px;background:currentColor;opacity:.45;transform:scaleX(0);transform-origin:left;animation:hint-draw .6s ease-out forwards}
+.pull-hint .hint-line.late{animation-delay:1.15s}
+.pull-hint svg{flex:none;color:var(--orange);opacity:0;animation:hint-turn .6s ease-out .55s forwards}
+.pull-hint .hint-text{white-space:nowrap;opacity:0;animation:hint-fade .4s ease-out .85s forwards}
+@keyframes hint-draw{to{transform:scaleX(1)}}
+@keyframes hint-turn{from{opacity:0;transform:rotate(-200deg) scale(.6)}to{opacity:1;transform:none}}
+@keyframes hint-fade{from{opacity:0;transform:translateX(-4px)}to{opacity:1;transform:none}}
+@keyframes hint-out{to{height:0;opacity:0}}
+@media (prefers-reduced-motion: reduce){.pull-hint>*{animation:none!important;opacity:1;transform:none}}

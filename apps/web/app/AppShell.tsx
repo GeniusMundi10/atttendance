@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 import { PullToRefresh } from './PullToRefresh'
+import { PullHint } from './PullHint'
 
 type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
@@ -305,6 +306,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
         {tabs.map((tab, i) => <Link key={tab.href} href={tab.href} className={i === active ? 'on' : undefined} aria-current={path === tab.href ? 'page' : undefined} onClick={() => setTapped(tab.href)}><Icon name={tab.icon} /><span>{tab.label}</span></Link>)}
       </nav>
       <main>
+        <PullHint />
         <header className="topbar" style={{ viewTransitionName: 'topbar' }}>
           <details className="menu" key={path}>
             <summary aria-label="Menu"><Icon name="menu" /></summary>
