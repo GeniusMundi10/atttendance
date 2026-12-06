@@ -197,3 +197,26 @@ Deactivated = `access_employees.active = false`. Existing checks already refuse 
 Routes in `profileApi`'s module, new prefix `employees-admin` (`/api/employees-admin/`): GET `` (query `q,status,department,offset`) → `{employees,total}`; GET `:id` → `EmployeeDetail`; POST `:id` → update; POST `:id/email` `{email}`; POST `:id/active` `{active, reason}`.
 
 Work type and field attendance: `recordFieldPunch` is allowed when the employee's `work_type` is `FIELD` or `WFH`, or they hold an active dated grant (existing). `GET /api/field/me` adds `workType` and returns a non-null `access` (`'FIELD'|'WFH'`, from work type, else `'FIELD'` for a dated grant) only when allowed; the employee sees the check-in, labelled "Field" or "Work from home", only then.
+
+## 9. Live updates: `features/live`
+
+Data never travels over Realtime. The database sends a signal `{kind}` after commit; the browser re-reads that section through the normal API, so authorization stays in our API.
+
+**Kinds**: `punch`, `leave`, `correction`, `signup`, `face`, `document`, `onboarding`.
+
+**Topics** (Supabase Realtime broadcast, private channels, event name `changed`):
+- `ops`: every signal. Joinable by an auth user whose active subject link points at an active employee with an active `access_operator_roles` row (HR or ADMIN; no aal check, signals carry no data).
+- `user:<auth uid>`: signals about that person's own records. Joinable only by that auth user (`auth_subject` in `access_subject_links` is the Supabase user id).
+
+**Migration `features/live/migrations/001_live.sql`** (applied last; `scripts/migrate.ts` lists `live` after `onboarding`):
+- Schema `elt_live` (not exposed through the Data API). `REVOKE ALL ON SCHEMA elt_live FROM PUBLIC`; `GRANT USAGE` to `authenticated` only if that role exists.
+- `elt_live.signal(kind text, employee uuid)`, SECURITY DEFINER, `SET search_path = public, pg_temp`: does nothing unless `to_regprocedure('realtime.send(jsonb,text,text,boolean)')` exists; otherwise `EXECUTE` `realtime.send(jsonb_build_object('kind', kind), 'changed', 'ops', true)` and the same to `'user:' || auth_subject` for each active subject link of `employee`.
+- `elt_live.changed()` generic trigger: `TG_ARGV[0]` = kind; employee id = `(to_jsonb(coalesce(NEW, OLD)) ->> 'employee_id')::uuid`. AFTER INSERT OR UPDATE OR DELETE, FOR EACH ROW, on: `attendance_punches` (punch), `leave_requests` (leave), `correction_days` (correction), `correction_requests` (correction), `access_signup_requests` (signup), `kiosk_face_enrollment_requests`, `kiosk_face_registrations`, `kiosk_face_reregistration_requests` (face), `employee_documents` (document), `onboarding_employees` (onboarding).
+- `elt_live.can_join(topic text, uid text) RETURNS boolean`, SECURITY DEFINER, STABLE: `topic = 'user:' || uid` OR (`topic = 'ops'` AND operator check above). EXECUTE granted to `authenticated` when it exists.
+- Only when `to_regclass('realtime.messages')` exists (in a DO block with EXECUTE): `CREATE POLICY elt_live_join ON realtime.messages FOR SELECT TO authenticated USING (extension = 'broadcast' AND elt_live.can_join(realtime.topic(), (SELECT auth.uid())::text))`. Nobody may send from the browser: no INSERT policy.
+- Signals are row-level and may repeat within one transaction; the client coalesces them.
+
+**Client** (`apps/web/app/AppShell.tsx`):
+- Once the account is approved and a token exists, `auth.realtime.setAuth(token)` and join `user:<session.user.id>`, plus `ops` when `operator`, each with `{ config: { private: true } }`, listening for broadcast event `changed`. Re-auth when the token renews; remove the channels on sign out or unmount.
+- `export function useLive(kinds: LiveKind[], reload: () => void, minGapMs = 3000)`: runs `reload` after a matching signal, at most once per `minGapMs` (a trailing call covers signals that arrive inside the gap). Before calling `reload`, empty the short-lived GET cache so the re-read is fresh.
+- Sections reload only their own data: nothing else on the page refetches or flickers, and no loading text shows during a live reload.
