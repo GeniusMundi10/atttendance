@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: One Supabase session for password sign-in, approval wait, HR second factor, and portal navigation.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
-import { ViewTransition, createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { ViewTransition, createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { SecondFactor } from './SecondFactor'
@@ -37,6 +37,31 @@ const FRESH_MS = 30_000
 const cache = new Map<string, { at: number, data: Promise<unknown> }>()
 export function clearApiCache() { cache.clear() }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cache.clear() })
+
+// Live updates: the database sends only a signal {kind}; the section that cares re-reads its own data through the API.
+export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding'
+const liveListeners = new Set<(kind: LiveKind) => void>()
+// A hidden tab ignores signals: coming back clears the cache and every screen reloads itself.
+const dispatchLive = (message: { payload?: { kind?: unknown } }) => {
+  if (document.visibilityState === 'visible') liveListeners.forEach(listener => listener(message.payload?.kind as LiveKind))
+}
+
+/** Run `reload` after a signal of one of `kinds`, at most once per `minGapMs` (a trailing call covers signals inside the gap). The GET cache is emptied first. */
+export function useLive(kinds: LiveKind[], reload: () => void, minGapMs = 3000) {
+  const latest = useRef({ kinds, reload })
+  useEffect(() => { latest.current = { kinds, reload } })
+  useEffect(() => {
+    let last = 0, timer: ReturnType<typeof setTimeout> | undefined
+    const run = () => { timer = undefined; last = Date.now(); clearApiCache(); latest.current.reload() }
+    const listener = (kind: LiveKind) => {
+      if (timer || !latest.current.kinds.includes(kind)) return
+      const wait = last + minGapMs - Date.now()
+      if (wait <= 0) run(); else timer = setTimeout(run, wait)
+    }
+    liveListeners.add(listener)
+    return () => { liveListeners.delete(listener); clearTimeout(timer) }
+  }, [minGapMs])
+}
 
 /** JSON call to the portal API with the signed-in bearer token. Throws ApiError carrying the server's error code. */
 export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
@@ -193,6 +218,17 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
       .catch(() => { if (!controller.signal.aborted) setAccount('error') })
     return () => controller.abort()
   }, [userId, recheck])
+
+  // Realtime is optional: if a channel cannot be joined the app simply keeps working without live updates.
+  const approved = account === 'approved'
+  useEffect(() => {
+    if (!auth || !approved || !token || !userId) return
+    auth.realtime.setAuth(token)
+    const channels = [`user:${userId}`, ...(operator ? ['ops'] : [])].map(topic =>
+      auth.channel(topic, { config: { private: true } }).on('broadcast', { event: 'changed' }, dispatchLive).subscribe())
+    return () => { channels.forEach(channel => { void auth.removeChannel(channel) }) }
+  }, [auth, approved, userId, operator])
+  useEffect(() => { if (auth && approved && token) auth.realtime.setAuth(token) }, [token])
 
   if (session === undefined) return <Centered><p>Loading…</p></Centered>
   if (!auth) return <Centered><h1>Not configured</h1><p>Sign-in has not been configured on this server. Contact HR.</p></Centered>

@@ -2,7 +2,7 @@
 // PURPOSE: Employee home: today's punch status, the step-by-step face registration flow, and the last few days.
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ApiError, Icon, api, useAuth } from './AppShell'
+import { ApiError, Icon, api, useAuth, useLive } from './AppShell'
 import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
 import { useOnRefresh } from './PullToRefresh'
@@ -84,6 +84,9 @@ export function Home() {
   const [codeExpired, setCodeExpired] = useState(false)
   const [codeMessage, setCodeMessage] = useState('')
   const [faceReload, setFaceReload] = useState(0)
+  const [faceLive, setFaceLive] = useState(0)
+  const [punchLive, setPunchLive] = useState(0)
+  const quiet = useRef(false) // a live reload swaps data in without the Refreshing label
   const [now, setNow] = useState(() => Date.now())
   const emailRef = useRef(email)
   emailRef.current = email
@@ -103,11 +106,13 @@ export function Home() {
         else setMessage('Could not load your account. Tap Refresh to try again.')
       })
     return () => controller.abort()
-  }, [token, faceReload])
+  }, [token, faceReload, faceLive])
 
   // No server polling: data reloads when the screen opens, when the employee returns to the app, or on a button tap.
   const reload = () => setFaceReload(n => n + 1)
   useOnRefresh(reload)
+  useLive(['face'], () => setFaceLive(n => n + 1))
+  useLive(['punch'], () => { quiet.current = true; setPunchLive(n => n + 1) })
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') reload() }
     document.addEventListener('visibilitychange', onReturn)
@@ -118,7 +123,8 @@ export function Home() {
   useEffect(() => {
     if (!employeeId) return
     const controller = new AbortController()
-    setRefreshing(true)
+    if (!quiet.current) setRefreshing(true)
+    quiet.current = false
     setHistoryError('')
     setNow(Date.now())
     api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(employeeId) + '/punches', token, { signal: controller.signal })
@@ -127,7 +133,7 @@ export function Home() {
       .catch(() => { if (!controller.signal.aborted) setHistoryError('Could not update attendance. Tap Refresh to try again.') })
       .finally(() => { if (!controller.signal.aborted) setRefreshing(false) })
     return () => controller.abort()
-  }, [token, employeeId, faceReload])
+  }, [token, employeeId, faceReload, punchLive])
   // Local clock only, for the worked-time total.
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 30000)

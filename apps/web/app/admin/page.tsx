@@ -3,7 +3,7 @@
 import { ViewTransition, startTransition, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
 import './polish.css'
-import { ApiError, Icon, api, useAuth } from '../AppShell'
+import { ApiError, Icon, api, useAuth, useLive } from '../AppShell'
 import { duration } from '../Home'
 import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
 import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
@@ -158,6 +158,11 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
+  // Live signals reload one section each, quietly; `reload` stays for the initial load, pull-to-refresh and decisions.
+  const [liveSignup, setLiveSignup] = useState(0)
+  const [liveFace, setLiveFace] = useState(0)
+  const [liveCorrection, setLiveCorrection] = useState(0)
+  const [livePunch, setLivePunch] = useState(0)
   const [updatedAt, setUpdatedAt] = useState('')
   const [view, setView] = useState<View>('home')
   // Which strip is open ('req' or 'att'); the chosen option of each is remembered so its panel keeps content while it folds shut.
@@ -176,6 +181,10 @@ export default function AdminPage() {
   const [deptToday, setDeptToday] = useState('')
   const [deptRecords, setDeptRecords] = useState('')
   useOnRefresh(() => setReload(n => n + 1))
+  useLive(['signup'], () => setLiveSignup(n => n + 1))
+  useLive(['face'], () => setLiveFace(n => n + 1))
+  useLive(['correction'], () => setLiveCorrection(n => n + 1))
+  useLive(['punch'], () => setLivePunch(n => n + 1), 15000) // the heaviest call
 
   function fail(error: unknown, fallback: string) {
     if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()
@@ -206,6 +215,28 @@ export default function AdminPage() {
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
   }, [token, operator, operatorRole, reload])
+  // Each live section re-reads only itself; current content stays until the new data arrives.
+  useEffect(() => {
+    if (!operator || !liveSignup) return
+    const controller = new AbortController()
+    api<{ signups: Signup[] }>('/api/hr/signups', token, { signal: controller.signal })
+      .then(s => { if (!controller.signal.aborted) setSignups(s.signups) }).catch(() => {})
+    return () => controller.abort()
+  }, [liveSignup])
+  useEffect(() => {
+    if (!operator || !liveFace) return
+    const controller = new AbortController()
+    api<Queue>('/api/hr/face-enrollment/queue', token, { signal: controller.signal })
+      .then(q => { if (!controller.signal.aborted) setQueue(q) }).catch(() => {})
+    return () => controller.abort()
+  }, [liveFace])
+  useEffect(() => {
+    if (!operator || !liveCorrection) return
+    const controller = new AbortController()
+    api<{ days: Correction[] }>('/api/corrections/requests?scope=review', token, { signal: controller.signal })
+      .then(c => { if (!controller.signal.aborted) setCorrections(c.days) }).catch(() => {})
+    return () => controller.abort()
+  }, [liveCorrection])
   useEffect(() => {
     if (!roster.length) return
     const controller = new AbortController()
@@ -214,7 +245,7 @@ export default function AdminPage() {
       .catch(error => { if (!controller.signal.aborted) fail(error, 'Could not load attendance.') })
     return () => controller.abort()
     // Keyed on the roster alone: a token renewal reloads the roster first, so this runs once, not twice.
-  }, [roster])
+  }, [roster, livePunch])
 
   async function act(path: string, done: (result: Record<string, unknown>) => string, body?: unknown, leavingId?: string): Promise<boolean> {
     if (busy) return false
