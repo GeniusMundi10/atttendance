@@ -1,0 +1,11 @@
+/* PURPOSE: Small layout rules for the document rows, review queue and expiring card. */
+.doc-row{padding:12px 0;border-top:1px solid var(--line)}
+.doc-row:first-of-type{border-top:0}
+.doc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.doc-file{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.doc-file button,.doc-actions button{min-height:36px;padding:6px 14px}
+.doc-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.doc-actions input[type=text]{flex:1;min-width:160px}
+.doc-actions input,.doc-picker select{min-height:40px}
+.doc-picker select{width:100%;margin-bottom:8px}
+.pill.bad{background:#fbe3dc;color:#9a3c24}
