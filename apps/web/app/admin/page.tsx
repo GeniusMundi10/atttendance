@@ -379,7 +379,7 @@ export default function AdminPage() {
     <ExpiringDocs />
 
     <div className="nav-rows">
-      <button type="button" onClick={() => setView('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Administrators and face resets</small></span><Icon name="chevron" size={16} /></button>
+      <button type="button" onClick={() => setView('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Find anyone, edit details, activate or deactivate</small></span><Icon name="chevron" size={16} /></button>
       <button type="button" onClick={() => setView('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b><small>Search and open any employee, day or month</small></span><Icon name="chevron" size={16} /></button>
     </div>
   </section>
