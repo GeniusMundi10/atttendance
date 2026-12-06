@@ -163,3 +163,37 @@ Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Andro
 | `apps/web/app/onboarding/page.tsx` | `/onboarding` checklist and policy accept |
 | `apps/web/app/admin/OnboardingRow.tsx` | `OnboardingRow()` for the requests strip |
 | `apps/web/app/admin/PolicyEditor.tsx` | `PolicyEditor()` |
+
+## 8. Employee management: `features/access`
+Operators (HR with MFA, or ADMIN) manage employees. Making someone admin stays Admin-only (existing `promoteAdmin`). Every change below writes one `access_employee_audit` row.
+
+Migration `006_employee_admin.sql`:
+- `access_employees.work_type text NOT NULL DEFAULT 'OFFICE' CHECK (work_type IN ('OFFICE','FIELD','WFH'))`.
+- `access_employee_audit(id bigint identity PK, employee_id uuid → access_employees, actor_employee_id uuid, action text CHECK length 1..40, detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz DEFAULT clock_timestamp())`. Actions: `employee.update`, `employee.email`, `employee.deactivate`, `employee.reactivate`. `detail` holds changed field names and old/new values, never documents or biometric data.
+
+`features/access/employees.ts`:
+```ts
+export const WORK_TYPES = ['OFFICE','FIELD','WFH'] as const
+export type WorkType = typeof WORK_TYPES[number]
+export type EmployeeRow = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
+  jobTitle: string | null, workType: WorkType, active: boolean, photoUrl: string | null }
+export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null,
+  operatorRole: 'HR' | 'ADMIN' | null, faceRegistered: boolean, createdAt: string | null,
+  history: { action: string, actorName: string | null, at: string, detail: Record<string, unknown> }[] } // latest 20 audit rows
+export async function listEmployees(client, actor, input: { q?: unknown, status?: unknown /* 'active'|'inactive'|'all', default active */,
+  department?: unknown, offset?: unknown }): Promise<{ employees: EmployeeRow[], total: number }> // operator; 50 per page; q matches name, code, email or number (case-insensitive); ordered by name; one signDownloads call for photos
+export async function readEmployee(client, actor, employeeId): Promise<EmployeeDetail>          // operator; works for inactive employees too
+export async function updateEmployee(client, actor, employeeId, input: { displayName?, whatsappNumber?, workType?, department?, jobTitle?, birthDate? }): Promise<EmployeeDetail>
+  // operator; omitted = unchanged; displayName 1..120 trimmed; whatsappNumber E.164 '+<digits>' (accept spaces/dashes and a 10-digit Indian number → '+91…'), null/'' clears; reuse profile.ts validation for department, jobTitle, birthDate
+export async function changeEmployeeEmail(client, actor, employeeId, email: unknown): Promise<EmployeeDetail>
+  // operator; valid email; updates the Supabase sign-in email through platform/supabase-admin.ts, then access_signup_requests.email
+export async function setEmployeeActive(client, actor, employeeId, input: { active: unknown, reason: unknown }): Promise<EmployeeDetail>
+  // operator; reason 1..500 required; cannot deactivate yourself (400 cannot_deactivate_self); only an ADMIN may deactivate an ADMIN (403)
+```
+Deactivated = `access_employees.active = false`. Existing checks already refuse sign-in actions and kiosk punches for inactive employees and leave them out of readable lists; history stays. `requestSignup` returns `{state:'deactivated'}` for an account linked to an inactive employee, and the portal shows "Your account has been deactivated. Contact HR."
+
+`platform/supabase-admin.ts` (server-only, same env as storage): `updateAuthEmail(userId: string, email: string): Promise<void>` → `PUT {NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/{userId}` with `{email, email_confirm: true}`, headers like storage. The Supabase user id is `access_subject_links.auth_subject`. Missing key → `503 auth_admin_unavailable`; Supabase 422 (email taken) → `409 email_taken`.
+
+Routes in `profileApi`'s module, new prefix `employees-admin` (`/api/employees-admin/`): GET `` (query `q,status,department,offset`) → `{employees,total}`; GET `:id` → `EmployeeDetail`; POST `:id` → update; POST `:id/email` `{email}`; POST `:id/active` `{active, reason}`.
+
+Work type and field attendance: `recordFieldPunch` is allowed when the employee's `work_type` is `FIELD` or `WFH`, or they hold an active dated grant (existing). `GET /api/field/me` adds `workType` and returns a non-null `access` (`'FIELD'|'WFH'`, from work type, else `'FIELD'` for a dated grant) only when allowed; the employee sees the check-in, labelled "Field" or "Work from home", only then.
