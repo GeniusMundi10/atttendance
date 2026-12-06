@@ -281,16 +281,17 @@ export async function requestSignup(
   client: QueryClient,
   subject: VerifiedSubject & { email: string },
   displayName: unknown,
-): Promise<{ state: 'pending' | 'approved'; operator: boolean; role: 'HR' | 'ADMIN' | null }> {
+): Promise<{ state: 'pending' | 'approved' | 'deactivated'; operator: boolean; role: 'HR' | 'ADMIN' | null }> {
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject) || !/^[^@\s]+@[^@\s]+$/.test(subject.email)) {
     throw new AccessDeniedError();
   }
-  const linked = await client.query<{ role: 'HR' | 'ADMIN' | null }>(
-    `SELECT r.role FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
+  const linked = await client.query<{ role: 'HR' | 'ADMIN' | null; active: boolean }>(
+    `SELECT r.role, e.active FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
-      WHERE l.auth_provider = $1 AND l.auth_subject = $2 AND l.active AND e.active`,
+      WHERE l.auth_provider = $1 AND l.auth_subject = $2 AND l.active`,
     [subject.authProvider, subject.authSubject],
   );
+  if (linked.rows.length && !linked.rows[0]!.active) return { state: 'deactivated', operator: false, role: null };
   // Portal role only controls the UI; every privileged action re-checks the database role on the server.
   if (linked.rows.length) return { state: 'approved', operator: linked.rows[0]!.role !== null, role: linked.rows[0]!.role };
   const name = typeof displayName === 'string' ? displayName.trim() : '';

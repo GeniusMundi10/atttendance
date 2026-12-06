@@ -4,7 +4,7 @@ import { transaction } from '../../platform/db.ts'
 import { body, HttpError, json, uuid } from '../../platform/http.ts'
 import { resolveAuthenticatedSubject } from '../access/access.ts'
 import type { Actor, QueryClient } from '../access/access.ts'
-import { createGrant, currentGrant, listFieldPunches, listGrants, recordFieldPunch, reviewFieldPunch, revokeGrant } from './field.ts'
+import { createGrant, fieldAccess, listFieldPunches, listGrants, recordFieldPunch, reviewFieldPunch, revokeGrant } from './field.ts'
 
 /** Routes: GET me, GET|POST punches, POST punches/:id/review, GET|POST grants, POST grants/:id/revoke. */
 export async function fieldApi(request: Request, parts: string[]): Promise<Response> {
@@ -13,7 +13,7 @@ export async function fieldApi(request: Request, parts: string[]): Promise<Respo
   const run = (work: (tx: QueryClient, actor: Actor) => Promise<unknown>) =>
     transaction(async tx => json(await work(tx, await resolveAuthenticatedSubject(tx, subject))))
   const [a, b, c] = parts
-  if (parts.length === 1 && a === 'me' && get) return run(async (tx, x) => ({ grant: await currentGrant(tx, x.employeeId) }))
+  if (parts.length === 1 && a === 'me' && get) return run((tx, x) => fieldAccess(tx, x.employeeId))
   if (parts.length === 1 && a === 'punches' && get) {
     const q = new URL(request.url).searchParams
     return run(async (tx, x) => ({ punches: await listFieldPunches(tx, x, { from: q.get('from'), to: q.get('to') }) }))

@@ -4,6 +4,7 @@ import { transaction } from '../../platform/db.ts'
 import { body, HttpError, json, uuid } from '../../platform/http.ts'
 import { resolveAuthenticatedSubject } from './access.ts'
 import type { Actor, QueryClient } from './access.ts'
+import { changeEmployeeEmail, listEmployees, readEmployee, setEmployeeActive, updateEmployee } from './employees.ts'
 import { confirmPhoto, listDirectory, readProfile, startPhotoUpload, updateEmployeeProfile, updateOwnProfile } from './profile.ts'
 /** Routes: GET|POST me, POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET|POST :employeeId. */
 export async function profileApi(request: Request, parts: string[]): Promise<Response> {
@@ -25,5 +26,28 @@ export async function profileApi(request: Request, parts: string[]): Promise<Res
     const id = uuid(parts[0]), data = await body(request)
     return run((tx, a) => updateEmployeeProfile(tx, a, id, { department: data.department, jobTitle: data.jobTitle, birthDate: data.birthDate }))
   }
+  throw new HttpError(404, 'unknown_endpoint')
+}
+
+/** Routes: GET ""(q,status,department,offset), GET|POST :id, POST :id/email, POST :id/active. Operators only. */
+export async function employeesAdminApi(request: Request, parts: string[]): Promise<Response> {
+  const subject = await portalIdentity(request)
+  const get = request.method === 'GET', post = request.method === 'POST'
+  const run = (work: (tx: QueryClient, actor: Actor) => Promise<unknown>) =>
+    transaction(async tx => json(await work(tx, await resolveAuthenticatedSubject(tx, subject))))
+  if (parts.length === 0 && get) {
+    const q = new URL(request.url).searchParams
+    const offset = q.get('offset')
+    return run((tx, a) => listEmployees(tx, a, { q: q.get('q') ?? undefined, status: q.get('status') ?? undefined,
+      department: q.get('department') ?? undefined, offset: offset === null ? undefined : /^\d+$/.test(offset) ? Number(offset) : NaN }))
+  }
+  if (parts.length === 1 && get) { const id = uuid(parts[0]); return run((tx, a) => readEmployee(tx, a, id)) }
+  if (parts.length === 1 && post) {
+    const id = uuid(parts[0]), d = await body(request)
+    return run((tx, a) => updateEmployee(tx, a, id, { displayName: d.displayName, whatsappNumber: d.whatsappNumber,
+      workType: d.workType, department: d.department, jobTitle: d.jobTitle, birthDate: d.birthDate }))
+  }
+  if (parts.length === 2 && post && parts[1] === 'email') { const id = uuid(parts[0]), d = await body(request); return run((tx, a) => changeEmployeeEmail(tx, a, id, d.email)) }
+  if (parts.length === 2 && post && parts[1] === 'active') { const id = uuid(parts[0]), d = await body(request); return run((tx, a) => setEmployeeActive(tx, a, id, { active: d.active, reason: d.reason })) }
   throw new HttpError(404, 'unknown_endpoint')
 }

@@ -46,6 +46,13 @@ export async function currentGrant(db: QueryClient, employeeId: string): Promise
   return row ? { id: String(row.id), startsOn: String(row.s), endsOn: String(row.e) } : null
 }
 
+/** FIELD and WFH employees may always punch from the app; others need an active dated grant. */
+export async function fieldAccess(db: QueryClient, employeeId: string): Promise<{ grant: Grant | null; workType: string; access: 'FIELD' | 'WFH' | null }> {
+  const grant = await currentGrant(db, employeeId)
+  const workType = String((await db.query(`SELECT work_type FROM access_employees WHERE id = $1`, [employeeId])).rows[0]?.work_type ?? 'OFFICE')
+  return { grant, workType, access: workType === 'FIELD' || workType === 'WFH' ? workType : grant ? 'FIELD' : null }
+}
+
 export async function recordFieldPunch(db: QueryClient, actor: Actor, input: Record<string, unknown>): Promise<{ receipt: PunchReceipt; flags: string[] }> {
   const { requestId, action, mock } = input
   if (typeof requestId !== 'string' || !UUID.test(requestId) || (action !== 'IN' && action !== 'OUT') || typeof mock !== 'boolean') throw invalid()
@@ -55,7 +62,7 @@ export async function recordFieldPunch(db: QueryClient, actor: Actor, input: Rec
   const fixAt = new Date(input.fixAt).toISOString()
   if (mock) throw new HttpError(422, 'mock_location')
 
-  if (!await currentGrant(db, actor.employeeId)) throw new HttpError(403, 'field_not_allowed')
+  if (!(await fieldAccess(db, actor.employeeId)).access) throw new HttpError(403, 'field_not_allowed')
   const site = (await listActiveSiteAssignments(db, actor.employeeId))[0]
   if (!site) throw new HttpError(403, 'field_not_allowed')
 

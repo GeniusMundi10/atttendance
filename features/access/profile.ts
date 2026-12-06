@@ -43,7 +43,7 @@ export async function readProfile(client: QueryClient, actor: Actor, employeeId:
 }
 
 /** Real calendar date, 1940 or later, and at least 15 years old today (IST). */
-function birthDateOf(value: unknown): string {
+export function birthDateOf(value: unknown): string {
   const m = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null
   if (!m || new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)).toISOString().slice(0, 10) !== value) throw new HttpError(400, 'invalid_birth_date')
   const date = value as string

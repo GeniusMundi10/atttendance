@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { AccessDeniedError, resolveAuthenticatedSubject } from '../access/access.ts'
-import { FIELD_DEVICE_ID, createGrant, listFieldPunches, listGrants, recordFieldPunch, reviewFieldPunch, revokeGrant } from './field.ts'
+import { FIELD_DEVICE_ID, createGrant, fieldAccess, listFieldPunches, listGrants, recordFieldPunch, reviewFieldPunch, revokeGrant } from './field.ts'
 
 const read = (path: string) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const status = (s: number, code: string) => (e: unknown) => (e as { status?: number }).status === s && (e as { code?: string }).code === code
@@ -20,7 +20,7 @@ test('field attendance: grants, punches, flags and review', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title']) await db.query(await read(`../access/migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin']) await db.query(await read(`../access/migrations/${f}.sql`))
     for (const f of ['001_punches', '002_whatsapp_retry', '003_field']) await db.query(await read(`./migrations/${f}.sql`))
     const [emp, other, admin, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Site'])
@@ -99,6 +99,19 @@ test('field attendance: grants, punches, flags and review', {
     await assert.rejects(revokeGrant(db, empA, grant.id), AccessDeniedError)
     await revokeGrant(db, adminA, grant.id)
     await assert.rejects(recordFieldPunch(db, empA, fix({ action: 'IN' })), status(403, 'field_not_allowed'))
+
+    // Work type: WFH and FIELD need no grant; OFFICE without one is refused; field/me access values
+    assert.deepEqual(await fieldAccess(db, empA.employeeId), { grant: null, workType: 'OFFICE', access: null })
+    await db.query('UPDATE attendance_field_grants SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL')
+    await assert.rejects(recordFieldPunch(db, otherA, fix({ action: 'OUT' })), status(403, 'field_not_allowed'))
+    await db.query("UPDATE access_employees SET work_type = 'WFH' WHERE id = $1", [other])
+    assert.equal((await fieldAccess(db, otherA.employeeId)).access, 'WFH')
+    await db.query("UPDATE attendance_punches SET recorded_at = recorded_at - interval '10 minutes'")
+    assert.equal((await recordFieldPunch(db, otherA, fix({ action: 'OUT' }))).receipt.action, 'OUT')
+    await db.query("UPDATE access_employees SET work_type = 'FIELD' WHERE id = $1", [other])
+    assert.equal((await fieldAccess(db, otherA.employeeId)).access, 'FIELD')
+    const dated = await createGrant(db, adminA, { employeeId: emp, startsOn: day(0), endsOn: day(1) })
+    assert.deepEqual(await fieldAccess(db, empA.employeeId), { grant: { id: dated.id, startsOn: day(0), endsOn: day(1) }, workType: 'OFFICE', access: 'FIELD' })
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()
