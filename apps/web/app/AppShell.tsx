@@ -248,9 +248,13 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const token = session?.access_token
   const userId = session?.user.id
   // Keyed on the person, not the token: a routine token renewal must not blank the app or lose typed text.
+  const checkedUser = useRef<string>(undefined)
   useEffect(() => {
     clearApiCache()
-    setAccount('checking')
+    // A pull re-checks role and status quietly; only a new person or a screen that isn't the app shows Loading.
+    const sameUser = checkedUser.current === userId
+    checkedUser.current = userId
+    setAccount(state => sameUser && state === 'approved' ? state : 'checking')
     if (!token || !session) return
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
@@ -279,13 +283,12 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   if (account === 'checking') return <Centered><p>Loading your account…</p></Centered>
   if (account === 'error') return <Centered><h1>Can’t reach attendance</h1><p>Check your connection and try again.</p><button onClick={() => setRecheck(n => n + 1)}>Try again</button><button className="link-button" onClick={signOut}>Sign out</button></Centered>
   if (account === 'deactivated') return <Centered><p>Your account has been deactivated. Contact HR.</p><button onClick={signOut}>Sign out</button></Centered>
-  if (account === 'pending') return <Centered>
+  if (account === 'pending') return <PullToRefresh onPull={() => setRecheck(n => n + 1)}><Centered>
     <div className="pending-badge">Pending approval</div>
     <h1>You’re on the list</h1>
     <p>An admin needs to approve your account. After that you get your Employee ID and can register your face at the kiosk.</p>
-    <button onClick={() => setRecheck(n => n + 1)}>Check again</button>
     <button className="link-button" onClick={signOut}>Sign out</button>
-  </Centered>
+  </Centered></PullToRefresh>
   if (mfa && operatorRole !== 'ADMIN') return <Centered>
     <p>HR accounts confirm sign-in with the 6-digit code from an authenticator app.</p>
     <SecondFactor auth={auth} onVerified={() => { void auth.auth.refreshSession().then(({ data }) => { setSession(data.session); setMfa(false) }) }} />
@@ -315,7 +318,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
           <Link href="/" className="wordmark" aria-label="Hr Flow home">Hr <span>Flow</span></Link>
         </header>
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
-        <PullToRefresh><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
+        <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
       </main>
     </div>
   </AuthContext.Provider>

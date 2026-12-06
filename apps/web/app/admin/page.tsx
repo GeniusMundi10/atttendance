@@ -268,7 +268,7 @@ export default function AdminPage() {
   async function confirmPromotion() {
     const target = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
     if (!target || target.role === 'ADMIN') return
-    if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/promote', () => `${target.displayName} is now an admin. Ask them to refresh or sign in again.`)) setPromotionTarget('')
+    if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/promote', () => `${target.displayName} is now an admin. They see it after they pull down or reopen the app.`)) setPromotionTarget('')
   }
   if (!operator) return <section><h1>Admin</h1><p className="muted">This area is for HR and admin accounts.</p></section>
   const faceCount = (queue?.pendingApprovals.length ?? 0) + (queue?.reregistrationRequests.length ?? 0)

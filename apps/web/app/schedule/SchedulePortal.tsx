@@ -84,7 +84,7 @@ export function SchedulePortal() {
       setForm({shiftId:'',siteId:'',effectiveFrom:'',reason:''});setMessage('Shift assigned.');setReload(x=>x+1)
     } catch(e) {setMessage(e instanceof Error?e.message:'service_unavailable')} finally {setBusy(false)}
   }
-  const friendly=labels[message]??(message==='mfa_required'?'Verify your authenticator to continue.':message==='service_unavailable'?'Schedule is temporarily unavailable. Refresh to retry.':message)
+  const friendly=labels[message]??(message==='mfa_required'?'Verify your authenticator to continue.':message==='service_unavailable'?'Schedule is temporarily unavailable. Pull down to try again.':message)
   if (!session) return <section><h1>Schedule</h1><form onSubmit={signIn}><label>Work email<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><button disabled={!auth||busy}>Email sign-in link</button></form><p role="status">{friendly}</p></section>
   if (auth && message==='mfa_required') return <section><h1>Schedule</h1><SecondFactor auth={auth} onVerified={()=>{void auth.auth.refreshSession().then(({data})=>{setSession(data.session);setReload(x=>x+1)})}}/><button className="secondary" onClick={()=>void auth.auth.signOut()}>Sign out</button></section>
   const canAssign=sites.length>0

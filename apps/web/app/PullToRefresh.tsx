@@ -22,11 +22,13 @@ const MAX = 96
 const HOLD = 44 // where the dot rests while reloading
 const SPIN_MS = 800 // reloads are fire-and-forget, so show the spinner for a fixed short time
 
-export function PullToRefresh({ children }: { children: ReactNode }) {
+export function PullToRefresh({ children, onPull }: { children: ReactNode, onPull?: () => void }) {
   const [registry] = useState(() => new Set<() => void>())
   const [pull, setPull] = useState(0)
   const [spinning, setSpinning] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const pulled = useRef(onPull)
+  useEffect(() => { pulled.current = onPull })
   useEffect(() => {
     let startY = -1, dist = 0, busy = false, timer: ReturnType<typeof setTimeout> | undefined
     const stop = () => { startY = -1; dist = 0; setDragging(false); setPull(0) }
@@ -52,6 +54,7 @@ export function PullToRefresh({ children }: { children: ReactNode }) {
       busy = true; setSpinning(true); setPull(HOLD)
       clearApiCache()
       registry.forEach(run => run())
+      pulled.current?.()
       timer = setTimeout(() => { busy = false; setSpinning(false); setPull(0) }, SPIN_MS)
     }
     document.addEventListener('touchstart', start, { passive: true })

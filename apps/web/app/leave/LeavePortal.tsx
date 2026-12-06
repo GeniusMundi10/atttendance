@@ -17,7 +17,7 @@ const labels:Record<string,string>={
   reason_required:'Enter a reason for this decision.',
   self_decision_forbidden:'You cannot decide your own request.',
   manager_cannot_override:'Only HR or an administrator can override a decision.',
-  already_decided:'This request has already been decided. Refresh the page.',
+  already_decided:'This request has already been decided. Pull down to see it.',
   access_denied:'You do not have access to this request.',
   sign_in_required:'Sign in to continue.',
 }
@@ -31,7 +31,7 @@ async function call<T>(path:string,token:string,init?:RequestInit):Promise<T> {
 function Message({message}:{message:string}) {
   const {requireMfa}=useAuth()
   useEffect(()=>{if (message==='mfa_required') requireMfa()},[message])
-  const friendly=labels[message]??(message==='mfa_required'?'Verify your authenticator to continue.':message==='service_unavailable'?'Leave is temporarily unavailable. Refresh to retry.':message)
+  const friendly=labels[message]??(message==='mfa_required'?'Verify your authenticator to continue.':message==='service_unavailable'?'Leave is temporarily unavailable. Pull down to try again.':message)
   return friendly?<p role="status" className={done.includes(message)?'notice':'form-error'}>{friendly}</p>:null
 }
 
@@ -149,7 +149,7 @@ export function LeavePortal() {
     </form>
     <p className="muted small">One paid day is credited each month and does not carry forward.</p>
 
-    <div className="section-head"><h2>My requests</h2><button className="link-button" onClick={()=>setReload(x=>x+1)}>Refresh</button></div>
+    <h2>My requests</h2>
     <LeaveRequests mine refresh={reload}/>
   </section>
 }

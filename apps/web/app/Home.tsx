@@ -81,7 +81,6 @@ export function Home() {
   const [days, setDays] = useState<EffectiveDay[]>(remembered?.days ?? [])
   const [message, setMessage] = useState('')
   const [historyError, setHistoryError] = useState('')
-  const [refreshing, setRefreshing] = useState(false)
   const [enrollmentCode, setEnrollmentCode] = useState<LocalEnrollmentCode | null>(null)
   const [codeBusy, setCodeBusy] = useState(false)
   const [codeExpired, setCodeExpired] = useState(false)
@@ -89,7 +88,6 @@ export function Home() {
   const [faceReload, setFaceReload] = useState(0)
   const [faceLive, setFaceLive] = useState(0)
   const [punchLive, setPunchLive] = useState(0)
-  const quiet = useRef(false) // a live reload swaps data in without the Refreshing label
   const [now, setNow] = useState(() => Date.now())
   const emailRef = useRef(email)
   emailRef.current = email
@@ -109,16 +107,16 @@ export function Home() {
       .catch(error => {
         if (controller.signal.aborted) return
         if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()
-        else setMessage('Could not load your account. Tap Refresh to try again.')
+        else setMessage('Could not load your account. Pull down to try again.')
       })
     return () => controller.abort()
   }, [token, faceReload, faceLive])
 
-  // No server polling: data reloads on a live signal, when the employee returns to the app, or on a button tap.
+  // No server polling: data reloads on a live signal, when the employee returns to the app, or on a pull-down.
   const reload = () => setFaceReload(n => n + 1)
   useOnRefresh(reload)
   useLive(['face'], () => setFaceLive(n => n + 1))
-  useLive(['punch'], () => { quiet.current = true; setPunchLive(n => n + 1) })
+  useLive(['punch'], () => setPunchLive(n => n + 1))
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') reload() }
     document.addEventListener('visibilitychange', onReturn)
@@ -129,15 +127,12 @@ export function Home() {
   useEffect(() => {
     if (!employeeId) return
     const controller = new AbortController()
-    if (!quiet.current && !cached(historyPath(employeeId))) setRefreshing(true)
-    quiet.current = false
     setHistoryError('')
     setNow(Date.now())
     api<{ punches: Receipt[], days: EffectiveDay[] }>(historyPath(employeeId), token, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) { setPunches(data.punches); setDays(data.days) } })
       // The last good history stays on screen.
-      .catch(() => { if (!controller.signal.aborted) setHistoryError('Could not update attendance. Tap Refresh to try again.') })
-      .finally(() => { if (!controller.signal.aborted) setRefreshing(false) })
+      .catch(() => { if (!controller.signal.aborted) setHistoryError('Could not update attendance. Pull down to try again.') })
     return () => controller.abort()
   }, [token, employeeId, faceReload, punchLive])
   // Local clock only, for the worked-time total.
@@ -221,7 +216,6 @@ export function Home() {
       </div>
     </div>
     <FieldCard />
-    <button type="button" className="link-button" onClick={reload} disabled={refreshing}><Icon name="refresh" size={16} /> {refreshing ? 'Refreshing…' : 'Refresh'}</button>
 
     {faceStatus && !faceStatus.registered && <div className="card setup">
       <div className="setup-head">
@@ -232,7 +226,7 @@ export function Home() {
         <li className="done"><span>1</span><div><strong>Account approved</strong></div></li>
         <li className={faceStatus.approvalPending ? 'current' : 'done'}><span>2</span><div>
           <strong>Face registration approved</strong>
-          {faceStatus.approvalPending && <p>Waiting for an admin. Tap “Check again” after they approve.</p>}
+          {faceStatus.approvalPending && <p>Waiting for an admin. This updates by itself once they approve.</p>}
         </div></li>
         {!visibleCode && <li className={faceStatus.approvalPending ? '' : 'current'}><span>3</span><div>
           <strong>Get a code and scan your face at the kiosk</strong>
@@ -254,7 +248,6 @@ export function Home() {
           <Icon name={visibleCode || serverActiveCode || codeExpired ? 'refresh' : 'code'} size={22} />{codeBusy ? 'Getting code…' : visibleCode || serverActiveCode || codeExpired ? 'New Code' : 'Get My Code'}
         </button>
       </div>}
-      {(faceStatus.approvalPending || visibleCode || serverActiveCode) && <button type="button" className="link-button" onClick={reload}>Check again</button>}
       {codeMessage && <p className="form-error code-message" role="status">{codeMessage}</p>}
     </div>}
     {faceStatus?.registered && <div className="card face-card">

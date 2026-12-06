@@ -18,7 +18,7 @@ async function call<T>(path:string,token:string,method='GET',value?:unknown):Pro
 }
 const errors:Record<string,string>={monthly_correction_limit:'Only three dates per IST calendar month can be pending or approved.',
   correction_date_unavailable:'This date already has a pending or approved correction.',
-  stale_correction_revision:'This date was already decided. Refresh to see its latest status.',
+  stale_correction_revision:'This date was already decided. Pull down to see its latest status.',
   mfa_required:'mfa_required',access_denied:'You cannot review this date.',
   proposed_time_wrong_date:'Proposed times must fall on the selected IST date.',
   override_reason_required:'Enter a reason for the decision.'}

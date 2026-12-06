@@ -17,7 +17,7 @@ test('the employee app keeps the account-wide face-enrollment contract',async()=
   assert.match(home,/setEnrollmentCode\(null\)\s*\n\s*setFaceStatus\(null\)\s*\n\s*\}, \[email\]\)/)
   assert.match(home,/setEnrollmentCode\(current => current\?\.requestId === requestId \? null : current\)/)
   for (const file of [home,admin,shell]) assert.doesNotMatch(file,/localStorage|sessionStorage/)
-  // Home never polls the server on a timer; it reloads on return to the app or a button tap.
+  // Home never polls the server on a timer; it reloads on return to the app or a pull-down.
   assert.doesNotMatch(home,/set(Interval|Timeout)\([^\n]*(reload|setFaceReload|refresh)/)
   assert.match(home,/addEventListener\('visibilitychange'/)
   // A token renewal does not re-run the account check, and Admin loads team attendance in one request.
@@ -98,7 +98,9 @@ test('the production portal serves sign-in and protects its API routes',async t=
 
 test('every portal screen reloads on pull-to-refresh',async()=>{
   const shell=await source('AppShell.tsx')
-  assert.match(shell,/<PullToRefresh><ViewTransition key=\{path\}[^>]*>\{children\}<\/ViewTransition><\/PullToRefresh>/)
+  assert.match(shell,/<PullToRefresh onPull=\{\(\) => setRecheck\(n => n \+ 1\)\}><ViewTransition key=\{path\}[^>]*>\{children\}<\/ViewTransition><\/PullToRefresh>/)
+  // No screen keeps its own Refresh or Check again button: pulling down is the one way to reload.
+  for (const file of ['Home.tsx','leave/LeavePortal.tsx','AppShell.tsx']) assert.doesNotMatch(await source(file),/>\s*(Refresh|Check again)\s*</,file)
   for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])
     assert.match(await source(file),/useOnRefresh\(/,file)
 })
