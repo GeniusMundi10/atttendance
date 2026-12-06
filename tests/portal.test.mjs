@@ -23,7 +23,10 @@ test('the employee app keeps the account-wide face-enrollment contract',async()=
   // A token renewal does not re-run the account check, and Admin loads team attendance in one request.
   assert.match(shell,/\}, \[userId, recheck\]\)/)
   // Shared GETs never outlive a write, a pull-to-refresh, a return to the app or a change of person.
-  assert.match(shell,/!== 'GET'\) \{ try \{ return await send<T>\(path, token, init\) \} finally \{ cache\.clear\(\) \} \}/)
+  assert.match(shell,/const done = markBusy\(\)\s*try \{ return await send<T>\(path, token, init\) \} finally \{ cache\.clear\(\); done\(\) \}/)
+  // The button that started a save shows it is busy until the save settles.
+  assert.match(shell,/el\.setAttribute\('aria-busy', 'true'\)/)
+  assert.match(styles,/button\[aria-busy="true"\]::before/)
   assert.match(shell,/visibilitychange', \(\) => \{ if \(document\.visibilityState === 'visible'\) cache\.clear\(\) \}/)
   assert.match(shell,/useEffect\(\(\) => \{\s*clearApiCache\(\)/)
   assert.match(await source('PullToRefresh.tsx'),/clearApiCache\(\)\s*registry\.forEach/)

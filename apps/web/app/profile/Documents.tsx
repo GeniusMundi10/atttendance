@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
+import { dayText } from '../dates'
 import type { DocumentType, EmployeeDocument } from '../../../../features/documents/documents.ts'
 import './documents.css'
 
 const MAX_BYTES = 5 * 1024 * 1024, KINDS = ['application/pdf', 'image/jpeg', 'image/png']
-const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-export const shortDate = (iso: string) => day.format(new Date(iso.slice(0, 10) + 'T12:00:00Z'))
+export const shortDate = dayText
 const ERRORS: Record<string, string> = {
   invalid_file: "That file isn't a PDF, JPEG or PNG under 5 MB.", note_required: 'Add a short note.', invalid_type: 'Unknown document type.',
   not_pending: 'That document was already handled. Refresh and try again.', access_denied: "You can't do that.", forbidden: "You can't do that.",

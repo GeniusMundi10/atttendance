@@ -81,9 +81,33 @@ export function useLive(kinds: LiveKind[], reload: () => void, minGapMs = 3000) 
   }, [minGapMs])
 }
 
+// Every save shows on the button that started it: the button pressed (or the form's submit button) just before a
+// write gets aria-busy, which styles.css draws as a spinner and makes unpressable, until that write settles.
+let pressed: { el: HTMLButtonElement, at: number } | undefined
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', e => { const b = (e.target as Element | null)?.closest?.('button'); if (b) pressed = { el: b, at: Date.now() } }, true)
+  document.addEventListener('submit', e => { const b = (e as SubmitEvent).submitter; if (b instanceof HTMLButtonElement) pressed = { el: b, at: Date.now() } }, true)
+}
+function markBusy() {
+  const el = pressed && Date.now() - pressed.at < 1500 ? pressed.el : undefined
+  if (!el) return () => {}
+  el.dataset.busy = String(Number(el.dataset.busy ?? 0) + 1)
+  el.setAttribute('aria-busy', 'true')
+  return () => {
+    const left = Number(el.dataset.busy) - 1
+    if (left > 0) { el.dataset.busy = String(left); return }
+    delete el.dataset.busy
+    el.removeAttribute('aria-busy')
+    if (pressed?.el === el) pressed.at = Date.now() // a follow-up save from the same press keeps the spinner
+  }
+}
+
 /** JSON call to the portal API with the signed-in bearer token. Throws ApiError carrying the server's error code. */
 export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-  if ((init.method ?? 'GET').toUpperCase() !== 'GET') { try { return await send<T>(path, token, init) } finally { cache.clear() } }
+  if ((init.method ?? 'GET').toUpperCase() !== 'GET') {
+    const done = markBusy()
+    try { return await send<T>(path, token, init) } finally { cache.clear(); done() }
+  }
   let hit = cache.get(path)
   if (!hit || Date.now() - hit.at > FRESH_MS) {
     const entry: { at: number, data: Promise<unknown>, value?: unknown } = { at: Date.now(), data: send<unknown>(path, token, { ...init, signal: undefined }) }

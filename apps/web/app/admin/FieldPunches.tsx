@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, Icon, api, cached, useAuth } from '../AppShell'
 import { Avatar } from '../Avatar'
+import { dayRange } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
 import type { DirectoryEntry } from '../../../../features/access/profile.ts'
 import '../field/field.css'
@@ -51,7 +52,7 @@ export function FieldPunches() {
     <div className="card">
       <h2><Icon name="pin" size={20} /> Field access</h2>
       {grants.length ? grants.map(g => <div key={g.id} className="field-row">
-        <div><strong>{g.displayName}</strong><span className="muted">{g.startsOn} to {g.endsOn}</span></div>
+        <div><strong>{g.displayName}</strong><span className="muted">{dayRange(g.startsOn, g.endsOn)}</span></div>
         <button type="button" className="secondary" onClick={() => void post(`/api/field/grants/${g.id}/revoke`, {})}>Revoke</button>
       </div>) : <p className="muted">No active field access.</p>}
       <form className="field-form" onSubmit={grant}>

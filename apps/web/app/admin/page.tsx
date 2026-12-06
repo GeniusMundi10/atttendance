@@ -5,6 +5,7 @@ import Link from 'next/link'
 import './polish.css'
 import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
 import { duration } from '../Home'
+import { dayText } from '../dates'
 import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
 import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
 import { Birthdays } from './Birthdays'
@@ -303,8 +304,8 @@ export default function AdminPage() {
       <p className="muted small">In: {day.proposedIn ? stamp(day.proposedIn) : 'No change'} · Out: {day.proposedOut ? stamp(day.proposedOut) : 'No change'}</p>
       <label>Decision reason<input maxLength={1000} value={decisionReasons[day.dayId] ?? ''} onChange={e => setDecisionReasons(c => ({ ...c, [day.dayId]: e.target.value }))} /></label>
       <div className="decide-buttons">
-        <button disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} approved.`, { decision: 'APPROVE', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Approve</button>
-        <button className="secondary" disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${day.date} rejected.`, { decision: 'REJECT', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Reject</button>
+        <button disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${dayText(day.date)} approved.`, { decision: 'APPROVE', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Approve</button>
+        <button className="secondary" disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${dayText(day.date)} rejected.`, { decision: 'REJECT', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Reject</button>
       </div>
     </RequestCard>)}</ul> : <p className="muted empty">No correction requests are waiting.</p>,
     face: faceCount ? <ul className="rq-list">

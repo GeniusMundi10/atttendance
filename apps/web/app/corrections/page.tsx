@@ -1,21 +1,20 @@
 'use client'
 // PURPOSE: Let employees request attendance date corrections and authorized reviewers decide each date.
 import { useEffect, useState, type FormEvent } from 'react'
-import { useAuth, useLive } from '../AppShell'
+import { ApiError, api, useAuth, useLive } from '../AppShell'
+import { dayText, timeText } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
 
 type Day = {dayId:string,requestId:string,employeeId:string,date:string,proposedIn:string|null,proposedOut:string|null,
   reason:string,status:'PENDING'|'APPROVED'|'REJECTED',revision:number,overrideReason:string|null,decidedAt:string|null}
 type Draft = {date:string,proposedIn:string,proposedOut:string}
 const empty = ():Draft => ({date:'',proposedIn:'',proposedOut:''})
-const ist = new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'})
+const statusLabel={PENDING:'Pending',APPROVED:'Approved',REJECTED:'Rejected'} as Record<string,string>
 function toUtc(date:string,time:string) {return time?new Date(`${date}T${time}:00+05:30`).toISOString():null}
+// Through the shared api(): remembered reads, busy buttons. Errors keep their code as the message.
 async function call<T>(path:string,token:string,method='GET',value?:unknown):Promise<T> {
-  const response=await fetch(path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,...(value?{'content-type':'application/json'}:{})},
-    body:value?JSON.stringify(value):undefined})
-  const result=await response.json()
-  if (!response.ok) throw Error(result.error || 'request_failed')
-  return result
+  try { return await api<T>(path,token,{method,body:value?JSON.stringify(value):undefined}) }
+  catch (e) { throw Error(e instanceof ApiError?e.code:'request_failed') }
 }
 const errors:Record<string,string>={monthly_correction_limit:'Only three dates per IST calendar month can be pending or approved.',
   correction_date_unavailable:'This date already has a pending or approved correction.',
@@ -64,7 +63,7 @@ export default function CorrectionsPage() {
     try {
       await call(`/api/corrections/days/${day.dayId}/decision`,token,'POST',
         {decision,expectedRevision:day.revision,overrideReason:decisionReasons[day.dayId]||''})
-      setMessage(`${day.date} ${decision==='APPROVE'?'approved':'rejected'}.`);setReload(value=>value+1)
+      setMessage(`${dayText(day.date)} ${decision==='APPROVE'?'approved':'rejected'}.`);setReload(value=>value+1)
     } catch(error) {setMessage(explain(error));setReload(value=>value+1)} finally {setBusy(false)}
   }
   const change=(index:number,field:keyof Draft,value:string)=>setDrafts(current=>current.map((item,i)=>i===index?{...item,[field]:value}:item))
@@ -84,13 +83,13 @@ export default function CorrectionsPage() {
     </form>
     <p role="status">{message}</p>
     <h2>Your requested dates</h2>{mine.length?mine.map(day=><article className="status-card" key={day.dayId}>
-      <strong>{day.date} · {day.status.toLowerCase()}</strong><p>{day.reason}</p>
-      <p>In: {day.proposedIn?ist.format(new Date(day.proposedIn)):'No change'} · Out: {day.proposedOut?ist.format(new Date(day.proposedOut)):'No change'}</p>
+      <strong>{dayText(day.date)} · {statusLabel[day.status]??day.status}</strong><p>{day.reason}</p>
+      <p>In {day.proposedIn?timeText(day.proposedIn):'no change'} · Out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
       {day.overrideReason&&<p>Decision reason: {day.overrideReason}</p>}
     </article>):<p>No correction dates requested.</p>}
     <h2>Dates awaiting your review</h2>{review.length?review.map(day=><article className="status-card" key={day.dayId}>
-      <strong>{day.date}</strong><p>Employee: <span className="ref">{day.employeeId}</span></p><p>Request: {day.reason}</p>
-      <p>Proposed in: {day.proposedIn?ist.format(new Date(day.proposedIn)):'No change'} · Proposed out: {day.proposedOut?ist.format(new Date(day.proposedOut)):'No change'}</p>
+      <strong>{dayText(day.date)}</strong><p>Employee: <span className="ref">{day.employeeId}</span></p><p>Request: {day.reason}</p>
+      <p>Proposed in {day.proposedIn?timeText(day.proposedIn):'no change'} · out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
       <label>Decision reason<input maxLength={1000} value={decisionReasons[day.dayId]||''} onChange={event=>setDecisionReasons(current=>({...current,[day.dayId]:event.target.value}))}/></label>
       <div className="controls"><button disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'APPROVE')}>Approve</button><button className="secondary" disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'REJECT')}>Reject</button></div>
     </article>):<p>No dates await your review.</p>}
