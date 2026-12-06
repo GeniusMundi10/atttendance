@@ -89,8 +89,10 @@ export async function confirmPhoto(client: QueryClient, actor: Actor): Promise<P
   if (!row?.pending_photo_path) throw new HttpError(409, 'no_pending_photo')
   await confirmUpload('profile-photos', row.pending_photo_path)
   await client.query('UPDATE access_employees SET photo_path = pending_photo_path, pending_photo_path = NULL WHERE id = $1', [me.employeeId])
-  if (row.photo_path) await remove('profile-photos', [row.photo_path])
-  return profileOf(client, me.employeeId)
+  const profile = await profileOf(client, me.employeeId)
+  // ponytail: removal is last and best-effort; a commit failure after it can orphan nothing worse than the old object.
+  if (row.photo_path) await remove('profile-photos', [row.photo_path]).catch(() => {})
+  return profile
 }
 
 export async function listDirectory(client: QueryClient, actor: Actor): Promise<DirectoryEntry[]> {
