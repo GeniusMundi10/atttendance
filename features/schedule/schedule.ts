@@ -1,5 +1,5 @@
 // PURPOSE: Publish each employee's effective shift and day type for leave and attendance calculations.
-import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts'
+import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, resolveAuthenticatedSubject, TEAM_LIMIT, type Actor, type QueryClient } from '../access/access.ts'
 export class ScheduleError extends Error {
   code:string
   status:number
@@ -89,7 +89,7 @@ export type TeamDay = { kind:DayKind, startTime:string|null, graceMinutes:number
 export async function teamToday(client:QueryClient,actor:Actor,date:string):Promise<Record<string,TeamDay>> {
   await operator(client,actor)
   isoDate(date)
-  const ids=(await listReadableEmployees(client,actor,{limit:100})).map(e=>e.employeeId)
+  const ids=(await listReadableEmployees(client,actor,{limit:TEAM_LIMIT})).map(e=>e.employeeId)
   const result=await client.query<{id:string,shift_id:string|null,start_time:string|null,grace:number|null,weekly_off:boolean|null,classification:string|null}>(
     `SELECT e.id, s.id AS shift_id, to_char(s.start_time,'HH24:MI') AS start_time, s.grace_minutes AS grace,
         (EXTRACT(ISODOW FROM $2::date)::smallint = ANY(s.weekly_off_days)) AS weekly_off, h.classification

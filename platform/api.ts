@@ -1,5 +1,5 @@
 // PURPOSE: Route signed kiosk commands and authenticated portal actions.
-import { AccessDeniedError, AccessMfaRequiredError, approveSignup, authorizeReceiptRead, listAdminCandidates, listReadableEmployees, listSignupRequests, promoteAdmin, requestSignup, resolveAuthenticatedSubject } from '../features/access/access.ts'
+import { AccessDeniedError, AccessMfaRequiredError, approveSignup, authorizeReceiptRead, listAdminCandidates, listReadableEmployees, listSignupRequests, promoteAdmin, requestSignup, resolveAuthenticatedSubject, TEAM_LIMIT } from '../features/access/access.ts'
 import { AttendanceActionOrderError, AttendanceConflictError, AttendanceOutTooSoonError, listPunchReceipts, listPunchReceiptsByEmployee } from '../features/attendance/attendance.ts'
 import { BiometricsError, approveFaceEnrollment, cancelFaceEnrollment, claimFaceEnrollment, completeFaceEnrollment, enrollFace, fetchRoster, getFaceEnrollmentSessionStatus, getFaceEnrollmentStatus, issueChallenge, issueFaceEnrollmentCode, listFaceEnrollmentQueue, requestFaceReregistration, resetFaceRegistration } from '../features/biometrics/server.ts'
 import { CorrectionError, listEffectiveDays, listEffectiveDaysByEmployee } from '../features/corrections/corrections.ts'
@@ -138,7 +138,7 @@ async function dispatch(request:Request, parts:string[]) {
     const subject = await portalIdentity(request)
     return transaction(async tx=>{
       const actor=await resolveAuthenticatedSubject(tx,subject)
-      const ids=(await listReadableEmployees(tx,actor,{limit:100})).map(employee=>employee.employeeId)
+      const ids=(await listReadableEmployees(tx,actor,{limit:TEAM_LIMIT})).map(employee=>employee.employeeId)
       const punches=await listPunchReceiptsByEmployee(tx,ids), days=await listEffectiveDaysByEmployee(tx,ids)
       return json({attendance:Object.fromEntries(ids.map(id=>[id,{punches:punches.get(id),days:days.get(id)}]))})
     })
@@ -150,7 +150,7 @@ async function dispatch(request:Request, parts:string[]) {
       if (parts.length===1) {
         const offset=Number(new URL(request.url).searchParams.get('offset') || 0)
         if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) throw new HttpError(400,'invalid_offset')
-        return json({employees:await listReadableEmployees(tx,actor,{limit:100,offset})})
+        return json({employees:await listReadableEmployees(tx,actor,{limit:TEAM_LIMIT,offset})})
       }
       const employeeId=uuid(parts[1])
       await authorizeReceiptRead(tx,{actor,employeeId})

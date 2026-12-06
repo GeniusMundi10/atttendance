@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../../platform/http.ts'
 import { confirmUpload, remove, signDownload, signDownloads, signUpload } from '../../platform/storage.ts'
-import { AccessDeniedError, authorizeHrOperator, listReadableEmployees, resolveAuthenticatedSubject } from './access.ts'
+import { AccessDeniedError, authorizeHrOperator, listReadableEmployees, resolveAuthenticatedSubject, TEAM_LIMIT } from './access.ts'
 import type { Actor, QueryClient } from './access.ts'
 
 export const DEPARTMENTS = ['SALES','MARKETING','OPERATIONS','HR','ADMIN','ACCOUNTS','TECH','FOUNDERS_OFFICE'] as const
@@ -103,7 +103,7 @@ export async function confirmPhoto(client: QueryClient, actor: Actor): Promise<P
 
 export async function listDirectory(client: QueryClient, actor: Actor): Promise<DirectoryEntry[]> {
   const me = await self(client, actor)
-  const people = await listReadableEmployees(client, actor, { limit: 100 })
+  const people = await listReadableEmployees(client, actor, { limit: TEAM_LIMIT })
   if (!people.length) return []
   const rows = (await client.query<Omit<Row, 'birth_date'> & { birthday: string | null }>(
     `SELECT id, employee_code, display_name, department, job_title, to_char(birth_date,'MM-DD') AS birthday, photo_path
