@@ -7,6 +7,11 @@ import { duration } from '../Home'
 import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
 import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
 import { Birthdays } from './Birthdays'
+import { DocumentsReview } from './DocumentsReview'
+import { ExpiringDocs } from './ExpiringDocs'
+import { FieldPunches } from './FieldPunches'
+import { OnboardingRow } from './OnboardingRow'
+import { PolicyEditor } from './PolicyEditor'
 import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
 import { digest, type Status } from './digest'
@@ -19,7 +24,7 @@ type Signup = { requestId: string, email: string, displayName: string, createdAt
 type AdminCandidate = { employeeId: string, employeeCode: string, displayName: string, email: string | null, role: 'HR' | 'ADMIN' | null }
 type Employee = { employeeId: string, displayName: string }
 type Correction = { dayId: string, employeeId: string, date: string, proposedIn: string | null, proposedOut: string | null, reason: string, revision: number }
-type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts'
+type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts' | 'onboarding'
 type Dir = Record<string, DirectoryEntry>
 type View = 'home' | 'people' | 'records'
 type Mode = 'month' | 'employee' | 'day'
@@ -29,9 +34,10 @@ const monthShort = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'num
 const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 const dateChip = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const timeOnly = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' }[] = [
+const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' | 'list' }[] = [
   { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', icon: 'fix' },
   { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
+  { key: 'onboarding', label: 'Onboarding', icon: 'list' },
 ]
 const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in yet' }, { key: 'late', label: 'Late' }, { key: 'in', label: 'Present' }, { key: 'leave', label: 'On leave' }]
 /** Waiting more than two days since it was submitted. */
@@ -103,11 +109,11 @@ function Fold({ open, children }: { open: boolean, children: ReactNode }) {
 }
 
 /** Four options in one thin strip; the white pill slides under the open one and hides when none is open. */
-function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
+function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' | 'list', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
   const index = Math.max(0, items.findIndex(i => i.key === current))
   // The count is keyed so React remounts it on change and the pop animation replays.
-  return <div className="strip" role="group" aria-label={label}>
-    <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / 4)`, opacity: shown ? 1 : 0 }} />
+  return <div className="strip" role="group" aria-label={label} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+    <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / ${items.length})`, width: `calc((100% - 6px) / ${items.length})`, opacity: shown ? 1 : 0 }} />
     {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}>
       {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label">{item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
           {item.stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">waiting over 2 days</span></>}</>
@@ -157,6 +163,7 @@ export default function AdminPage() {
   const [view, setView] = useState<View>('home')
   // Which strip is open ('req' or 'att'); the chosen option of each is remembered so its panel keeps content while it folds shut.
   const [openStrip, setOpenStrip] = useState<'req' | 'att' | null>(null)
+  const [onboardingCount, setOnboardingCount] = useState(0)
   const [reqKey, setReqKey] = useState<ReqKey>('leave')
   const [attKey, setAttKey] = useState<Status>('notin')
   const [openCard, setOpenCard] = useState<string | null>(null)
@@ -251,7 +258,7 @@ export default function AdminPage() {
   const { off, groups } = digest(roster, attendance, onLeave, today, team)
   const counts: Record<ReqKey, number> = {
     leave: leave.filter(r => r.status === 'PENDING' && (r.canDecide || r.canOverride)).length,
-    fixes: corrections.length, face: faceCount, accounts: signups.length,
+    fixes: corrections.length, face: faceCount, accounts: signups.length, onboarding: onboardingCount,
   }
   // Corrections carry only the day they are about, not a submitted date, so they never get the stale dot.
   const stale: Record<ReqKey, boolean> = {
@@ -259,6 +266,7 @@ export default function AdminPage() {
     fixes: false,
     face: (queue?.reregistrationRequests ?? []).some(r => isStale(r.createdAt)),
     accounts: signups.some(s => isStale(s.createdAt)),
+    onboarding: false,
   }
   const pickReq = (key: string) => { const same = openStrip === 'req' && reqKey === key; setReqKey(key as ReqKey); setOpenCard(null); setOpenStrip(same ? null : 'req') }
   const pickAtt = (key: string) => { const same = openStrip === 'att' && attKey === key; setAttKey(key as Status); setShowAll(false); setOpenStrip(same ? null : 'att') }
@@ -291,6 +299,7 @@ export default function AdminPage() {
       <p>Requests access to the portal. An Employee ID is issued on approval.</p>
       <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/signups/' + encodeURIComponent(s.requestId) + '/approve', r => `${s.displayName} approved as ${String(r.employeeCode)}. They can register their face now.`, undefined, s.requestId)}>Approve</button></div>
     </RequestCard>)}</ul> : <p className="muted empty">No accounts are waiting.</p>,
+    onboarding: <OnboardingRow onCount={setOnboardingCount} />,
   }
 
   if (view === 'people') return <section className="admin">
@@ -338,10 +347,13 @@ export default function AdminPage() {
               </select></label>
               <label>Birth date<input type="date" value={birthDate} onChange={ev => setProfileDraft(d => ({ ...d, [e.employeeId]: { ...draft, birthDate: ev.target.value } }))} /></label>
               <button type="submit" disabled={busy || (!draft.department && !draft.birthDate)}>Save</button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => void act('/api/onboarding/' + encodeURIComponent(e.employeeId) + '/start', () => `${e.displayName}: onboarding started.`, {})}>Start onboarding</button>
             </form></div>
         </li>
       })}</ul>
     </div>
+    <PolicyEditor />
+    <DocumentsReview />
     <div className="card">
       <h2>Reset a face registration</h2>
       <form className="wide-form" onSubmit={reviewReset}>
@@ -371,6 +383,7 @@ export default function AdminPage() {
         <DepartmentFilter value={deptRecords} onChange={setDeptRecords} />
         <AttendanceLookup roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
       </div>
+      <FieldPunches />
     </section>
   }
 
@@ -415,6 +428,7 @@ export default function AdminPage() {
     </div>
 
     <Birthdays people={directory} />
+    <ExpiringDocs />
 
     <div className="nav-rows">
       <button type="button" onClick={() => setView('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Administrators and face resets</small></span><Icon name="chevron" size={16} /></button>
