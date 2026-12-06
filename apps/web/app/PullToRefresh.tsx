@@ -1,6 +1,7 @@
 'use client'
 // PURPOSE: Pull any portal screen down to reload it; each screen registers its own reload with useOnRefresh.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { clearApiCache } from './AppShell'
 
 const Registry = createContext<Set<() => void> | null>(null)
 
@@ -49,6 +50,7 @@ export function PullToRefresh({ children }: { children: ReactNode }) {
       startY = -1; dist = 0; setDragging(false)
       if (!go) { setPull(0); return }
       busy = true; setSpinning(true); setPull(HOLD)
+      clearApiCache()
       registry.forEach(run => run())
       timer = setTimeout(() => { busy = false; setSpinning(false); setPull(0) }, SPIN_MS)
     }

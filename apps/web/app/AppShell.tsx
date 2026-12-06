@@ -21,8 +21,7 @@ export class ApiError extends Error {
   data: Record<string, unknown>
   constructor(code: string, data: Record<string, unknown>) { super(code); this.code = code; this.data = data }
 }
-/** JSON call to the portal API with the signed-in bearer token. Throws ApiError carrying the server's error code. */
-export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+async function send<T>(path: string, token: string, init: RequestInit): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Authorization', 'Bearer ' + token)
   if (init.body) headers.set('Content-Type', 'application/json')
@@ -30,6 +29,33 @@ export async function api<T>(path: string, token: string, init: RequestInit = {}
   const data = await res.json().catch(() => ({})) as Record<string, unknown>
   if (!res.ok) throw new ApiError(typeof data.error === 'string' ? data.error : 'service_unavailable', data)
   return data as T
+}
+
+// GETs are shared for a short while: screens that ask for the same thing (Admin cards, back-and-forth navigation)
+// get one request. Any write, pull-to-refresh, returning to the app or a change of person empties it.
+const FRESH_MS = 30_000
+const cache = new Map<string, { at: number, data: Promise<unknown> }>()
+export function clearApiCache() { cache.clear() }
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cache.clear() })
+
+/** JSON call to the portal API with the signed-in bearer token. Throws ApiError carrying the server's error code. */
+export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+  if ((init.method ?? 'GET').toUpperCase() !== 'GET') { try { return await send<T>(path, token, init) } finally { cache.clear() } }
+  let hit = cache.get(path)
+  if (!hit || Date.now() - hit.at > FRESH_MS) {
+    const entry = { at: Date.now(), data: send<unknown>(path, token, { ...init, signal: undefined }) }
+    entry.data.catch(() => { if (cache.get(path) === entry) cache.delete(path) })
+    cache.set(path, hit = entry)
+  }
+  const signal = init.signal
+  if (!signal) return hit.data as Promise<T>
+  // The shared request keeps going for the next reader; only this caller stops waiting.
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(new DOMException('Aborted', 'AbortError'))
+    if (signal.aborted) return abort()
+    signal.addEventListener('abort', abort, { once: true })
+    ;(hit.data as Promise<T>).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 // Outline icons, 24px grid, drawn with the current text colour.
@@ -129,6 +155,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   return <PortalShell path={path}>{children}</PortalShell>
 }
 
+type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null }
+let supabase: SupabaseClient | undefined // one client per tab, even when React mounts the shell twice
+
 function PortalShell({ children, path }: { children: ReactNode; path: string }) {
   const [auth, setAuth] = useState<SupabaseClient>()
   const [session, setSession] = useState<Session | null | undefined>(undefined)
@@ -143,7 +172,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   useEffect(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
     if (!url || !key) { setSession(null); return }
-    const client = createClient(url, key)
+    const client = supabase ??= createClient(url, key)
     setAuth(client)
     void client.auth.getSession().then(({ data }) => setSession(data.session))
     const { data } = client.auth.onAuthStateChange((event, next) => { setSession(next); if (event === 'SIGNED_OUT') setMfa(false) })
@@ -153,12 +182,13 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const userId = session?.user.id
   // Keyed on the person, not the token: a routine token renewal must not blank the app or lose typed text.
   useEffect(() => {
+    clearApiCache()
     setAccount('checking')
     if (!token || !session) return
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
     const displayName = typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : (session.user.email ?? 'Employee').split('@')[0]
-    api<{ state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null }>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
+    send<Account>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) { setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) } })
       .catch(() => { if (!controller.signal.aborted) setAccount('error') })
     return () => controller.abort()
