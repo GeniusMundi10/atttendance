@@ -22,4 +22,6 @@ The provisioning path is for initial migration only; normal changes should use t
 
 No employee roster/shift assignments were supplied, so the calendar is site-ready but has not been mapped to any employees. Public holiday / weekly-off pay treatment and restricted-holiday eligibility must be decided by ELT before payroll behavior is activated. The Leave integration now uses effective schedules instead of relying solely on preloaded work dates.
 
+Late grace (`003_grace.sql`): `schedule_shifts.grace_minutes` (0-120, default 10) is set by HR/admin through `GET /api/schedule/grace` and `POST /api/schedule/shifts/:shiftId/grace` (audited as `shift.grace`) and read by the Admin digest through `GET /api/schedule/today?date=` (`teamToday`, operators only). Grace is never part of `Shift` or `ScheduleDay`, so employees cannot read it.
+
 Feature tests: `node --experimental-strip-types --test features/schedule/schedule.test.ts` with `SCHEDULE_TEST_DATABASE_URL` set to a disposable PostgreSQL database. Repository tests: `npm run check`.

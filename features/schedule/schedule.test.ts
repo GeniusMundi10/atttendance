@@ -6,8 +6,8 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { AccessDeniedError, AccessMfaRequiredError, resolveAuthenticatedSubject } from '../access/access.ts'
 import { applyForPaidLeave, LeaveError } from '../leave/leave.ts'
-import { assignShift, removeHoliday, saveHoliday, saveShift, writeHoliday } from './manage.ts'
-import { isWorkingDay, listHolidays, listShifts, readSchedule, ScheduleError, scheduleDays } from './schedule.ts'
+import { assignShift, listShiftGrace, removeHoliday, saveHoliday, saveShift, setShiftGrace, writeHoliday } from './manage.ts'
+import { isWorkingDay, listHolidays, listShifts, readSchedule, ScheduleError, scheduleDays, teamToday } from './schedule.ts'
 const read=(path:string)=>readFile(fileURLToPath(new URL(path,import.meta.url)),'utf8')
 test('2026 calendar, effective-dated shifts, scope, audit and leave use one schedule',{
   skip: !process.env.SCHEDULE_TEST_DATABASE_URL && 'Set SCHEDULE_TEST_DATABASE_URL for PostgreSQL test',
@@ -19,7 +19,7 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['../access/migrations/001_access.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','./migrations/001_schedule.sql']) await db.query(await read(f))
+    for (const f of ['../access/migrations/001_access.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql']) await db.query(await read(f))
     const calendar=JSON.parse(await read('./data/holidays-2026.json')) as {location:string,shift:string,holidays:{date:string,name:string,classification:string}[]}
     const site=randomUUID(), otherSite=randomUUID()
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2),($3,$4)',[site,calendar.location,otherSite,'Other site'])
@@ -89,6 +89,21 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     const maxRange=await readSchedule(db,employeeActor,{employeeId:employee,from:'2026-01-01',to:'2027-01-01'})
     assert.equal(maxRange.length,366) // Maximum includes both endpoints, so a non-leap full year is valid.
     await assert.rejects(readSchedule(db,employeeActor,{employeeId:employee,from:'2026-01-01',to:'2027-01-02'}),(e:unknown)=>e instanceof ScheduleError && e.code==='invalid_range')
+    // Late grace: default 10, HR changes it with an audit row, employees never see it.
+    await assert.rejects(listShiftGrace(db,employeeActor),AccessDeniedError)
+    await assert.rejects(teamToday(db,employeeActor,'2026-11-09'),AccessDeniedError)
+    assert.equal((await listShiftGrace(db,hrActor)).find(x=>x.shiftId===general)!.graceMinutes,10)
+    for (const bad of [-1,121,1.5,'5',null]) await assert.rejects(setShiftGrace(db,hrActor,{shiftId:general,graceMinutes:bad}),(e:unknown)=>e instanceof ScheduleError && e.code==='invalid_grace')
+    await assert.rejects(setShiftGrace(db,hrActor,{shiftId:randomUUID(),graceMinutes:5}),(e:unknown)=>e instanceof ScheduleError && e.code==='unknown_shift' && e.status===404)
+    await assert.rejects(setShiftGrace(db,employeeActor,{shiftId:general,graceMinutes:5}),AccessDeniedError)
+    assert.deepEqual(await setShiftGrace(db,hrActor,{shiftId:general,graceMinutes:15}),{shiftId:general,graceMinutes:15})
+    assert.deepEqual((await db.query("SELECT detail FROM schedule_audit WHERE action='shift.grace'")).rows.map(r=>r.detail),[{from:10,to:15}])
+    // 2026-11-08 is a Sunday holiday, 2026-11-15 a plain Sunday, 2026-11-09 a working Monday (employee is on General Shift then).
+    const team=(d:string)=>teamToday(db,hrActor,d)
+    assert.equal((await team('2026-11-08'))[employee]!.kind,'HOLIDAY')
+    assert.equal((await team('2026-11-15'))[employee]!.kind,'WEEKLY_OFF')
+    assert.deepEqual((await team('2026-11-09'))[employee],{kind:'WORKING',startTime:'09:30',graceMinutes:15})
+    for (const d of [...days.slice(0,3),...await listShifts(db,employeeActor)]) assert.ok(!('graceMinutes' in d) && !('grace_minutes' in d))
     // Calendar list follows the employee's site and effective shift for each holiday date.
     assert.equal((await listHolidays(db,employeeActor,{employeeId:employee,year:2026})).length,14) // Dec 25 falls under the new shift
     assert.equal((await listHolidays(db,employeeActor,{employeeId:employee,year:2025})).length,0)
