@@ -11,6 +11,24 @@ import { WORK_LABELS, WORK_TYPES, type EmployeeDetail } from '../people-types'
 import type { OnboardingStatus } from '../../../../../features/onboarding/onboarding.ts'
 import '../people.css'
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Day, month and year dropdowns instead of the browser's dd-mm-yyyy box. A half-filled date is sent as is and the server answers "Check the birth date." */
+function BirthDate({ value, onChange }: { value: string, onChange: (v: string) => void }) {
+  const [y = '', m = '', d = ''] = value.split('-')
+  const pick = (i: number, v: string) => { const p = [y, m, d]; p[i] = v; onChange(p.join('') ? p.join('-') : '') }
+  const top = new Date().getFullYear() - 15
+  const days = new Date(Number(y) || 2000, Number(m) || 1, 0).getDate()
+  return <div className="date-parts" role="group" aria-labelledby="birth-date-label">
+    <span id="birth-date-label">Birth date</span>
+    <select aria-label="Day" value={d} onChange={e => pick(2, e.target.value)}><option value="">Day</option>
+      {Array.from({ length: days }, (_, i) => String(i + 1).padStart(2, '0')).map(v => <option key={v} value={v}>{Number(v)}</option>)}</select>
+    <select aria-label="Month" value={m} onChange={e => pick(1, e.target.value)}><option value="">Month</option>
+      {MONTHS.map((name, i) => <option key={name} value={String(i + 1).padStart(2, '0')}>{name}</option>)}</select>
+    <select aria-label="Year" value={y} onChange={e => pick(0, e.target.value)}><option value="">Year</option>
+      {Array.from({ length: 66 }, (_, i) => String(top - i)).map(v => <option key={v} value={v}>{v}</option>)}</select>
+  </div>
+}
+
 const ERRORS: Record<string, string> = {
   invalid_whatsapp_number: 'That WhatsApp number does not look right. Use a format like +91 98765 43210.',
   invalid_email: 'That email address does not look right.',
@@ -171,7 +189,7 @@ function Employee() {
         <label>Work type<select value={form.workType} onChange={set('workType')}>
           {WORK_TYPES.map(w => <option key={w} value={w}>{WORK_LABELS[w]}</option>)}
         </select></label>
-        <label>Birth date<input type="date" value={form.birthDate} onChange={set('birthDate')} /></label>
+        <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
 

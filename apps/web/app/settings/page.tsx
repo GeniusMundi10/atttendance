@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: Account details, biometric issues (ask HR to reset the registered face), and sign out.
+// PURPOSE: Account details, profile photo (the only thing employees change about themselves; HR sets the rest), biometric issues (ask HR to reset the registered face), and sign out.
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, useAuth } from '../AppShell'
 import { Avatar } from '../Avatar'
@@ -34,7 +34,6 @@ export default function SettingsPage() {
   const [uploading, setUploading] = useState(false)
   const [reload, setReload] = useState(0)
   const [profile, setProfile] = useState<Profile>()
-  const [birthDate, setBirthDate] = useState('')
   const [profileMessage, setProfileMessage] = useState('')
   useOnRefresh(() => setReload(n => n + 1))
   useEffect(() => {
@@ -47,7 +46,7 @@ export default function SettingsPage() {
         else setMessage('Settings are temporarily unavailable. Try again.')
       })
     api<Profile>('/api/profile/me', token, { signal: controller.signal })
-      .then(next => { if (!controller.signal.aborted) { setProfile(next); setBirthDate(next.birthDate ?? '') } })
+      .then(next => { if (!controller.signal.aborted) setProfile(next) })
       .catch(() => { if (!controller.signal.aborted) setProfileMessage('Profile is temporarily unavailable. Try again.') })
     return () => controller.abort()
   }, [token, reload])
@@ -62,15 +61,6 @@ export default function SettingsPage() {
       if (!put.ok) throw new ApiError('upload_failed', {})
       setProfile(await api<Profile>('/api/profile/me/photo/confirm', token, { method: 'POST', body: '{}' }))
     } catch (error) { setProfileMessage(error instanceof ApiError && photoErrors[error.code] || 'Could not update the photo. Try again.') } finally { setBusy(false); setUploading(false) }
-  }
-  async function saveBirthDate(event: FormEvent) {
-    event.preventDefault()
-    if (busy || !birthDate) return
-    setBusy(true); setProfileMessage('')
-    try {
-      setProfile(await api<Profile>('/api/profile/me', token, { method: 'POST', body: JSON.stringify({ birthDate }) }))
-      setProfileMessage('Birth date saved.')
-    } catch (error) { setProfileMessage(error instanceof ApiError && error.code === 'invalid_birth_date' ? 'Enter a valid birth date (you must be at least 15).' : 'Could not save the birth date. Try again.') } finally { setBusy(false) }
   }
   async function requestReregistration(event: FormEvent) {
     event.preventDefault()
@@ -99,11 +89,6 @@ export default function SettingsPage() {
           <input type="file" className="sr-only" accept="image/jpeg,image/png" disabled={busy} onChange={e => { void uploadPhoto(e.target.files?.[0]); e.target.value = '' }} />
         </label>
       </div>
-      <form className="wide-form" onSubmit={saveBirthDate}>
-        <label>Birth date<input type="date" required value={birthDate} onChange={e => setBirthDate(e.target.value)} /></label>
-        <p className="muted small">Others see only the day and month.</p>
-        <button disabled={busy || !birthDate || birthDate === profile?.birthDate}>Save birth date</button>
-      </form>
       {profileMessage && <p className="notice" role="status">{profileMessage}</p>}
     </div>
 

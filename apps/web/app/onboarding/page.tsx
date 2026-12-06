@@ -11,7 +11,7 @@ import './onboarding.css'
 type Policy = { version: number, body: string }
 
 function Where({ id, status }: { id: string, status: OnboardingStatus }) {
-  if (id === 'details') return <span className="muted">Add your birth date in <Link href="/settings">Settings</Link>. HR sets your department.</span>
+  if (id === 'details') return <span className="muted">HR adds your department and birth date.</span>
   if (id === 'documents') return <span className="muted">Upload in <Link href="/profile">Profile</Link>{status.missingDocuments.length > 0 && <>. Still needed: {status.missingDocuments.join(', ')}</>}.</span>
   if (id === 'photo') return <span className="muted">Add one in <Link href="/settings">Settings</Link>.</span>
   if (id === 'face') return <span className="muted">Follow the face registration steps on <Link href="/">Home</Link>.</span>

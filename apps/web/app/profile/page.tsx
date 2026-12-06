@@ -61,7 +61,7 @@ export default function ProfilePage() {
           <dt>Role</dt><dd>{p.jobTitle ?? 'Not set'}</dd>
           <dt>Birth date</dt><dd>{p.birthDate ? longDate.format(new Date(p.birthDate + 'T12:00:00Z')) : 'Not set'}</dd>
         </dl>
-        <p><Link href="/settings">Change photo or birth date</Link></p>
+        <p><Link href="/settings">Change photo</Link></p>
       </div>
       <div className="card">
         <h2>This month</h2>
