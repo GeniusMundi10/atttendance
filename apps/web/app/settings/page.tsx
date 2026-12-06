@@ -31,6 +31,7 @@ export default function SettingsPage() {
   const [reason, setReason] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [reload, setReload] = useState(0)
   const [profile, setProfile] = useState<Profile>()
   const [birthDate, setBirthDate] = useState('')
@@ -52,7 +53,7 @@ export default function SettingsPage() {
   }, [token, reload])
   async function uploadPhoto(file: File | undefined) {
     if (!file || busy) return
-    setBusy(true); setProfileMessage('')
+    setBusy(true); setUploading(true); setProfileMessage('')
     try {
       if (!/^image\/(jpeg|png)$/.test(file.type)) throw new ApiError('invalid_file', {})
       const blob = await shrink(file)
@@ -60,7 +61,7 @@ export default function SettingsPage() {
       const put = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob })
       if (!put.ok) throw new ApiError('upload_failed', {})
       setProfile(await api<Profile>('/api/profile/me/photo/confirm', token, { method: 'POST', body: '{}' }))
-    } catch (error) { setProfileMessage(error instanceof ApiError && photoErrors[error.code] || 'Could not update the photo. Try again.') } finally { setBusy(false) }
+    } catch (error) { setProfileMessage(error instanceof ApiError && photoErrors[error.code] || 'Could not update the photo. Try again.') } finally { setBusy(false); setUploading(false) }
   }
   async function saveBirthDate(event: FormEvent) {
     event.preventDefault()
@@ -92,8 +93,10 @@ export default function SettingsPage() {
       <h2>Profile photo</h2>
       <div className="photo-row">
         <Avatar name={profile?.displayName ?? status?.displayName ?? ''} photoUrl={profile?.photoUrl} size={72} />
-        <label>Take or choose a photo
-          <input type="file" accept="image/jpeg,image/png" capture="user" disabled={busy} onChange={e => { void uploadPhoto(e.target.files?.[0]); e.target.value = '' }} />
+        {/* One tap: opens the camera or gallery, and the photo uploads as soon as it is picked. */}
+        <label className={'file-button' + (profile?.photoUrl ? ' secondary' : '')} aria-busy={uploading || undefined} aria-disabled={busy || undefined}>
+          {uploading ? 'Uploading…' : profile?.photoUrl ? 'Change photo' : 'Add photo'}
+          <input type="file" className="sr-only" accept="image/jpeg,image/png" disabled={busy} onChange={e => { void uploadPhoto(e.target.files?.[0]); e.target.value = '' }} />
         </label>
       </div>
       <form className="wide-form" onSubmit={saveBirthDate}>

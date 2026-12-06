@@ -424,3 +424,9 @@ tr:last-child td{border-bottom:0}
 button[aria-busy="true"], .file-button[aria-busy="true"] { pointer-events: none; }
 button[aria-busy="true"]::before, .file-button[aria-busy="true"]::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btn-spin .7s linear infinite; }
 @keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* One-tap upload: a label styled as a button wraps a hidden file input, so a tap opens the picker straight away. */
+.file-button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 20px;border:1px solid var(--orange);border-radius:999px;background:var(--orange);color:#fff;font-weight:700;cursor:pointer}
+.file-button.secondary{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.file-button:focus-within{outline:2px solid var(--orange);outline-offset:2px}
+.file-button[aria-disabled=true]{opacity:.5;cursor:not-allowed}
