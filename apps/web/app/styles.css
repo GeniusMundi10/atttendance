@@ -199,15 +199,6 @@ html{overscroll-behavior-y:contain}
 /* Leave */
 .small{font-size:13px}
 .leave-form{display:grid;gap:14px;padding:16px}
-.leave-types{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0;padding:0;border:0}
-.leave-types legend{margin-bottom:8px;font-size:13px;font-weight:600;color:#5e5a54}
-.leave-types label{position:relative;display:grid;gap:2px;padding:12px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer;color:var(--ink)}
-.leave-types label.on{border-color:var(--orange);background:#fff7f3}
-.leave-types input{position:absolute;opacity:0;pointer-events:none}
-.leave-types label:has(input:focus-visible){outline:3px solid var(--orange);outline-offset:2px}
-.leave-types label:has(input:disabled){opacity:.5;cursor:not-allowed}
-.leave-types strong{font-size:15px}
-.leave-types span{color:var(--muted);font-size:12.5px;font-weight:400}
 .leave-form textarea{min-height:0;resize:vertical}
 .leave-form>p{margin:0}
 .leave-requests{list-style:none;margin:0;padding:0;display:grid;gap:10px}

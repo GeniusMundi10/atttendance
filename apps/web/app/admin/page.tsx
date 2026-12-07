@@ -281,7 +281,7 @@ export default function AdminPage() {
   const onLeave = new Set(leave.filter(r => r.status === 'APPROVED' && r.workDate === today).map(r => r.employeeId))
   const { off, groups } = digest(roster, attendance, onLeave, today, team)
   const counts: Record<ReqKey, number> = {
-    leave: leave.filter(r => r.status === 'PENDING' && (r.canDecide || r.canOverride)).length,
+    leave: new Set(leave.filter(r => r.status === 'PENDING' && (r.canDecide || r.canOverride)).map(r => r.batchId ?? r.id)).size,
     fixes: corrections.length, face: faceCount, accounts: signups.length, onboarding: onboardingCount,
   }
   // Corrections carry only the day they are about, not a submitted date, so they never get the stale dot.
