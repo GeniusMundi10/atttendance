@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.text.InputType
 import android.text.InputFilter
 import android.view.View
@@ -51,7 +52,11 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
 import java.time.Instant
@@ -196,6 +201,7 @@ internal class KioskActivity : ComponentActivity() {
             onScreen {
                 pending = saved
                 usable = true
+                if (config.mode == Mode.KIOSK) main.postDelayed(rosterTimer, ROSTER_TTL_MS)
                 if (config.mode == Mode.KIOSK && enrollmentReference != null) {
                     enrollmentUi = EnrollmentUi.RECOVERING
                     message("Checking registration…")
@@ -259,6 +265,7 @@ internal class KioskActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(rosterTimer)
         if (voicePlayer.isInitialized()) voicePlayer.value.close()
         activeCapture.set(null)
         activeSweep.set(null)
@@ -954,11 +961,40 @@ internal class KioskActivity : ComponentActivity() {
         val currentFlow = startFlow("Connecting to attendance…")
         val visit = voiceVisit.current()
         submit(currentFlow) {
+            val timing = PunchTiming()
+            val t0 = SystemClock.elapsedRealtime()
             play.prepare()
-            val roster = api.roster().also { this.roster = it }
+            // The background refresh keeps this warm; fetch only when it never loaded.
+            val roster = this.roster.ifEmpty { api.roster().also { this.roster = it } }
             if (roster.isEmpty()) throw CaptureRejected("No active faces are enrolled for this site.")
-            val challenge = api.challenge(action)
-            onScreen { startCapture(currentFlow, CapturePurpose.Punch(action, challenge, roster), visit) }
+            timing.rosterMs = SystemClock.elapsedRealtime() - t0
+            // The camera starts now; the challenge request runs on this thread while the employee is being scanned.
+            val challenge = FutureTask { api.challenge(action) }
+            onScreen { startCapture(currentFlow, CapturePurpose.Punch(action, challenge, roster, timing), visit) }
+            val t1 = SystemClock.elapsedRealtime()
+            challenge.run()
+            timing.challengeMs = SystemClock.elapsedRealtime() - t1
+            challenge.await() // a failed request ends the scan now instead of after it
+        }
+    }
+
+    /** Result of a challenge started with [FutureTask.run]; waits a bounded time and rethrows the real failure. */
+    private fun Future<Challenge>.await(): Challenge = try {
+        get(15, TimeUnit.SECONDS)
+    } catch (failure: ExecutionException) {
+        throw (failure.cause as? Exception ?: failure)
+    }
+
+    /** Re-reads the roster on the network thread; keeps the old one if the server cannot be reached. */
+    private fun refreshRoster() {
+        network.execute { if (::api.isInitialized) runCatching { roster = api.roster(force = true) } }
+    }
+
+    private val rosterTimer = object : Runnable {
+        override fun run() {
+            if (isDestroyed) return
+            refreshRoster()
+            main.postDelayed(this, ROSTER_TTL_MS)
         }
     }
 
@@ -1348,7 +1384,7 @@ internal class KioskActivity : ComponentActivity() {
 
     private fun showEnrollmentSuccess(employeeName: String?, siteName: String?, visit: Int?) {
         val enteringSuccess = enrollmentUi != EnrollmentUi.SUCCESS
-        network.execute { runCatching { roster = api.roster() } }
+        refreshRoster()
         activeCapture.set(null)
         activeSweep.set(null)
         activeEnrollmentClaim = null
@@ -1417,6 +1453,7 @@ internal class KioskActivity : ComponentActivity() {
             return
         }
         punchSamples = 0
+        if (purpose is CapturePurpose.Punch) purpose.timing.captureStart = SystemClock.elapsedRealtime()
         val capture = FaceCapture(purpose) { accepted ->
             if (purpose is CapturePurpose.Punch) onScreen {
                 if (flow != currentFlow) return@onScreen
@@ -1443,7 +1480,7 @@ internal class KioskActivity : ComponentActivity() {
                     requestEnrollmentCancellation("Face capture timed out. Tap Regenerate code in the Attendance app to start again.")
                 } else finishFlow("Face capture timed out. Try again.")
             }
-        }, 9000)
+        }, CAPTURE_CAP_MS + 500)
     }
 
     private fun analyze(image: androidx.camera.core.ImageProxy) {
@@ -1458,6 +1495,10 @@ internal class KioskActivity : ComponentActivity() {
         }
         try {
             val result = active.capture.accept(image, checkNotNull(engine)) ?: return
+            (active.purpose as? CapturePurpose.Punch)?.timing?.let {
+                it.captureMs = SystemClock.elapsedRealtime() - it.captureStart
+                it.skipped = active.capture.skipped
+            }
             if (activeCapture.compareAndSet(active, null)) onScreen {
                 if (flow != active.flow) return@onScreen
                 if (visible && busy) completeCapture(active.purpose, result, active.voiceVisit)
@@ -1514,12 +1555,19 @@ internal class KioskActivity : ComponentActivity() {
         submit(currentFlow) {
             when (purpose) {
                 is CapturePurpose.Punch -> {
-                    val body = api.preparePunch(purpose.action, purpose.challenge, checkNotNull(result.template), result.frames)
+                    val t0 = SystemClock.elapsedRealtime()
+                    val challenge = purpose.challenge.await()
+                    val body = api.preparePunch(purpose.action, challenge, checkNotNull(result.template), result.frames,
+                        checkNotNull(result.embedding))
                     val saved = PendingPunch(config.origin, config.deviceId, body, checkNotNull(result.template).displayName)
                     pendingStore.write(saved)
                     // The face is verified and the signed punch is stored durably; tell the employee now, confirm below.
                     onScreen { message("✓ ${capturedLabel(saved, purpose.action)} captured · confirming…") }
                     deliver(saved, visit?.let { LivePunch(purpose.action, it) })
+                    val timing = purpose.timing
+                    // Numbers only: no names, embeddings or nonces.
+                    Log.i("EltKioskTiming", "roster=${timing.rosterMs} challenge=${timing.challengeMs} capture=${timing.captureMs} " +
+                        "skipped=${timing.skipped} submit=${SystemClock.elapsedRealtime() - t0}")
                 }
                 is CapturePurpose.Enrollment -> {
                     api.enroll(purpose.employeeId, purpose.code, checkNotNull(result.embedding), result.frames)
@@ -1855,11 +1903,8 @@ internal class KioskActivity : ComponentActivity() {
         val tracked = try { engine.track(image, embed = known.isNotEmpty()) } catch (_: Exception) { return }
         val fit = faceGuide.fit(tracked)
         val name = tracked.embedding?.takeIf { fit == FaceGuideView.Fit.OK }?.let { embedding ->
-            // Same acceptance rule as a punch: a clear best match with a margin over the runner-up.
-            val ranked = known.map { it to similarity(embedding, it.feature) }.sortedByDescending { it.second }
-            val (candidate, best) = ranked.first()
-            val margin = best - (ranked.getOrNull(1)?.second ?: 0.0)
-            candidate.displayName.takeIf { best >= .50 && margin >= .10 && it.isNotBlank() }
+            // Same acceptance rule as a punch.
+            FaceMatch.best(embedding, known)?.template?.displayName?.takeIf { it.isNotBlank() }
         }
         onScreen {
             if (!trackingEnabled || !voiceVisit.isCurrent(visit) || autoPunch(name)) return@onScreen
@@ -1975,6 +2020,7 @@ internal class KioskActivity : ComponentActivity() {
     private fun rejectionMessage(code: String): String = when (code) {
         "ATTENDANCE_ACTION_ORDER" -> "This punch was declined. Check your attendance history."
         "ATTENDANCE_OUT_TOO_SOON" -> "You just checked in. Wait 2 minutes before checking out."
+        "KIOSK_UPDATE_REQUIRED" -> "This kiosk app needs an update. Contact your supervisor."
         "KIOSK_RATE_LIMIT" -> "Too many attempts. Wait a moment and try again."
         "INVALID_KIOSK_CHALLENGE" -> "The camera check expired. Select an action to start again."
         "KIOSK_ENROLLMENT_REJECTED" -> "This code expired or is invalid. Tap Regenerate code in the Attendance app."

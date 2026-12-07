@@ -1,13 +1,20 @@
-// PURPOSE: Require a fresh, consistent single-face sequence before creating enrollment or punch evidence.
+// PURPOSE: Require a fresh, consistent single-face sequence (skipping bad frames) before creating enrollment or punch evidence; owns the face-match thresholds.
 package com.elt.attendance.kiosk
 
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import org.json.JSONArray
+import java.util.concurrent.Future
 import kotlin.math.roundToInt
 
 internal sealed interface CapturePurpose {
-    data class Punch(val action: Action, val challenge: Challenge, val roster: List<Template>) : CapturePurpose
+    /** [challenge] is fetched in parallel with the camera starting; wait for it only when the punch is signed. */
+    data class Punch(
+        val action: Action,
+        val challenge: Future<Challenge>,
+        val roster: List<Template>,
+        val timing: PunchTiming = PunchTiming(),
+    ) : CapturePurpose
     data class Enrollment(val employeeId: String, val code: String) : CapturePurpose
     /** [poses] are the guided-angle embeddings collected before the live check; they are blended into the template. */
     data class SelfServiceEnrollment(val claim: EnrollmentClaim, val poses: List<FloatArray> = emptyList()) : CapturePurpose
@@ -15,52 +22,128 @@ internal sealed interface CapturePurpose {
 }
 internal data class CaptureResult(val frames: JSONArray, val template: Template?, val embedding: JSONArray?)
 
+/** Stage durations in ms for one punch, logged as numbers only (tag EltKioskTiming). */
+internal class PunchTiming {
+    @Volatile var rosterMs = 0L
+    @Volatile var challengeMs = 0L
+    @Volatile var captureStart = 0L
+    @Volatile var captureMs = 0L
+    @Volatile var skipped = 0
+}
+
 /** Live samples one capture needs; the kiosk shows punch progress as a share of this. */
 internal const val PUNCH_SAMPLES = 3
+
+/** Single source of the face acceptance rule; the server uses the same numbers (FACE_MATCH_MIN / FACE_MATCH_MARGIN). */
+internal object FaceMatch {
+    const val MIN = .50
+    const val MARGIN = .10
+
+    data class Hit(val template: Template, val score: Double, val margin: Double)
+
+    /** The one enrolled face that clearly matches [embedding], or null (empty roster, below MIN, or too close to the runner-up). */
+    fun best(embedding: FloatArray, roster: List<Template>): Hit? {
+        val ranked = roster.map { it to similarity(embedding, it.feature) }.sortedByDescending { it.second }
+        val (candidate, best) = ranked.firstOrNull() ?: return null
+        val margin = best - (ranked.getOrNull(1)?.second ?: 0.0)
+        return if (best >= MIN && margin >= MARGIN) Hit(candidate, best, margin) else null
+    }
+}
+
+/** What to do with one frame whose face already passed detection, bounds and liveness. */
+internal sealed interface FrameVerdict {
+    data class Accept(val template: Template?, val score: Int, val margin: Int) : FrameVerdict
+    /** Drop this frame and keep scanning. */
+    data class Skip(val reason: String) : FrameVerdict
+    /** End the capture. */
+    data class Stop(val reason: String) : FrameVerdict
+}
+
+internal const val SAME_PERSON_MIN = .60
+internal const val NO_MATCH_MESSAGE = "No single enrolled face matched. Try again or contact your supervisor."
+
+/** [first] is the first accepted sample of this sequence; [locked] the template it matched. [roster] is null unless punching. */
+internal fun judgeFrame(embedding: FloatArray, first: FloatArray?, locked: Template?, roster: List<Template>?): FrameVerdict {
+    if (first != null && similarity(first, embedding) < SAME_PERSON_MIN) {
+        return FrameVerdict.Stop("Keep the same person in view for the whole check.")
+    }
+    if (roster == null) return FrameVerdict.Accept(null, 0, 0)
+    if (roster.isEmpty()) return FrameVerdict.Stop("No active faces are enrolled for this site.")
+    val hit = FaceMatch.best(embedding, roster) ?: return FrameVerdict.Skip(NO_MATCH_MESSAGE)
+    if (locked != null && locked != hit.template) return FrameVerdict.Stop(NO_MATCH_MESSAGE)
+    return FrameVerdict.Accept(hit.template, (hit.score * 10000).roundToInt(), (hit.margin * 10000).roundToInt().coerceIn(0, 10000))
+}
+
+internal enum class Window { OPEN, RESTART, EXPIRED }
+
+/** Total time a capture may run; each window inside it must satisfy the server's sequence rules (first <= 3.5 s, third <= 8.5 s). */
+internal const val CAPTURE_CAP_MS = 12_000L
+
+/**
+ * [total] ms since capture start, [rel] ms since this window started, [count] frames accepted in it, with the first/last
+ * at [firstRel]/[lastRel]. RESTART when the window can no longer produce a sequence the server will accept.
+ */
+internal fun captureWindow(total: Long, rel: Long, count: Int, firstRel: Long, lastRel: Long): Window {
+    if (total > CAPTURE_CAP_MS) return Window.EXPIRED
+    if (count == 0) return if (rel > 3500) Window.RESTART else Window.OPEN
+    // Earliest this frame could be accepted, then the remaining frames follow at 250 ms gaps; first to third needs 650 ms.
+    val next = maxOf(rel, lastRel + 250)
+    val third = maxOf(next + 250L * (PUNCH_SAMPLES - 1 - count), firstRel + 650)
+    return if (third > 8500) Window.RESTART else Window.OPEN
+}
 
 internal class FaceCapture(val purpose: CapturePurpose, private val onSampleAccepted: (Int) -> Unit = {}) {
     private val started = SystemClock.elapsedRealtimeNanos()
     private val frames = mutableListOf<JSONArray>()
     private val samples = mutableListOf<FloatArray>()
     private var template: Template? = null
+    private var windowStart = 0L
     private var first = 0L
     private var previous = 0L
+    private var lastSkip = "Face capture timed out. Try again."
+
+    /** Frames dropped as unusable; read after the capture for the timing log. */
+    var skipped = 0
+        private set
+
+    private fun skip(reason: String): CaptureResult? {
+        skipped += 1
+        lastSkip = reason
+        return null
+    }
 
     fun accept(image: ImageProxy, engine: FaceEngine): CaptureResult? {
         // A kiosk is enabled only on a front camera with the same clock source as elapsedRealtimeNanos.
-        val elapsed = (image.imageInfo.timestamp - started) / 1_000_000
-        if (image.imageInfo.timestamp <= started || (frames.isNotEmpty() && elapsed - previous < 250)) return null
-        if (frames.size == 2 && elapsed - first < 650) return null
-        if (elapsed > 8500 || (frames.isEmpty() && elapsed > 3500)) {
-            throw CaptureRejected("Face capture timed out. Try again.")
+        if (image.imageInfo.timestamp <= started) return null
+        val total = (image.imageInfo.timestamp - started) / 1_000_000
+        var rel = total - windowStart
+        when (captureWindow(total, rel, frames.size, first, previous)) {
+            Window.EXPIRED -> throw CaptureRejected(lastSkip)
+            Window.RESTART -> {
+                // Start a fresh window so the server still sees a sequence inside its timing rules.
+                windowStart = total
+                rel = 0
+                frames.clear(); samples.clear(); template = null
+                onSampleAccepted(0)
+            }
+            Window.OPEN -> Unit
         }
+        if (frames.isNotEmpty() && rel - previous < 250) return null
+        if (frames.size == 2 && rel - first < 650) return null
 
-        val sample = engine.inspect(image)
-        if (sample == null) {
-            if (frames.isNotEmpty()) throw CaptureRejected("Keep your face in view for the whole check.")
-            return null
-        }
-        if (samples.isNotEmpty() && similarity(samples.first(), sample.embedding) < .60) {
-            throw CaptureRejected("Keep the same person in view for the whole check.")
-        }
-
+        val sample = try { engine.inspect(image) } catch (skipFrame: FrameSkipped) { return skip(skipFrame.reason) }
+        val roster = (purpose as? CapturePurpose.Punch)?.roster
         var score = 0
         var margin = 0
-        if (purpose is CapturePurpose.Punch) {
-            val ranked = purpose.roster.map { it to similarity(sample.embedding, it.feature) }.sortedByDescending { it.second }
-            val (candidate, best) = ranked.firstOrNull() ?: throw CaptureRejected("No active faces are enrolled for this site.")
-            val difference = best - (ranked.getOrNull(1)?.second ?: 0.0)
-            if (best < .50 || difference < .10 || (template != null && template != candidate)) {
-                throw CaptureRejected("No single enrolled face matched. Try again or contact your supervisor.")
-            }
-            template = candidate
-            score = (best * 10000).roundToInt()
-            margin = (difference * 10000).roundToInt().coerceIn(0, 10000)
+        when (val verdict = judgeFrame(sample.embedding, samples.firstOrNull(), template, roster)) {
+            is FrameVerdict.Stop -> throw CaptureRejected(verdict.reason)
+            is FrameVerdict.Skip -> return skip(verdict.reason)
+            is FrameVerdict.Accept -> { template = verdict.template; score = verdict.score; margin = verdict.margin }
         }
 
-        if (frames.isEmpty()) first = elapsed
-        previous = elapsed
-        frames += JSONArray(listOf(elapsed.toInt(), sample.liveness, score, margin))
+        if (frames.isEmpty()) first = rel
+        previous = rel
+        frames += JSONArray(listOf(rel.toInt(), sample.liveness, score, margin))
         samples += sample.embedding
         onSampleAccepted(frames.size)
         if (frames.size < PUNCH_SAMPLES) return null
@@ -69,7 +152,8 @@ internal class FaceCapture(val purpose: CapturePurpose, private val onSampleAcce
         if (poses.any { similarity(it, samples.first()) < PoseSweep.SAME_PERSON }) {
             throw CaptureRejected("Keep the same person in view for the whole check.")
         }
-        val embedding = if (purpose is CapturePurpose.Enrollment || purpose is CapturePurpose.SelfServiceEnrollment) {
+        // Enrollment stores this blend; a punch sends it as v2 evidence so the server can re-verify the face.
+        val embedding = if (purpose !is CapturePurpose.Diagnostic) {
             val blended = samples + poses
             val average = normalized(FloatArray(128) { coordinate -> blended.sumOf { it[coordinate].toDouble() }.toFloat() })
             JSONArray(average.map { (it * 10000).roundToInt() })
@@ -105,8 +189,6 @@ internal class PoseSweep(val claim: EnrollmentClaim, val flow: Int, private val 
         const val RETURN_TILT = .05f
         const val FACING = .12f
         const val SAME_PERSON = .40
-        // Same score as a punch match and the server's DUPLICATE_FACE_SIMILARITY.
-        const val ALREADY_REGISTERED = .50
     }
 
     val embeddings = mutableListOf<FloatArray>()
@@ -145,7 +227,7 @@ internal class PoseSweep(val claim: EnrollmentClaim, val flow: Int, private val 
         if (!clear && !tilting) throw CaptureRejected("Keep the same person in view for the whole check.")
         if (step == 0) {
             val match = roster.maxByOrNull { similarity(embedding, it.feature) }
-            if (match != null && similarity(embedding, match.feature) >= ALREADY_REGISTERED) {
+            if (match != null && similarity(embedding, match.feature) >= FaceMatch.MIN) {
                 throw AlreadyRegistered(match.displayName.substringBefore(' ').ifBlank { "there" })
             }
         }
