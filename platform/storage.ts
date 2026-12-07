@@ -18,7 +18,8 @@ async function call(method: string, route: string, payload?: unknown, extra: Rec
   const { base, headers } = conf()
   const h = { ...headers, ...extra }
   if (payload !== undefined) h['Content-Type'] = 'application/json'
-  const res = await fetch(base + route, { method, headers: h, body: payload === undefined ? undefined : JSON.stringify(payload) })
+  // Callers run inside a DB transaction, so a Storage call must never wait unbounded.
+  const res = await fetch(base + route, { method, headers: h, body: payload === undefined ? undefined : JSON.stringify(payload), signal: AbortSignal.timeout(10_000) })
   return { res, base }
 }
 async function ok(method: string, route: string, payload?: unknown) {

@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, useAuth, useLive } from '../AppShell'
 import { dayText, timeText } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
+import { toast } from '../Toast'
 
 type Day = {dayId:string,requestId:string,employeeId:string,date:string,proposedIn:string|null,proposedOut:string|null,
   reason:string,status:'PENDING'|'APPROVED'|'REJECTED',revision:number,overrideReason:string|null,decidedAt:string|null}
@@ -16,7 +17,7 @@ async function call<T>(path:string,token:string,method='GET',value?:unknown):Pro
   try { return await api<T>(path,token,{method,body:value?JSON.stringify(value):undefined}) }
   catch (e) { throw Error(e instanceof ApiError?e.code:'request_failed') }
 }
-const errors:Record<string,string>={monthly_correction_limit:'Only three dates per IST calendar month can be pending or approved.',
+const errors:Record<string,string>={monthly_correction_limit:"You have used all of this month's correction dates.",
   correction_date_unavailable:'This date already has a pending or approved correction.',
   stale_correction_revision:'This date was already decided. Pull down to see its latest status.',
   mfa_required:'mfa_required',access_denied:'You cannot review this date.',
@@ -35,15 +36,16 @@ export default function CorrectionsPage() {
   const [busy,setBusy]=useState(false)
   const [needMfa,setNeedMfa]=useState(false)
   const [reload,setReload]=useState(0)
+  const [limit,setLimit]=useState<number|null>(null)
   useOnRefresh(()=>setReload(n=>n+1))
   useLive(['correction'],()=>setReload(n=>n+1))
   useEffect(()=>{setMine([]);setReview([]);setNeedMfa(false)},[token])
   useEffect(()=>{
     if (!token) return
     let active=true
-    Promise.all([call<{days:Day[]}>('/api/corrections/requests?scope=mine',token),
+    Promise.all([call<{days:Day[],limit:number}>('/api/corrections/requests?scope=mine',token),
       call<{days:Day[]}>('/api/corrections/requests?scope=review',token)]).then(([owned,queue])=>{
-        if (active) {setMine(owned.days);setReview(queue.days);setMessage('')}
+        if (active) {setMine(owned.days);setLimit(owned.limit);setReview(queue.days);setMessage('')}
       }).catch(error=>{if (active) {setNeedMfa(error instanceof Error && error.message==='mfa_required');setMessage(explain(error))}})
     return ()=>{active=false}
   },[token,reload])
@@ -54,7 +56,7 @@ export default function CorrectionsPage() {
     try {
       await call('/api/corrections/requests',token,'POST',{reason,days:drafts.map(day=>({date:day.date,
         proposedIn:toUtc(day.date,day.proposedIn),proposedOut:toUtc(day.date,day.proposedOut)}))})
-      setReason('');setDrafts([empty()]);setMessage('Correction request submitted.');setReload(value=>value+1)
+      setReason('');setDrafts([empty()]);toast('Correction request submitted.');setMessage('');setReload(value=>value+1)
     } catch(error) {setMessage(explain(error))} finally {setBusy(false)}
   }
   async function decide(day:Day,decision:'APPROVE'|'REJECT') {
@@ -63,13 +65,13 @@ export default function CorrectionsPage() {
     try {
       await call(`/api/corrections/days/${day.dayId}/decision`,token,'POST',
         {decision,expectedRevision:day.revision,overrideReason:decisionReasons[day.dayId]||''})
-      setMessage(`${dayText(day.date)} ${decision==='APPROVE'?'approved':'rejected'}.`);setReload(value=>value+1)
+      toast(`${dayText(day.date)} ${decision==='APPROVE'?'approved':'rejected'}.`);setMessage('');setReload(value=>value+1)
     } catch(error) {setMessage(explain(error));setReload(value=>value+1)} finally {setBusy(false)}
   }
   const change=(index:number,field:keyof Draft,value:string)=>setDrafts(current=>current.map((item,i)=>i===index?{...item,[field]:value}:item))
   useEffect(()=>{if (needMfa) requireMfa()},[needMfa])
   return <section><h1>Attendance corrections</h1>
-    <p>Select up to three distinct IST dates per calendar month. Pending and approved dates use a slot; rejected dates release it.</p>
+    <p>Select up to {limit??'…'} distinct IST dates per calendar month. Pending and approved dates use a slot; rejected dates release it.</p>
     <form className="wide-form" onSubmit={submit}><h2>Request a correction</h2>
       {drafts.map((day,index)=><div className="date-row" key={index}>
         <label>IST date<input type="date" required value={day.date} onChange={event=>change(index,'date',event.target.value)}/></label>

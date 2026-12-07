@@ -15,6 +15,7 @@ const ERRORS: Record<string, string> = {
   invalid_file: "That file isn't a PDF, JPEG or PNG under 5 MB.", note_required: 'Add a short note.', invalid_type: 'Unknown document type.',
   not_pending: 'That document was already handled. Pull down to see it.', access_denied: "You can't do that.", forbidden: "You can't do that.",
   upload_failed: 'The upload did not finish. Try again.', invalid_expiry: 'Check the expiry date.', mfa_required: 'Sign in again with your security code.',
+  storage_unavailable: 'File uploads are not set up yet. Tell HR.',
 }
 export const docError = (e: unknown) => e instanceof ApiError ? ERRORS[e.code] ?? 'Something went wrong. Try again.' : 'Something went wrong. Try again.'
 

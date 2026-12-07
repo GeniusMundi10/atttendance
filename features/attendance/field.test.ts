@@ -112,6 +112,9 @@ test('field attendance: grants, punches, flags and review', {
     assert.equal((await fieldAccess(db, otherA.employeeId)).access, 'FIELD')
     const dated = await createGrant(db, adminA, { employeeId: emp, startsOn: day(0), endsOn: day(1) })
     assert.deepEqual(await fieldAccess(db, empA.employeeId), { grant: { id: dated.id, startsOn: day(0), endsOn: day(1) }, workType: 'OFFICE', access: 'FIELD' })
+    // Browser location is flagged for review; a non-boolean is refused
+    await assert.rejects(recordFieldPunch(db, otherA, fix({ browser: 'yes' })), status(400, 'invalid_request'))
+    assert.ok((await recordFieldPunch(db, otherA, fix({ action: 'IN', browser: true }))).flags.includes('BROWSER_LOCATION'))
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()

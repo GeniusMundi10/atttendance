@@ -1,11 +1,19 @@
-# Decisions needed before payroll calculations
+<!-- PURPOSE: Record how ELT settled the pay-affecting questions in the Attendance & Leave Policy and HR Flow workbook. -->
+# Payroll decisions (settled 7 Dec 2026)
 
-The Attendance and Leave Policy and HR flow workbook leave several pay-affecting rules open or in conflict. The examples below are illustrations only; no payroll behavior is activated from them.
+`features/reports` applies these; change them there and here together.
 
-1. **Late and short-hours deductions:** The policy says the first three occasions in a month are allowed, then each later occurrence is 0.25 absent day. The workbook describes the same late threshold. Example: 20 scheduled workdays, 4 late arrivals and 4 short-hours days. If each counter is independent, that is 2 × 0.25 = 0.5 absent day. If both share one monthly allowance, the 8 events produce 5 deductions = 1.25 days. Should late and short-hours have separate or shared three-event limits? Are qualifying corrections and approved field/remote days counted?
-2. **Short leave:** Policy: 8 hours total, max 2 hours at a time. Workbook: four 2-hour short leaves per month and classifies them as unpaid. Example: one 2-hour short leave in February leaves either 6 hours for the year/overall pool, or 6 hours for February and a fresh 8 hours in March under monthly reset. Confirm whether the allowance resets monthly, whether unused hours carry forward, and whether short leave is unpaid. If unpaid, confirm the payroll divisor (scheduled shift hours, actual working days, or another basis).
-3. **Partial-month paid-leave entitlement:** Policy grants one paid leave per month but says nothing about joining/leaving mid-month. Example: an employee starts on the 16th of a 30-day month. Should they receive a full 1-day credit, a prorated 0.5-day credit by calendar days, a workday-prorated fraction, or no credit until the next month? Confirm rounding and the treatment of a final partial month.
-4. **Holiday and weekly-off pay:** Workbook lists Sunday as weekly off and includes public holidays; policy does not define their payable-unit treatment. Example: an employee has 22 scheduled weekdays, 4 Sundays and 1 public holiday in a month, and takes 2 unpaid days. Should regular monthly pay count non-workdays as paid by default, and what divisor determines the 2-day deduction? If the employee works on a Sunday/public holiday, is there extra pay, a compensatory day, or ordinary attendance only?
-5. **Restricted-holiday eligibility conflict:** Policy grants one optional holiday per year. Workbook says one RH credit after completing three months of service. Example: a new employee takes Krishna Janmashtami before completing three months. Should they be eligible from their start date or only after the three-month service threshold? Confirm whether the annual one-day allowance resets by calendar year or service anniversary.
+1. **Late and short-hours deductions:** separate counters. Each allows three occasions a month; each later occasion is
+   0.25 day absent. Example: 4 late and 4 short-hours days = 0.25 + 0.25 = 0.5 day. Approved corrections count as the
+   corrected times. Late means check-in after 9:30 plus the shift's 10-minute grace.
+2. **Full and half day:** 9 h full, 4.5 h half. A day with 4.5–9 h is present and counts as a short-hours day; under
+   4.5 h is a half day (0.5 absent). A day with only one punch is absent until a correction is approved.
+3. **Short leave:** 8 hours a month (four 2-hour short leaves), at most 2 hours at a time; resets monthly, no carry
+   forward. It moves the late threshold and adds to worked time; no pay deduction of its own.
+4. **Optional holiday:** one a calendar year, on a restricted holiday, available after three months of service
+   (`access_employees.joined_on`; when HR has not set it, the wait is not applied).
+5. **Leave without pay:** only after the month's paid leave is used or reserved. One full LWP day is 1 absent day.
+6. **Holiday and weekly-off pay:** paid. Payable days = calendar days − total absent days.
 
-Until ELT confirms these choices, systems may record schedules, approvals and attendance facts, but must not translate these rules into salary deductions or payable units.
+Still open: partial-month paid-leave credit for joiners and leavers (everyone gets the full day today), and extra pay or
+compensatory off for working on a Sunday or holiday (shown on the report as worked, not paid extra).

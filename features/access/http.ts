@@ -44,7 +44,7 @@ export async function employeesAdminApi(request: Request, parts: string[]): Prom
   if (parts.length === 1 && post) {
     const id = uuid(parts[0]), d = await body(request)
     return run((tx, a) => updateEmployee(tx, a, id, { displayName: d.displayName, whatsappNumber: d.whatsappNumber,
-      workType: d.workType, department: d.department, jobTitle: d.jobTitle, birthDate: d.birthDate }))
+      workType: d.workType, department: d.department, jobTitle: d.jobTitle, birthDate: d.birthDate, joinedOn: d.joinedOn }))
   }
   if (parts.length === 2 && post && parts[1] === 'email') { const id = uuid(parts[0]), d = await body(request); return run((tx, a) => changeEmployeeEmail(tx, a, id, d.email)) }
   if (parts.length === 2 && post && parts[1] === 'active') { const id = uuid(parts[0]), d = await body(request); return run((tx, a) => setEmployeeActive(tx, a, id, { active: d.active, reason: d.reason })) }

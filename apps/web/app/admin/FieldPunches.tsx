@@ -13,7 +13,7 @@ type Punch = { punchId: string, employeeId: string, displayName: string, action:
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const FLAGS: Record<string, string> = { STALE_FIX: 'Old location', LOW_ACCURACY: 'Low accuracy', IMPOSSIBLE_JUMP: 'Impossible jump', REPEATED_FIX: 'Same spot repeated' }
+const FLAGS: Record<string, string> = { STALE_FIX: 'Old location', LOW_ACCURACY: 'Low accuracy', IMPOSSIBLE_JUMP: 'Impossible jump', REPEATED_FIX: 'Same spot repeated', BROWSER_LOCATION: 'Browser location (no fake-GPS check)' }
 
 export function FieldPunches() {
   const { token } = useAuth()

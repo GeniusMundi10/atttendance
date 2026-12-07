@@ -84,11 +84,15 @@ export async function startPhotoUpload(client: QueryClient, actor: Actor): Promi
 
 export async function confirmPhoto(client: QueryClient, actor: Actor): Promise<Profile> {
   const me = await self(client, actor)
+  // No row lock across the Storage call: every request's sign-in check reads this row FOR SHARE,
+  // so holding FOR UPDATE here froze the whole app for this person until the call ended.
   const row = (await client.query<{ photo_path: string | null, pending_photo_path: string | null }>(
-    'SELECT photo_path, pending_photo_path FROM access_employees WHERE id = $1 FOR UPDATE', [me.employeeId])).rows[0]
+    'SELECT photo_path, pending_photo_path FROM access_employees WHERE id = $1', [me.employeeId])).rows[0]
   if (!row?.pending_photo_path) throw new HttpError(409, 'no_pending_photo')
   await confirmUpload('profile-photos', row.pending_photo_path)
-  await client.query('UPDATE access_employees SET photo_path = pending_photo_path, pending_photo_path = NULL WHERE id = $1', [me.employeeId])
+  const done = await client.query('UPDATE access_employees SET photo_path = pending_photo_path, pending_photo_path = NULL WHERE id = $1 AND pending_photo_path = $2 AND photo_path IS NOT DISTINCT FROM $3 RETURNING id',
+    [me.employeeId, row.pending_photo_path, row.photo_path])
+  if (!done.rows.length) throw new HttpError(409, 'no_pending_photo')
   const profile = await profileOf(client, me.employeeId)
   // ponytail: removal is last and best-effort; a commit failure after it can orphan nothing worse than the old object.
   if (row.photo_path) await remove('profile-photos', [row.photo_path]).catch(() => {})

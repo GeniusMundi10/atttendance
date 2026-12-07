@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, cached, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
+import { toast } from '../Toast'
 
 export function PolicyEditor() {
   const { token } = useAuth()
@@ -21,7 +22,7 @@ export function PolicyEditor() {
   async function save() {
     try {
       const r = await api<{ version: number }>('/api/onboarding/policy', token, { method: 'POST', body: JSON.stringify({ body: text }) })
-      setVersion(r.version); setMessage(`Saved as version ${r.version}`)
+      setVersion(r.version); toast(`Saved as version ${r.version}`)
     } catch { setMessage('Could not save the policy.') }
   }
   return <div className="card">

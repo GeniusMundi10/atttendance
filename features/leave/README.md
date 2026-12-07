@@ -24,8 +24,13 @@ the balance; it is recorded only, with no salary effect. Every request needs a
 note (`note_required`), a date can hold only one non-rejected request
 (`date_already_requested`), and the latest decision reason is returned with each
 request so employees see why a request was rejected.
-See `PAYROLL-DECISIONS.md` for worked examples and the ELT decisions required
-before attendance deductions and payable units can be implemented.
+`migrations/003_policy.sql` adds the rest of the policy: `portion` (FULL, FIRST_HALF, SECOND_HALF) for paid and
+unpaid leave (a half paid day reserves 0.5), `SHORT` leave of 1–2 hours with 8 hours a month (`short_leave_limit`),
+and `OPTIONAL` holiday on a restricted holiday once a calendar year, from three months after `joined_on`
+(`not_restricted_holiday`, `optional_holiday_not_yet`, `optional_holiday_used`). Unpaid leave is refused while any paid
+leave is left this month (`paid_leave_available`). The balance also returns `shortHoursLeft`, `optionalHolidayLeft` and
+`optionalHolidayFrom`. `PAYROLL-DECISIONS.md` records how the open policy questions were settled; `features/reports`
+applies them.
 
 Managers can decide pending requests only for current assigned reports. Rejection
 requires a reason. HR and admins can change pending or decided requests with a

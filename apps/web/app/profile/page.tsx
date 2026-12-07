@@ -14,12 +14,10 @@ type Leave = { employeeId: string, workDate: string, leaveType: 'PAID' | 'UNPAID
 type Fix = { date: string, status: string }
 const istMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7)
 const longDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
-// Same server rule as submitCorrections: pending and approved dates use one of three monthly slots.
-const CORRECTION_LIMIT = 3
 
 export default function ProfilePage() {
   const { token, requireMfa } = useAuth()
-  const [data, setData] = useState<{ profile: Profile, present: number, paid: number, unpaid: number, fixes: number } | null>(null)
+  const [data, setData] = useState<{ profile: Profile, present: number, paid: number, unpaid: number, fixes: number, limit: number } | null>(null)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
   useOnRefresh(() => setReload(n => n + 1))
@@ -30,14 +28,14 @@ export default function ProfilePage() {
     api<Profile>('/api/profile/me', token, { signal }).then(profile => Promise.all([
       api<{ days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(profile.employeeId) + '/punches', token, { signal }),
       api<{ requests: Leave[] }>('/api/leave/requests', token, { signal }),
-      api<{ days: Fix[] }>('/api/corrections/requests?scope=mine', token, { signal }),
+      api<{ days: Fix[], limit: number }>('/api/corrections/requests?scope=mine', token, { signal }),
     ]).then(([punches, leave, fixes]) => {
       if (signal.aborted) return
       const mine = leave.requests.filter(r => r.employeeId === profile.employeeId && r.status === 'APPROVED' && r.workDate.startsWith(month))
       setData({
         profile, present: punches.days.filter(d => d.date.startsWith(month) && d.in).length,
         paid: mine.filter(r => r.leaveType === 'PAID').length, unpaid: mine.filter(r => r.leaveType === 'UNPAID').length,
-        fixes: fixes.days.filter(d => d.date.startsWith(month) && (d.status === 'PENDING' || d.status === 'APPROVED')).length,
+        fixes: fixes.days.filter(d => d.date.startsWith(month) && (d.status === 'PENDING' || d.status === 'APPROVED')).length, limit: fixes.limit,
       })
     })).catch(error => {
       if (signal.aborted) return
@@ -68,8 +66,9 @@ export default function ProfilePage() {
         <dl className="profile-facts">
           <dt>Days present</dt><dd>{data.present}</dd>
           <dt>Leave availed</dt><dd>{data.paid} paid · {data.unpaid} unpaid</dd>
-          <dt>Corrections used</dt><dd>{data.fixes} of {CORRECTION_LIMIT}</dd>
+          <dt>Corrections used</dt><dd>{data.fixes} of {data.limit}</dd>
         </dl>
+        <p><Link href="/report">Monthly report card</Link></p>
       </div>
       <div className="card">
         <h2>Documents</h2>

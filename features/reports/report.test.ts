@@ -1,0 +1,120 @@
+// PURPOSE: Check the monthly report card's policy rules (statuses, late and short-hours deductions, leave) without a database.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { buildMonth, type ApprovedLeave } from './report.ts'
+import type { EffectiveDay } from '../corrections/corrections.ts'
+import type { ScheduleDay } from '../schedule/schedule.ts'
+
+const SHIFT = 'general'
+// June 2026: the 1st is a Monday, Sundays are weekly offs, the 15th a holiday and the 26th a restricted holiday.
+function schedule(): ScheduleDay[] {
+  return Array.from({ length: 30 }, (_, i) => {
+    const date = `2026-06-${String(i + 1).padStart(2, '0')}`
+    const sunday = new Date(date + 'T00:00:00Z').getUTCDay() === 0
+    const kind = date === '2026-06-15' ? 'HOLIDAY' : sunday ? 'WEEKLY_OFF' : 'WORKING'
+    return { date, kind, weeklyOff: sunday, holidayName: kind === 'HOLIDAY' ? 'Holiday' : null,
+      restrictedHoliday: date === '2026-06-26' ? 'Moharram' : null, siteId: null, shiftId: SHIFT, shiftName: 'General Shift',
+      startTime: '09:30', requiredMinutes: 540, halfDayMinutes: 270 }
+  })
+}
+const at = (date: string, hhmm: string) => new Date(`${date}T${hhmm}:00+05:30`).toISOString()
+const punch = (date: string, inT: string | null, outT: string | null): EffectiveDay => ({ date,
+  in: inT ? { recordedAt: at(date, inT), source: 'PUNCH', punchId: 'p' } : null,
+  out: outT ? { recordedAt: at(date, outT), source: 'PUNCH', punchId: 'p' } : null })
+
+test('monthly report applies the attendance and leave policy', () => {
+  const effective = [
+    punch('2026-06-01', '09:30', '18:30'),           // 9 h, on time (grace 10 min)
+    punch('2026-06-02', '09:40', '18:45'),           // 9:40 is within grace: not late
+    ...['03', '04', '05', '06'].map(d => punch(`2026-06-${d}`, '09:45', '18:45')), // 4 lates, 9 h each
+    ...['08', '09', '10', '11'].map(d => punch(`2026-06-${d}`, '09:30', '17:30')), // 4 short-hours days (8 h)
+    punch('2026-06-12', '09:30', '13:00'),           // 3.5 h: half day
+    punch('2026-06-13', '09:30', null),              // missed punch
+    punch('2026-06-16', '11:30', '18:30'),           // 7 h + 2 h short leave: on time and full
+    punch('2026-06-17', '14:00', '18:30'),           // morning half paid leave, 4.5 h in the afternoon
+    punch('2026-06-14', '10:00', '14:00'),           // worked on a Sunday: still a weekly off
+  ]
+  const leave: ApprovedLeave[] = [
+    { workDate: '2026-06-16', leaveType: 'SHORT', portion: 'FULL', shortHours: 2 },
+    { workDate: '2026-06-17', leaveType: 'PAID', portion: 'FIRST_HALF', shortHours: null },
+    { workDate: '2026-06-18', leaveType: 'UNPAID', portion: 'FULL', shortHours: null },
+    { workDate: '2026-06-19', leaveType: 'UNPAID', portion: 'SECOND_HALF', shortHours: null }, // and no punches: both halves absent
+    { workDate: '2026-06-26', leaveType: 'OPTIONAL', portion: 'FULL', shortHours: null },
+  ]
+  const { days, totals } = buildMonth('2026-06', '2026-06-22', schedule(), effective, leave, new Map([[SHIFT, 10]]))
+  const s = (d: string) => days.find(x => x.date === `2026-06-${d}`)!
+  assert.equal(s('01').status, 'PRESENT'); assert.equal(s('02').late, false)
+  assert.equal(s('03').late, true); assert.equal(s('08').status, 'SHORT_HOURS')
+  assert.equal(s('12').status, 'HALF_DAY'); assert.equal(s('12').absentDays, 0.5)
+  assert.equal(s('13').status, 'MISSED_PUNCH'); assert.equal(s('13').absentDays, 1)
+  assert.equal(s('14').status, 'WEEKLY_OFF'); assert.equal(s('15').status, 'HOLIDAY')
+  assert.deepEqual([s('16').status, s('16').late], ['PRESENT', false])
+  assert.deepEqual([s('17').status, s('17').late, s('17').absentDays], ['HALF_PAID_LEAVE', false, 0])
+  assert.deepEqual([s('18').status, s('18').absentDays], ['UNPAID_LEAVE', 1])
+  assert.deepEqual([s('19').status, s('19').absentDays], ['HALF_UNPAID_LEAVE', 1])
+  assert.equal(s('20').status, 'ABSENT')
+  assert.equal(s('22').status, 'TODAY'); assert.equal(s('23').status, 'UPCOMING')
+  assert.equal(s('26').status, 'OPTIONAL_HOLIDAY')
+  assert.equal(totals.lateCount, 4); assert.equal(totals.lateDeduction, 0.25)          // 4 lates: one beyond the free three
+  assert.equal(totals.shortHoursDays, 4); assert.equal(totals.shortHoursDeduction, 0.25) // separate allowance of three
+  // Absent: 12th 0.5, 13th 1, 18th 1, 19th 1, 20th 1, plus 0.5 in deductions.
+  assert.equal(totals.totalAbsentDays, 5)
+  assert.equal(totals.payableDays, 25)
+  assert.equal(totals.weeklyOffs, 4); assert.equal(totals.holidays, 1); assert.equal(totals.paidLeave, 0.5)
+})
+
+test('report queries: own month with punches, a correction and leave; team totals for HR only', {
+  skip: !process.env.REPORTS_TEST_DATABASE_URL && 'Set REPORTS_TEST_DATABASE_URL for PostgreSQL test',
+}, async () => {
+  const { randomUUID } = await import('node:crypto')
+  const { readFile } = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  const { resolveAuthenticatedSubject, AccessDeniedError } = await import('../access/access.ts')
+  const { readMonthReport, readTeamMonth } = await import('./report.ts')
+  const pg = await import('pg')
+  const read = (p: string) => readFile(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
+  const schema = 'report_test_' + randomUUID().replaceAll('-', '')
+  const db = new pg.default.Client({ connectionString: process.env.REPORTS_TEST_DATABASE_URL })
+  await db.connect()
+  try {
+    await db.query(`CREATE SCHEMA "${schema}"`)
+    await db.query(`SET search_path TO "${schema}"`)
+    for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/008_joined_on',
+      'attendance/migrations/001_punches', 'corrections/migrations/001_corrections', 'leave/migrations/001_paid_leave',
+      'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'schedule/migrations/001_schedule',
+      'schedule/migrations/003_grace', 'schedule/migrations/005_policy_day']) await db.query(await read(`../${f}.sql`))
+    const [emp, hr, device, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+    await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Office'])
+    for (const [id, name] of [[emp, 'Asha'], [hr, 'Hema']]) {
+      await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)', [id, name])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', id, id])
+    }
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')", [hr])
+    const as = (id: string, aal = 'aal1') => resolveAuthenticatedSubject(db, { authProvider: 'issuer', authSubject: id, aal })
+    // 2026-06-01 (Monday): 9:45 in (late), no out, fixed by an approved correction to 18:45. 2026-06-02: paid leave.
+    await db.query(`INSERT INTO attendance_punches(punch_id,request_id,device_id,challenge_id,proof_digest,employee_id,site_id,action,recorded_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'IN','2026-06-01T04:15:00Z')`, [randomUUID(), randomUUID(), device, randomUUID(), '0'.repeat(64), emp, site])
+    const req = randomUUID()
+    await db.query('INSERT INTO correction_requests(request_id,employee_id,reason) VALUES ($1,$2,$3)', [req, emp, 'Forgot'])
+    await db.query(`INSERT INTO correction_days(day_id,request_id,employee_id,work_date,proposed_out_at,status,decided_by,decision_reason,decided_at)
+      VALUES ($1,$2,$3,'2026-06-01','2026-06-01T13:15:00Z','APPROVED',$4,'Checked',now())`, [randomUUID(), req, emp, hr])
+    await db.query(`INSERT INTO leave_balances(employee_id,month_start) VALUES ($1,'2026-06-01')`, [emp])
+    await db.query(`INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,'2026-06-02')`, [emp])
+    await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note) VALUES ($1,$2,'2026-06-01','2026-06-02','APPROVED','x')`, [randomUUID(), emp])
+
+    const mine = await readMonthReport(db, await as(emp), { employeeId: emp, month: '2026-06' })
+    const d1 = mine.days.find(d => d.date === '2026-06-01')!
+    assert.deepEqual([d1.status, d1.late, d1.workedMinutes], ['PRESENT', true, 540])
+    assert.equal(mine.days.find(d => d.date === '2026-06-02')!.status, 'PAID_LEAVE')
+    assert.equal(mine.days.length, 30)
+    await assert.rejects(readMonthReport(db, await as(emp), { employeeId: hr, month: '2026-06' }), AccessDeniedError)
+    await assert.rejects(readMonthReport(db, await as(emp), { employeeId: emp, month: '2026-13' }), (e: unknown) => (e as { code?: string }).code === 'invalid_month')
+    assert.equal((await readTeamMonth(db, await as(emp), { month: '2026-06' })).length, 1)
+    const team = await readTeamMonth(db, await as(hr, 'aal2'), { month: '2026-06' })
+    assert.deepEqual(team.map(r => r.displayName), ['Asha', 'Hema'])
+    assert.equal(team[0]!.totals.lateCount, 1)
+  } finally {
+    await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
+    await db.end()
+  }
+})

@@ -5,8 +5,16 @@ import { ApiError, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { nextAction } from './FieldCard'
 import './field.css'
+import { toast } from '../Toast'
 
 type Fix = { latitude: number, longitude: number, accuracyM: number, fixAt: string, mock: boolean }
+const BROWSER_ERRORS = ['', 'permission_denied', 'location_off', 'location_timeout']
+/** Fallback outside the ELT app (or an older app build): the browser's own location, flagged for review by the server. */
+const browserFix = () => new Promise<Fix>((done, fail) => navigator.geolocation
+  ? navigator.geolocation.getCurrentPosition(
+    p => done({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracyM: p.coords.accuracy, fixAt: new Date(p.timestamp).toISOString(), mock: false }),
+    e => fail(BROWSER_ERRORS[e.code] ?? 'location_timeout'), { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 })
+  : fail('location_off'))
 type Plugin = { current(): Promise<Fix> }
 type Punch = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
 type Grant = { startsOn: string, endsOn: string }
@@ -15,7 +23,7 @@ type Access = 'FIELD' | 'WFH' | null
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const locationErrors: Record<string, string> = {
-  permission_denied: 'Allow location for the ELT app in your phone settings, then try again.',
+  permission_denied: 'Allow location for this app in your phone settings, then try again.',
   location_off: 'Turn on location on your phone, then try again.',
   location_timeout: 'Could not get your location. Move to an open area and try again.',
 }
@@ -26,7 +34,6 @@ export default function Page() {
   const [access, setAccess] = useState<Access | undefined>(undefined)
   const [punches, setPunches] = useState<Punch[]>([])
   const [message, setMessage] = useState('')
-  const [receipt, setReceipt] = useState('')
   const [next, setNext] = useState<'IN' | 'OUT'>('IN')
   const [busy, setBusy] = useState(false)
   const [n, setN] = useState(0)
@@ -44,21 +51,20 @@ export default function Page() {
   }, [token, n])
 
   async function go() {
-    setMessage(''); setReceipt('')
+    setMessage('')
     const plugin = (window as unknown as { Capacitor?: { Plugins?: { EltLocation?: Plugin } } }).Capacitor?.Plugins?.EltLocation
-    if (!plugin) return setMessage('Open the ELT app on your phone to mark field attendance.')
     setBusy(true)
     try {
       let fix: Fix
-      try { fix = await plugin.current() } catch (e) {
+      try { fix = plugin ? await plugin.current() : await browserFix() } catch (e) {
         return setMessage(locationErrors[String(e instanceof Error ? e.message : e)] ?? 'Could not get your location. Try again.')
       }
       if (fix.mock) return setMessage('Turn off mock location apps, then try again.')
       if (retry.current?.action !== next) retry.current = { action: next, id: crypto.randomUUID() }
       const r = await api<{ receipt: { recordedAt: string } }>('/api/field/punches', token, { method: 'POST', body: JSON.stringify({
-        requestId: retry.current!.id, action: next, latitude: fix.latitude, longitude: fix.longitude, accuracyM: fix.accuracyM, fixAt: fix.fixAt, mock: false }) })
+        requestId: retry.current!.id, action: next, latitude: fix.latitude, longitude: fix.longitude, accuracyM: fix.accuracyM, fixAt: fix.fixAt, mock: false, browser: !plugin }) })
       retry.current = null
-      setReceipt(`Checked ${next === 'IN' ? 'in' : 'out'} at ${clock.format(new Date(r.receipt.recordedAt))}.`)
+      toast(`Checked ${next === 'IN' ? 'in' : 'out'} at ${clock.format(new Date(r.receipt.recordedAt))}.`)
       setN(v => v + 1)
     } catch (e) {
       if (!(e instanceof ApiError)) return setMessage('Could not record your attendance. Try again.')
@@ -81,7 +87,6 @@ export default function Page() {
       : <div className="card">
         {grant && <p className="muted">Allowed {day.format(new Date(grant.startsOn + 'T00:00:00+05:30'))} to {day.format(new Date(grant.endsOn + 'T00:00:00+05:30'))}.</p>}
         <button type="button" className="field-big" disabled={busy} onClick={() => void go()}>{busy ? 'Getting location…' : next === 'IN' ? 'Check in here' : 'Check out here'}</button>
-        {receipt && <p role="status"><strong>{receipt}</strong></p>}
         {message && <p className="form-error" role="alert">{message}</p>}
       </div>}
     {access && <><h2>Today</h2>

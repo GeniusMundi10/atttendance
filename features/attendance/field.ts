@@ -54,8 +54,8 @@ export async function fieldAccess(db: QueryClient, employeeId: string): Promise<
 }
 
 export async function recordFieldPunch(db: QueryClient, actor: Actor, input: Record<string, unknown>): Promise<{ receipt: PunchReceipt; flags: string[] }> {
-  const { requestId, action, mock } = input
-  if (typeof requestId !== 'string' || !UUID.test(requestId) || (action !== 'IN' && action !== 'OUT') || typeof mock !== 'boolean') throw invalid()
+  const { requestId, action, mock, browser = false } = input
+  if (typeof requestId !== 'string' || !UUID.test(requestId) || (action !== 'IN' && action !== 'OUT') || typeof mock !== 'boolean' || typeof browser !== 'boolean') throw invalid()
   const latitude = num(input.latitude, -90, 90), longitude = num(input.longitude, -180, 180)
   const accuracyM = num(input.accuracyM, 0, Number.MAX_VALUE)
   if (typeof input.fixAt !== 'string' || Number.isNaN(Date.parse(input.fixAt))) throw invalid()
@@ -79,6 +79,8 @@ export async function recordFieldPunch(db: QueryClient, actor: Actor, input: Rec
        JOIN attendance_punches p ON p.punch_id = f.punch_id
       WHERE p.employee_id = $1 AND p.punch_id <> $2 ORDER BY p.sequence DESC LIMIT 5`, [actor.employeeId, receipt.punchId])).rows
   const flags: string[] = []
+  // Browser location (outside the ELT app, or an app build without EltLocation) cannot detect fake-GPS apps.
+  if (browser) flags.push('BROWSER_LOCATION')
   if (age > 120 || age < -30) flags.push('STALE_FIX')
   if (accuracyM > 200) flags.push('LOW_ACCURACY')
   const last = prev[0]

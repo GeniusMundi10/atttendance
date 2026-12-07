@@ -4,9 +4,17 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { AccessMfaRequiredError, type Actor } from '../access/access.ts';
-import { CorrectionError, createCorrectionRequest, decideCorrectionDay, listCorrectionDays, listEffectiveDays } from './corrections.ts';
+import { CorrectionError, correctionLimit, createCorrectionRequest, decideCorrectionDay, listCorrectionDays, listEffectiveDays } from './corrections.ts';
 
 const databaseUrl = process.env.CORRECTIONS_TEST_DATABASE_URL;
+test('the monthly correction limit is set by CORRECTION_MONTHLY_LIMIT and defaults to 3', () => {
+  const before = process.env.CORRECTION_MONTHLY_LIMIT;
+  try {
+    delete process.env.CORRECTION_MONTHLY_LIMIT; assert.equal(correctionLimit(), 3);
+    process.env.CORRECTION_MONTHLY_LIMIT = '5'; assert.equal(correctionLimit(), 5);
+    process.env.CORRECTION_MONTHLY_LIMIT = 'many'; assert.throws(correctionLimit);
+  } finally { if (before === undefined) delete process.env.CORRECTION_MONTHLY_LIMIT; else process.env.CORRECTION_MONTHLY_LIMIT = before; }
+});
 test('corrections reserve three IST dates and preserve an auditable effective view', {
   skip: databaseUrl ? false : 'Set CORRECTIONS_TEST_DATABASE_URL to a dedicated PostgreSQL test database',
 }, async () => {

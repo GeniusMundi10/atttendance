@@ -6,6 +6,7 @@ import { Avatar } from '../Avatar'
 import { useOnRefresh } from '../PullToRefresh'
 import type { Profile } from '../../../../features/access/profile.ts'
 import '../profile/profile.css'
+import { toast } from '../Toast'
 
 type Status = { displayName: string, registered: boolean, approvalPending: boolean, reregistrationRequested: boolean, employeeCode: string | null }
 const labels: Record<string, string> = {
@@ -23,7 +24,7 @@ async function shrink(file: File): Promise<Blob> {
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   return new Promise((done, fail) => canvas.toBlob(blob => blob ? done(blob) : fail(Error('encode')), 'image/jpeg', 0.85))
 }
-const photoErrors: Record<string, string> = { invalid_file: 'That photo is too large or not a JPEG or PNG image.', no_pending_photo: 'Try again.' }
+const photoErrors: Record<string, string> = { invalid_file: 'That photo is too large or not a JPEG or PNG image.', no_pending_photo: 'Try again.', storage_unavailable: 'Photo uploads are not set up yet. Tell HR.' }
 
 export default function SettingsPage() {
   const { token, email, signOut, requireMfa } = useAuth()
@@ -60,6 +61,7 @@ export default function SettingsPage() {
       const put = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob })
       if (!put.ok) throw new ApiError('upload_failed', {})
       setProfile(await api<Profile>('/api/profile/me/photo/confirm', token, { method: 'POST', body: '{}' }))
+      toast('Photo updated.')
     } catch (error) { setProfileMessage(error instanceof ApiError && photoErrors[error.code] || 'Could not update the photo. Try again.') } finally { setBusy(false); setUploading(false) }
   }
   async function requestReregistration(event: FormEvent) {
@@ -68,7 +70,7 @@ export default function SettingsPage() {
     setBusy(true)
     try {
       await api('/api/me/face-enrollment/reregistration', token, { method: 'POST', body: JSON.stringify({ requestId: crypto.randomUUID(), reason: reason.trim() }) })
-      setReason(''); setMessage('Request sent. Once HR resets your face, get a new code on the Home screen.'); setReload(n => n + 1)
+      setReason(''); toast('Request sent. Once HR resets your face, get a new code on the Home screen.'); setReload(n => n + 1)
     } catch (error) { setMessage(error instanceof ApiError && labels[error.code] ? labels[error.code]! : 'Could not send the request. Try again.') } finally { setBusy(false) }
   }
   return <section>

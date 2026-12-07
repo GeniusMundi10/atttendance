@@ -33,6 +33,7 @@ test('confirmUpload accepts a small PNG photo', async () => {
     assert.equal(await confirmUpload('profile-photos', 'e/a b.img'), 'png')
     assert.equal(s.calls.length, 1)
     assert.equal(s.calls[0].url, 'https://synthetic.test/storage/v1/object/authenticated/profile-photos/e/a%20b.img')
+    assert.ok(s.calls[0].init.signal, 'Storage calls run inside DB transactions and must time out')
   } finally { s.restore() }
 })
 
