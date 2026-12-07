@@ -11,7 +11,7 @@ export const FREE_OCCASIONS = 3, DEDUCTION_PER_OCCASION = 0.25
 
 export type DayStatus = 'PRESENT' | 'SHORT_HOURS' | 'HALF_DAY' | 'ABSENT' | 'MISSED_PUNCH' | 'PAID_LEAVE' | 'UNPAID_LEAVE'
   | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED'
-export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null }
+export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null, shortStart: string | null }
 export type ReportDay = {
   date: string, status: DayStatus, holidayName: string | null, in: string | null, out: string | null,
   workedMinutes: number | null, late: boolean, shortHours: boolean, shortLeaveHours: number, absentDays: number
@@ -32,7 +32,8 @@ const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
  * - half-day leave covers half; the other half needs 4.5 h of work, otherwise that half is absent;
  * - both punches: 4.5 h or more is present, and under 9 h is also a short-hours occasion; under 4.5 h is a half day;
  * - one punch only: missed punch, absent until a correction is approved; no punch: absent;
- * - late when check-in is after shift start + grace; short leave hours extend both the start and the worked time.
+ * - late when check-in is after shift start + grace; short leave hours always add to worked time, and move the late cut-off only when the
+ *   leave starts at or before shift start (or has no start time: older requests).
  * Holidays and weekly offs are never absent. Restricted holidays are working days unless an optional holiday is approved.
  */
 export function buildMonth(month: string, today: string, schedule: ScheduleDay[], effective: EffectiveDay[],
@@ -55,8 +56,9 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     if (s.date === today && !(inAt && outAt)) return { ...day, status: 'TODAY' }
     const half = l && l.leaveType !== 'SHORT' ? l : null
     const extra = day.shortLeaveHours * 60
+    const lateExtra = l?.leaveType === 'SHORT' && l.shortStart !== null && clockMinutes(l.shortStart) > clockMinutes(s.startTime) ? 0 : extra
     // Arriving in the afternoon after a morning half-day leave is not late.
-    day.late = !!inAt && half?.portion !== 'FIRST_HALF' && istMinutes(inAt) > clockMinutes(s.startTime) + (graceByShift.get(s.shiftId ?? '') ?? 0) + extra
+    day.late = !!inAt && half?.portion !== 'FIRST_HALF' && istMinutes(inAt) > clockMinutes(s.startTime) + (graceByShift.get(s.shiftId ?? '') ?? 0) + lateExtra
     const worked = day.workedMinutes === null ? null : day.workedMinutes + extra
     if (half) {
       const leavePart = half.leaveType === 'UNPAID' ? 0.5 : 0
@@ -97,12 +99,12 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
   const grace = new Map((await client.query<{ id: string, grace_minutes: number }>('SELECT id, grace_minutes FROM schedule_shifts')).rows.map(r => [r.id, Number(r.grace_minutes)]))
   const ids = people.map(p => p.id)
   const effective = await listEffectiveDaysByEmployee(client, ids, { from, to })
-  const leave = (await client.query<{ employee_id: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null }>(
-    `SELECT employee_id, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours FROM leave_requests
+  const leave = (await client.query<{ employee_id: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
+    `SELECT employee_id, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
       WHERE status = 'APPROVED' AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
   const out: MonthReport[] = []
   for (const p of people) {
-    const mine = leave.filter(l => l.employee_id === p.id).map(l => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours }))
+    const mine = leave.filter(l => l.employee_id === p.id).map(l => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
     const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], mine, grace)
     out.push({ employeeId: p.id, employeeCode: p.code, displayName: p.name, month, ...built })
   }

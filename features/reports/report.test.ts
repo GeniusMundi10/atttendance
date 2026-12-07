@@ -22,6 +22,17 @@ const punch = (date: string, inT: string | null, outT: string | null): Effective
   in: inT ? { recordedAt: at(date, inT), source: 'PUNCH', punchId: 'p' } : null,
   out: outT ? { recordedAt: at(date, outT), source: 'PUNCH', punchId: 'p' } : null })
 
+test('short leave moves the late cut-off only when it starts at or before shift start', () => {
+  const run = (shortStart: string | null, inT: string) => {
+    const leave: ApprovedLeave[] = [{ workDate: '2026-06-01', leaveType: 'SHORT', portion: 'FULL', shortHours: 2, shortStart }]
+    return buildMonth('2026-06', '2026-06-22', schedule(), [punch('2026-06-01', inT, '20:45')], leave, new Map([[SHIFT, 10]])).days[0]!
+  }
+  assert.equal(run('09:30', '11:30').late, false)   // starts at shift start: excused within its hours
+  assert.equal(run('14:00', '11:30').late, true)    // mid-day: does not excuse a late check-in
+  assert.equal(run('14:00', '11:30').workedMinutes, 555) // punched time stays raw; the 2 h count towards worked time
+  assert.equal(run(null, '11:30').late, false)      // older request without a time: old behaviour
+})
+
 test('monthly report applies the attendance and leave policy', () => {
   const effective = [
     punch('2026-06-01', '09:30', '18:30'),           // 9 h, on time (grace 10 min)
@@ -35,11 +46,11 @@ test('monthly report applies the attendance and leave policy', () => {
     punch('2026-06-14', '10:00', '14:00'),           // worked on a Sunday: still a weekly off
   ]
   const leave: ApprovedLeave[] = [
-    { workDate: '2026-06-16', leaveType: 'SHORT', portion: 'FULL', shortHours: 2 },
-    { workDate: '2026-06-17', leaveType: 'PAID', portion: 'FIRST_HALF', shortHours: null },
-    { workDate: '2026-06-18', leaveType: 'UNPAID', portion: 'FULL', shortHours: null },
-    { workDate: '2026-06-19', leaveType: 'UNPAID', portion: 'SECOND_HALF', shortHours: null }, // and no punches: both halves absent
-    { workDate: '2026-06-26', leaveType: 'OPTIONAL', portion: 'FULL', shortHours: null },
+    { workDate: '2026-06-16', leaveType: 'SHORT', portion: 'FULL', shortHours: 2, shortStart: null },
+    { workDate: '2026-06-17', leaveType: 'PAID', portion: 'FIRST_HALF', shortHours: null, shortStart: null },
+    { workDate: '2026-06-18', leaveType: 'UNPAID', portion: 'FULL', shortHours: null, shortStart: null },
+    { workDate: '2026-06-19', leaveType: 'UNPAID', portion: 'SECOND_HALF', shortHours: null, shortStart: null }, // and no punches: both halves absent
+    { workDate: '2026-06-26', leaveType: 'OPTIONAL', portion: 'FULL', shortHours: null, shortStart: null },
   ]
   const { days, totals } = buildMonth('2026-06', '2026-06-22', schedule(), effective, leave, new Map([[SHIFT, 10]]))
   const s = (d: string) => days.find(x => x.date === `2026-06-${d}`)!
@@ -81,7 +92,7 @@ test('report queries: own month with punches, a correction and leave; team total
     await db.query(`SET search_path TO "${schema}"`)
     for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/008_joined_on',
       'attendance/migrations/001_punches', 'corrections/migrations/001_corrections', 'leave/migrations/001_paid_leave',
-      'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'schedule/migrations/001_schedule',
+      'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'leave/migrations/004_leave_more', 'schedule/migrations/001_schedule',
       'schedule/migrations/003_grace', 'schedule/migrations/005_policy_day']) await db.query(await read(`../${f}.sql`))
     const [emp, hr, device, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Office'])
@@ -101,11 +112,18 @@ test('report queries: own month with punches, a correction and leave; team total
     await db.query(`INSERT INTO leave_balances(employee_id,month_start) VALUES ($1,'2026-06-01')`, [emp])
     await db.query(`INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,'2026-06-02')`, [emp])
     await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note) VALUES ($1,$2,'2026-06-01','2026-06-02','APPROVED','x')`, [randomUUID(), emp])
+    // 2026-06-03: 11:30 in, a 2 h short leave starting 09:30 (stored short_start) excuses it.
+    await db.query(`INSERT INTO attendance_punches(punch_id,request_id,device_id,challenge_id,proof_digest,employee_id,site_id,action,recorded_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'IN','2026-06-03T06:00:00Z')`, [randomUUID(), randomUUID(), device, randomUUID(), '0'.repeat(64), emp, site])
+    await db.query(`INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,'2026-06-03')`, [emp])
+    await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours,short_start)
+      VALUES ($1,$2,'2026-06-01','2026-06-03','APPROVED','x','SHORT',2,'09:30')`, [randomUUID(), emp])
 
     const mine = await readMonthReport(db, await as(emp), { employeeId: emp, month: '2026-06' })
     const d1 = mine.days.find(d => d.date === '2026-06-01')!
     assert.deepEqual([d1.status, d1.late, d1.workedMinutes], ['PRESENT', true, 540])
     assert.equal(mine.days.find(d => d.date === '2026-06-02')!.status, 'PAID_LEAVE')
+    assert.equal(mine.days.find(d => d.date === '2026-06-03')!.late, false)
     assert.equal(mine.days.length, 30)
     await assert.rejects(readMonthReport(db, await as(emp), { employeeId: hr, month: '2026-06' }), AccessDeniedError)
     await assert.rejects(readMonthReport(db, await as(emp), { employeeId: emp, month: '2026-13' }), (e: unknown) => (e as { code?: string }).code === 'invalid_month')
