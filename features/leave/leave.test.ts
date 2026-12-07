@@ -5,11 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { AccessMfaRequiredError, resolveAuthenticatedSubject } from '../access/access.ts'
-import { applyForPaidLeave, decidePaidLeave, getLeaveBalance, LeaveError, listLeaveRequests } from './leave.ts'
+import { applyForPaidLeave, attachmentDownloadUrl, attachmentUploadUrl, confirmAttachment, decidePaidLeave, getLeaveBalance, LeaveError, listLeaveRequests } from './leave.ts'
 
 test('monthly paid day is reserved once and only scoped actors decide it',{
   skip: !process.env.LEAVE_TEST_DATABASE_URL && 'Set LEAVE_TEST_DATABASE_URL for PostgreSQL test',
-},async t=>{
+},async ()=>{
   const pg=await import('pg')
   const schema='leave_test_'+randomUUID().replaceAll('-','')
   const clients=[new pg.default.Client({connectionString:process.env.LEAVE_TEST_DATABASE_URL}),
@@ -24,10 +24,9 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const scheduleSql=await readFile(fileURLToPath(new URL('../schedule/migrations/001_schedule.sql',import.meta.url)),'utf8')
     const leaveTypeSql=await readFile(fileURLToPath(new URL('./migrations/002_leave_type.sql',import.meta.url)),'utf8')
     await a.query(accessSql);await a.query(leaveSql);await a.query(leaveTypeSql);await a.query(scheduleSql)
-    for (const f of ['../access/migrations/008_joined_on.sql','./migrations/003_policy.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    for (const f of ['../access/migrations/008_joined_on.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)
-    if (next.slice(0,7)!==today.slice(0,7)) {t.skip('No future date remains in current month');return}
     const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID(),admin=randomUUID()
     for (const [id,name] of [[employee,'Employee'],[manager,'Manager'],[stranger,'Stranger'],[hr,'HR'],[admin,'Admin']]) {
       await a.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)',[id,name])
@@ -127,15 +126,15 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     await apply({workDate:d2,leaveType:'PAID',portion:'SECOND_HALF'})
     await tx(a,()=>decidePaidLeave(a,adminActor,{id:half.id,decision:'APPROVE',reason:'Approved'}))
     assert.deepEqual(await getLeaveBalance(a,me),{month:today.slice(0,7),credit:1,available:0,reserved:0.5,used:0.5,shortHoursLeft:8,optionalHolidayLeft:1,optionalHolidayFrom:null})
-    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:1,portion:'FIRST_HALF'}),code('invalid_portion'))
-    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:3}),code('invalid_short_hours'))
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:1,shortStart:'10:00',portion:'FIRST_HALF'}),code('invalid_portion'))
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:3,shortStart:'10:00'}),code('invalid_short_hours'))
     // Six of the month's eight hours are already taken.
     await a.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)',[policy,monthStart])
     for (let i=0;i<3;i++) await a.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours)
       VALUES ($1,$2,$3,$3,'APPROVED','x','SHORT',2)`,[randomUUID(),policy,monthStart])
-    await apply({workDate:d3,leaveType:'SHORT',shortHours:2})
+    await apply({workDate:d3,leaveType:'SHORT',shortHours:2,shortStart:'10:00'})
     assert.equal((await getLeaveBalance(a,me)).shortHoursLeft,0)
-    await assert.rejects(apply({workDate:d4,leaveType:'SHORT',shortHours:1}),code('short_leave_limit'))
+    await assert.rejects(apply({workDate:d4,leaveType:'SHORT',shortHours:1,shortStart:'10:00'}),code('short_leave_limit'))
     await apply({workDate:d4,leaveType:'UNPAID'})
     // Optional holiday: restricted dates only, three months after joining, once a year.
     await assert.rejects(apply({workDate:d5,leaveType:'OPTIONAL'}),code('not_restricted_holiday'))
@@ -157,5 +156,124 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     await Promise.all(clients.map(c=>c.query('RESET search_path').catch(()=>{})))
     await a.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
     await Promise.all(clients.map(c=>c.end()))
+  }
+})
+
+test('ranges, short-leave start, batch decisions and attachments',{
+  skip: !process.env.LEAVE_TEST_DATABASE_URL && 'Set LEAVE_TEST_DATABASE_URL for PostgreSQL test',
+},async ()=>{
+  const pg=await import('pg')
+  const schema='leave_more_'+randomUUID().replaceAll('-','')
+  const a=new pg.default.Client({connectionString:process.env.LEAVE_TEST_DATABASE_URL})
+  await a.connect()
+  const realFetch=globalThis.fetch, env={url:process.env.NEXT_PUBLIC_SUPABASE_URL,key:process.env.SUPABASE_SECRET_KEY}
+  try {
+    await a.query(`CREATE SCHEMA "${schema}"`)
+    await a.query(`SET search_path TO "${schema}"`)
+    for (const f of ['../access/migrations/001_access.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
+      '../access/migrations/008_joined_on.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql'])
+      await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
+    const add=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
+    const dow=(d:string)=>new Date(d+'T00:00:00Z').getUTCDay()
+    const workday=(d:string)=>{while(dow(d)===0)d=add(d,1);return d}
+    const person=async(name:string)=>{
+      const id=randomUUID()
+      await a.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)',[id,name])
+      await a.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)',['issuer',id,id])
+      return {id,actor:await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:id})}
+    }
+    const emp=await person('Emp'), mgr=await person('Mgr'), other=await person('Other')
+    await a.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)',[mgr.id,emp.id])
+    async function tx<T>(work:()=>Promise<T>):Promise<T> {
+      await a.query('BEGIN')
+      try {const r=await work();await a.query('COMMIT');return r}
+      catch(error) {await a.query('ROLLBACK');throw error}
+    }
+    const code=(c:string)=>(error:unknown)=>error instanceof LeaveError && error.code===c
+    const apply=(input:Record<string,unknown>&{workDate:string})=>tx(()=>applyForPaidLeave(a,emp.actor,{note:'Reason',...input}))
+    // A 10-day range that runs over the next month end whenever it can (31 Dec -> Jan in December).
+    const nextMonth=add(today.slice(0,7)+'-28',5).slice(0,7)+'-01'
+    const start=add(nextMonth,-4)>today?add(nextMonth,-4):add(today,1), end=add(start,9)
+
+    await assert.rejects(apply({workDate:today,leaveType:'PAID'}),code('date_out_of_window'))
+    await assert.rejects(apply({workDate:add(today,61),leaveType:'PAID'}),code('date_out_of_window'))
+    await assert.rejects(apply({workDate:start,toDate:end,leaveType:'PAID'}),code('range_only_unpaid'))
+    await assert.rejects(apply({workDate:start,toDate:end,leaveType:'UNPAID',portion:'FIRST_HALF'}),code('invalid_portion'))
+    await assert.rejects(apply({workDate:add(today,1),toDate:add(today,32),leaveType:'UNPAID'}),code('range_too_long'))
+    await assert.rejects(apply({workDate:add(today,50),toDate:add(today,61),leaveType:'UNPAID'}),code('date_out_of_window'))
+    let sunday=add(today,1); while (dow(sunday)!==0) sunday=add(sunday,1)
+    await assert.rejects(apply({workDate:sunday,leaveType:'UNPAID'}),code('not_scheduled_work_date'))
+    await assert.rejects(apply({workDate:sunday,toDate:sunday,leaveType:'UNPAID'}),code('not_scheduled_work_date'))
+
+    const expected:string[]=[]
+    for (let d=start;d<=end;d=add(d,1)) if (dow(d)!==0) expected.push(d)
+    const months=[...new Set(expected.map(d=>d.slice(0,7)+'-01'))]
+    // Paid-first, month by month: refused until every month touched has its paid day reserved.
+    for (const m of months) {
+      await assert.rejects(apply({workDate:start,toDate:end,leaveType:'UNPAID'}),code('paid_leave_available'))
+      await a.query(`INSERT INTO leave_balances(employee_id,month_start,reserved) VALUES ($1,$2,1) ON CONFLICT (employee_id,month_start) DO UPDATE SET reserved=1`,[emp.id,m])
+    }
+    const batch=await apply({workDate:start,toDate:end,leaveType:'UNPAID'})
+    assert.deepEqual(batch.days,expected)
+    assert.ok(batch.batchId)
+    const rows=await a.query("SELECT to_char(work_date,'YYYY-MM-DD') AS d,to_char(month_start,'YYYY-MM-DD') AS m FROM leave_requests WHERE batch_id=$1 ORDER BY work_date",[batch.batchId])
+    assert.deepEqual(rows.rows.map(r=>r.d),expected)
+    assert.ok(rows.rows.every(r=>r.m===r.d.slice(0,7)+'-01'))
+    await assert.rejects(apply({workDate:expected[2]!,leaveType:'UNPAID'}),code('date_already_requested'))
+    await assert.rejects(apply({workDate:add(start,-1),toDate:add(start,1),leaveType:'UNPAID'}),code('date_already_requested'))
+
+    // Batch decision: one call on any row decides every row, with a history row each.
+    const listed=(await listLeaveRequests(a,mgr.actor)).filter(r=>r.batchId===batch.batchId)
+    assert.equal(listed.length,expected.length)
+    await tx(()=>decidePaidLeave(a,mgr.actor,{id:listed[3]!.id,decision:'APPROVE'}))
+    assert.ok((await listLeaveRequests(a,mgr.actor)).filter(r=>r.batchId===batch.batchId).every(r=>r.status==='APPROVED'))
+    assert.equal((await a.query('SELECT count(*)::int AS n FROM leave_decisions WHERE request_id IN (SELECT id FROM leave_requests WHERE batch_id=$1)',[batch.batchId])).rows[0].n,expected.length)
+
+    // Short leave must sit inside the 9:30-18:30 shift and needs a start time.
+    const sm=await person('Short')
+    const shortDay=workday(add(today,2))
+    const sapply=(input:Record<string,unknown>)=>tx(()=>applyForPaidLeave(a,sm.actor,{workDate:shortDay,note:'Dentist',leaveType:'SHORT',shortHours:2,...input}))
+    await assert.rejects(sapply({}),code('invalid_short_start'))
+    await assert.rejects(sapply({shortStart:'9:5'}),code('invalid_short_start'))
+    await assert.rejects(sapply({shortStart:'09:00'}),code('short_outside_shift'))
+    await assert.rejects(sapply({shortStart:'17:00'}),code('short_outside_shift'))
+    await sapply({shortStart:'16:30'})
+    assert.equal((await listLeaveRequests(a,sm.actor)).find(r=>r.leaveType==='SHORT')?.shortStart,'16:30')
+
+    // Attachments, with Storage stubbed.
+    process.env.NEXT_PUBLIC_SUPABASE_URL='https://synthetic.test'; process.env.SUPABASE_SECRET_KEY='synthetic-key'
+    globalThis.fetch=(async (url:string,init:RequestInit)=>{
+      if (url.includes('/object/upload/sign/')) return new Response(JSON.stringify({url:'/object/upload/sign/leave-attachments/p?token=t'}))
+      if (url.includes('/object/sign/')) return new Response(JSON.stringify({signedURL:'/object/sign/leave-attachments/p?token=t'}))
+      if (init.method==='GET') return new Response(new TextEncoder().encode('%PDF-1.7'),{status:206,headers:{'content-range':'bytes 0-7/100'}})
+      return new Response('{}')
+    }) as typeof fetch
+    const paid=await tx(()=>applyForPaidLeave(a,sm.actor,{workDate:workday(add(shortDay,1)),note:'Trip',leaveType:'PAID'}))
+    assert.equal(paid.batchId,null)
+    await assert.rejects(attachmentUploadUrl(a,other.actor,paid.id),code('attachment_not_allowed'))
+    await assert.rejects(confirmAttachment(a,other.actor,paid.id),code('attachment_not_allowed'))
+    await assert.rejects(attachmentUploadUrl(a,emp.actor,listed[0]!.id),code('attachment_not_allowed'))  // decided
+    await assert.rejects(attachmentDownloadUrl(a,sm.actor,paid.id),code('attachment_not_found'))
+    assert.match((await attachmentUploadUrl(a,sm.actor,paid.id)).uploadUrl,/^https:\/\/synthetic\.test\/storage\/v1\//)
+    await confirmAttachment(a,sm.actor,paid.id)
+    assert.equal((await listLeaveRequests(a,sm.actor)).find(r=>r.id===paid.id)?.hasAttachment,true)
+    assert.match((await attachmentDownloadUrl(a,sm.actor,paid.id)).url,/^https:\/\/synthetic\.test/)
+    await assert.rejects(attachmentDownloadUrl(a,other.actor,paid.id),code('attachment_not_allowed'))
+    // One attachment covers the whole batch, whichever row it is confirmed through.
+    const pending=await person('Pending')
+    await a.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)',[mgr.id,pending.id])
+    for (const m of months) await a.query('INSERT INTO leave_balances(employee_id,month_start,reserved) VALUES ($1,$2,1) ON CONFLICT DO NOTHING',[pending.id,m])
+    const pb=await tx(()=>applyForPaidLeave(a,pending.actor,{workDate:start,toDate:end,note:'Away',leaveType:'UNPAID'}))
+    await confirmAttachment(a,pending.actor,(await listLeaveRequests(a,pending.actor))[2]!.id)
+    assert.ok((await listLeaveRequests(a,pending.actor)).filter(r=>r.batchId===pb.batchId).every(r=>r.hasAttachment))
+    assert.match((await attachmentDownloadUrl(a,mgr.actor,pb.id)).url,/^https:\/\/synthetic\.test/)
+  } finally {
+    globalThis.fetch=realFetch
+    for (const [k,v] of [['NEXT_PUBLIC_SUPABASE_URL',env.url],['SUPABASE_SECRET_KEY',env.key]] as const) { if (v===undefined) delete process.env[k]; else process.env[k]=v }
+    await a.query('ROLLBACK').catch(()=>{})
+    await a.query('RESET search_path').catch(()=>{})
+    await a.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+    await a.end()
   }
 })

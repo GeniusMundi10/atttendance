@@ -2,6 +2,7 @@
 // unpaid leave only once it is used, short leave (8 h a month, 2 h at a time) and one optional holiday a year.
 import { randomUUID } from 'node:crypto'
 import { AccessDeniedError, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts'
+import { confirmUpload, signDownload, signUpload } from '../../platform/storage.ts'
 import { isWorkingDay, scheduleDay } from '../schedule/schedule.ts'
 
 export class LeaveError extends Error {
@@ -19,7 +20,7 @@ export type LeaveBalance = {month:string,credit:number,available:number,reserved
 export const SHORT_LEAVE_MONTH_HOURS=8, SHORT_LEAVE_MAX_HOURS=2
 export type LeaveRequest = {
   id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,portion:LeavePortion,shortHours:number|null,status:LeaveStatus,
-  note:string,decisionReason:string,createdAt:string,updatedAt:string,canDecide:boolean,canOverride:boolean
+  batchId:string|null,shortStart:string|null,hasAttachment:boolean,note:string,decisionReason:string,createdAt:string,updatedAt:string,canDecide:boolean,canOverride:boolean
 }
 
 function date(value:unknown):string {
@@ -76,46 +77,79 @@ export async function getLeaveBalance(client:QueryClient,actor:Actor):Promise<Le
     optionalHolidayLeft:Math.max(0,1-optional.used),optionalHolidayFrom:optional.from}
 }
 
+/** Longest unpaid range (calendar days, inclusive) and how far ahead any leave may be requested. */
+export const LEAVE_RANGE_MAX_DAYS=31, LEAVE_WINDOW_DAYS=60
+const addDays=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
+const monthOf=(day:string)=>day.slice(0,7)+'-01'
+const minutes=(hhmm:string)=>Number(hhmm.slice(0,2))*60+Number(hhmm.slice(3,5))
+
 /**
- * Every kind follows the same date window and approval flow. Only PAID touches the balance (a half day reserves 0.5);
- * UNPAID needs the month's paid day used or reserved; SHORT takes 1–2 hours of the month's 8; OPTIONAL needs a
- * restricted holiday, three months of service and is once a calendar year.
+ * Every kind follows the same date window (tomorrow … 60 days ahead) and approval flow. Only PAID touches the balance
+ * (a half day reserves 0.5, in the work date's month); UNPAID needs that month's paid day used or reserved and may
+ * span a range of working days (one row per day, sharing a batch_id); SHORT takes 1–2 hours of the month's 8 inside
+ * the shift from `shortStart`; OPTIONAL needs a restricted holiday, three months of service and is once a calendar year.
  */
-export async function applyForPaidLeave(client:QueryClient,actor:Actor,input:{workDate:unknown,note?:unknown,leaveType?:unknown,portion?:unknown,shortHours?:unknown}):Promise<{id:string}> {
+export async function applyForPaidLeave(client:QueryClient,actor:Actor,input:{workDate:unknown,toDate?:unknown,note?:unknown,leaveType?:unknown,portion?:unknown,shortHours?:unknown,shortStart?:unknown}):Promise<{id:string,batchId:string|null,days:string[]}> {
   const employeeId=await verified(client,actor)
   const workDate=date(input.workDate), requestNote=note(input.note)
+  const toDate=input.toDate===undefined||input.toDate===null||input.toDate===''?workDate:date(input.toDate)
   const leaveType=input.leaveType===undefined?'PAID':input.leaveType
   if (leaveType!=='PAID' && leaveType!=='UNPAID' && leaveType!=='OPTIONAL' && leaveType!=='SHORT') throw new LeaveError('invalid_leave_type')
   const portion=input.portion===undefined?'FULL':input.portion
   if (portion!=='FULL' && portion!=='FIRST_HALF' && portion!=='SECOND_HALF') throw new LeaveError('invalid_portion')
   if (portion!=='FULL' && leaveType!=='PAID' && leaveType!=='UNPAID') throw new LeaveError('invalid_portion')
+  const ranged=toDate!==workDate
+  if (ranged) {
+    if (leaveType!=='UNPAID') throw new LeaveError('range_only_unpaid')
+    if (portion!=='FULL') throw new LeaveError('invalid_portion')
+    if (toDate<workDate) throw new LeaveError('invalid_date')
+    if (Math.round((Date.parse(toDate)-Date.parse(workDate))/86400000)+1>LEAVE_RANGE_MAX_DAYS) throw new LeaveError('range_too_long')
+  }
   const shortHours=leaveType==='SHORT'?input.shortHours:null
   if (leaveType==='SHORT' && (typeof shortHours!=='number' || !Number.isInteger(shortHours) || shortHours<1 || shortHours>SHORT_LEAVE_MAX_HOURS)) throw new LeaveError('invalid_short_hours')
+  const shortStart=leaveType==='SHORT'?input.shortStart:null
+  if (leaveType==='SHORT' && (typeof shortStart!=='string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(shortStart))) throw new LeaveError('invalid_short_start')
   if (!requestNote) throw new LeaveError('note_required')
-  const today=await businessDay(client), monthStart=month(today)
-  if (workDate<=today || workDate.slice(0,7)!==today.slice(0,7)) throw new LeaveError('date_out_of_window')
-  const scheduled=await client.query(
-    'SELECT 1 FROM leave_work_dates WHERE employee_id=$1 AND work_date=$2 FOR SHARE',
-    [employeeId,workDate])
-  if (!scheduled.rows.length) {
-    // No explicit date: fall back to the employee's assigned shift, which excludes weekly offs and holidays.
-    if (!await isWorkingDay(client,employeeId,workDate)) throw new LeaveError('not_scheduled_work_date')
-    await client.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2) ON CONFLICT DO NOTHING',[employeeId,workDate])
+  const today=await businessDay(client), last=addDays(today,LEAVE_WINDOW_DAYS)
+  if (workDate<=today || toDate>last) throw new LeaveError('date_out_of_window')
+  if (leaveType==='SHORT') {
+    const shift=await scheduleDay(client,employeeId,workDate)
+    if (shift.kind==='WORKING' && shift.startTime && shift.requiredMinutes) {
+      const from=minutes(shortStart as string), open=minutes(shift.startTime)
+      if (from<open || from+(shortHours as number)*60>open+shift.requiredMinutes) throw new LeaveError('short_outside_shift')
+    }
   }
-  await client.query('INSERT INTO leave_balances(employee_id,month_start) VALUES ($1,$2) ON CONFLICT DO NOTHING',[employeeId,monthStart])
-  const locked=await client.query<{credit:unknown,reserved:unknown,used:unknown}>(
-    'SELECT credit,reserved,used FROM leave_balances WHERE employee_id=$1 AND month_start=$2 FOR UPDATE',
-    [employeeId,monthStart])
-  // The balance lock above serializes this employee's writers, so this check cannot race.
-  const taken=await client.query("SELECT 1 FROM leave_requests WHERE employee_id=$1 AND work_date=$2 AND status<>'REJECTED'",[employeeId,workDate])
+  // Working days only; a range skips offs and holidays silently, a single date must be one.
+  const workDays:string[]=[]
+  for (let day=workDate; day<=toDate; day=addDays(day,1)) {
+    const scheduled=await client.query('SELECT 1 FROM leave_work_dates WHERE employee_id=$1 AND work_date=$2 FOR SHARE',[employeeId,day])
+    if (!scheduled.rows.length) {
+      // No explicit date: fall back to the employee's assigned shift, which excludes weekly offs and holidays.
+      if (!await isWorkingDay(client,employeeId,day)) { if (ranged) continue; throw new LeaveError('not_scheduled_work_date') }
+      await client.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2) ON CONFLICT DO NOTHING',[employeeId,day])
+    }
+    workDays.push(day)
+  }
+  if (!workDays.length) throw new LeaveError('no_working_days_in_range')
+  const months=[...new Set(workDays.map(monthOf))]  // ascending, as workDays is
+  for (const m of months) await client.query('INSERT INTO leave_balances(employee_id,month_start) VALUES ($1,$2) ON CONFLICT DO NOTHING',[employeeId,m])
+  // Balance rows are locked in ascending month order (deadlock safety). The locks serialize this employee's writers,
+  // so the duplicate-date and balance checks below cannot race.
+  const avail=new Map<string,number>()
+  for (const m of months) {
+    const locked=await client.query<{credit:unknown,reserved:unknown,used:unknown}>(
+      'SELECT credit,reserved,used FROM leave_balances WHERE employee_id=$1 AND month_start=$2 FOR UPDATE',[employeeId,m])
+    avail.set(m,balance(m,locked.rows[0]).available)
+  }
+  const taken=await client.query("SELECT 1 FROM leave_requests WHERE employee_id=$1 AND work_date=ANY($2::date[]) AND status<>'REJECTED'",[employeeId,workDays])
   if (taken.rows.length) throw new LeaveError('date_already_requested',409)
-  const id=randomUUID(), amount=days(portion), available=balance(monthStart,locked.rows[0]).available
+  const amount=days(portion)
   if (leaveType==='PAID') {
-    if (available<amount) throw new LeaveError('no_paid_day_available',409)
-    await client.query('UPDATE leave_balances SET reserved=reserved+$3 WHERE employee_id=$1 AND month_start=$2',[employeeId,monthStart,amount])
+    if (avail.get(months[0]!)!<amount) throw new LeaveError('no_paid_day_available',409)
+    await client.query('UPDATE leave_balances SET reserved=reserved+$3 WHERE employee_id=$1 AND month_start=$2',[employeeId,months[0],amount])
   }
-  // Leave without pay only once the paid day is used or reserved.
-  if (leaveType==='UNPAID' && available>0) throw new LeaveError('paid_leave_available',409)
+  // Leave without pay only once the paid day is used or reserved, in every month touched.
+  if (leaveType==='UNPAID' && months.some(m=>avail.get(m)!>0)) throw new LeaveError('paid_leave_available',409)
   if (leaveType==='SHORT' && await shortHoursTaken(client,employeeId,workDate)+(shortHours as number)>SHORT_LEAVE_MONTH_HOURS) throw new LeaveError('short_leave_limit',409)
   if (leaveType==='OPTIONAL') {
     if (!(await scheduleDay(client,employeeId,workDate)).restrictedHoliday) throw new LeaveError('not_restricted_holiday')
@@ -123,31 +157,43 @@ export async function applyForPaidLeave(client:QueryClient,actor:Actor,input:{wo
     if (optional.from && workDate<optional.from) throw new LeaveError('optional_holiday_not_yet',409)
     if (optional.used>0) throw new LeaveError('optional_holiday_used',409)
   }
-  await client.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,portion,short_hours)
-    VALUES ($1,$2,$3,$4,'PENDING',$5,$6,$7,$8)`,[id,employeeId,monthStart,workDate,requestNote,leaveType,portion,shortHours])
-  return {id}
+  const batchId=workDays.length>1?randomUUID():null, ids:string[]=[]
+  for (const day of workDays) {
+    const id=randomUUID(); ids.push(id)
+    await client.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,portion,short_hours,short_start,batch_id)
+      VALUES ($1,$2,$3,$4,'PENDING',$5,$6,$7,$8,$9,$10)`,[id,employeeId,monthOf(day),day,requestNote,leaveType,portion,shortHours,shortStart,batchId])
+  }
+  return {id:ids[0]!,batchId,days:workDays}
 }
 
+type Row={id:string,month_start:string,status:LeaveStatus,leave_type:LeaveType,work_date:string,portion:LeavePortion}
 export async function decidePaidLeave(client:QueryClient,actor:Actor,input:{id:string,decision:unknown,reason?:unknown}):Promise<void> {
   const actorId=await verified(client,actor)
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(input.id)) throw new LeaveError('invalid_id')
   if (input.decision!=='APPROVE' && input.decision!=='REJECT') throw new LeaveError('invalid_decision')
   const reason=note(input.reason)
-  const initial=await client.query<{employee_id:string,month_start:string}>(
-    "SELECT employee_id,to_char(month_start,'YYYY-MM-DD') AS month_start FROM leave_requests WHERE id=$1",[input.id])
+  const initial=await client.query<{employee_id:string,batch_id:string|null,status:LeaveStatus}>(
+    'SELECT employee_id,batch_id,status FROM leave_requests WHERE id=$1',[input.id])
   if (!initial.rows.length) throw new LeaveError('request_not_found',404)
-  const {employee_id:employeeId,month_start:monthStart}=initial.rows[0]!
+  const {employee_id:employeeId,batch_id:batchId,status:from}=initial.rows[0]!
   if (actorId===employeeId) throw new LeaveError('self_decision_forbidden',403)
-  // All writers lock balance first, then request, so submissions and decisions serialize.
-  const balanceRow=await client.query<{credit:unknown,reserved:unknown,used:unknown}>(
-    'SELECT credit,reserved,used FROM leave_balances WHERE employee_id=$1 AND month_start=$2 FOR UPDATE',
-    [employeeId,monthStart])
-  if (!balanceRow.rows.length) throw new LeaveError('request_not_found',404)
-  const locked=await client.query<{status:LeaveStatus,leave_type:LeaveType,work_date:string,portion:LeavePortion}>(
-    "SELECT status,leave_type,portion,to_char(work_date,'YYYY-MM-DD') AS work_date FROM leave_requests WHERE id=$1 FOR UPDATE",[input.id])
+  // A batch is decided as one: every row of it still in the same status as the one named.
+  const scope="(id=$1 OR (batch_id IS NOT NULL AND batch_id=$2)) AND status=$3"
+  const months=await client.query<{m:string}>(
+    `SELECT DISTINCT to_char(month_start,'YYYY-MM-DD') AS m FROM leave_requests WHERE ${scope} ORDER BY m`,[input.id,batchId,from])
+  // All writers lock balances (ascending month) first, then requests, so submissions and decisions serialize.
+  const balances=new Map<string,{credit:unknown,reserved:unknown,used:unknown}>()
+  for (const {m} of months.rows) {
+    const row=await client.query<{credit:unknown,reserved:unknown,used:unknown}>(
+      'SELECT credit,reserved,used FROM leave_balances WHERE employee_id=$1 AND month_start=$2 FOR UPDATE',[employeeId,m])
+    if (!row.rows.length) throw new LeaveError('request_not_found',404)
+    balances.set(m,row.rows[0]!)
+  }
+  const locked=await client.query<Row>(
+    `SELECT id,status,leave_type,portion,to_char(month_start,'YYYY-MM-DD') AS month_start,to_char(work_date,'YYYY-MM-DD') AS work_date
+     FROM leave_requests WHERE ${scope} ORDER BY work_date,id FOR UPDATE`,[input.id,batchId,from])
   if (!locked.rows.length) throw new LeaveError('request_not_found',404)
-  const from=locked.rows[0]!.status, to=input.decision==='APPROVE'?'APPROVED':'REJECTED'
-  const {leave_type:leaveType,work_date:workDate,portion}=locked.rows[0]!
+  const to=input.decision==='APPROVE'?'APPROVED':'REJECTED'
   if (from===to) throw new LeaveError('already_decided',409)
   const operator=await client.query<{role:string}>(
     "SELECT role FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') FOR SHARE",[actorId])
@@ -161,34 +207,68 @@ export async function decidePaidLeave(client:QueryClient,actor:Actor,input:{id:s
     if (from!=='PENDING') throw new LeaveError('manager_cannot_override',403)
   }
   if ((to==='REJECTED' || override) && !reason) throw new LeaveError('reason_required')
-  if (from==='REJECTED') {
-    // Reviving a rejected request must not double-book a date that was requested again since.
-    const taken=await client.query("SELECT 1 FROM leave_requests WHERE employee_id=$1 AND work_date=$2 AND status<>'REJECTED' AND id<>$3",[employeeId,workDate,input.id])
-    if (taken.rows.length) throw new LeaveError('date_already_requested',409)
+  for (const {id,month_start:monthStart,leave_type:leaveType,work_date:workDate,portion} of locked.rows) {
+    if (from==='REJECTED') {
+      // Reviving a rejected request must not double-book a date that was requested again since.
+      const taken=await client.query("SELECT 1 FROM leave_requests WHERE employee_id=$1 AND work_date=$2 AND status<>'REJECTED' AND id<>$3",[employeeId,workDate,id])
+      if (taken.rows.length) throw new LeaveError('date_already_requested',409)
+    }
+    if (leaveType==='PAID') {
+      const before=balance(monthStart,balances.get(monthStart))
+      let reserved=before.reserved, used=before.used
+      const amount=days(portion)
+      if (from==='PENDING') reserved-=amount
+      else if (from==='APPROVED') used-=amount
+      if (to==='APPROVED') used+=amount
+      if (reserved<0 || used<0 || reserved+used>before.credit) throw new LeaveError('no_paid_day_available',409)
+      await client.query('UPDATE leave_balances SET reserved=$3,used=$4 WHERE employee_id=$1 AND month_start=$2',
+        [employeeId,monthStart,reserved,used])
+      balances.set(monthStart,{credit:before.credit,reserved,used})
+    }
+    await client.query('UPDATE leave_requests SET status=$2,updated_at=now() WHERE id=$1',[id,to])
+    await client.query(`INSERT INTO leave_decisions(id,request_id,actor_employee_id,from_status,to_status,reason,is_override)
+      VALUES ($1,$2,$3,$4,$5,$6,$7)`,[randomUUID(),id,actorId,from,to,reason,override])
   }
-  if (leaveType==='PAID') {
-    const before=balance(monthStart,balanceRow.rows[0])
-    let reserved=before.reserved, used=before.used
-    const amount=days(portion)
-    if (from==='PENDING') reserved-=amount
-    else if (from==='APPROVED') used-=amount
-    if (to==='APPROVED') used+=amount
-    if (reserved<0 || used<0 || reserved+used>before.credit) throw new LeaveError('no_paid_day_available',409)
-    await client.query('UPDATE leave_balances SET reserved=$3,used=$4 WHERE employee_id=$1 AND month_start=$2',
-      [employeeId,monthStart,reserved,used])
+}
+
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+/** Reads (no lock) the request an attachment call names and checks the caller may touch its attachment. */
+async function attachmentTarget(client:QueryClient,actor:Actor,id:string,view:boolean) {
+  const actorId=await verified(client,actor)
+  if (!uuid.test(id)) throw new LeaveError('invalid_id')
+  const r=await client.query<{employee_id:string,batch_id:string|null,status:LeaveStatus,attachment_path:string|null}>(
+    'SELECT employee_id,batch_id,status,attachment_path FROM leave_requests WHERE id=$1',[id])
+  if (!r.rows.length) throw new LeaveError('request_not_found',404)
+  const row=r.rows[0]!, owner=row.employee_id===actorId
+  if (!owner || (!view && row.status!=='PENDING')) {
+    const ok=view && !owner && (await client.query(`SELECT 1 FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN')
+      UNION ALL SELECT 1 FROM access_manager_reports WHERE manager_id=$1 AND report_id=$2 AND active`,[actorId,row.employee_id])).rows.length>0
+    if (!ok) throw new LeaveError('attachment_not_allowed',403)
   }
-  await client.query('UPDATE leave_requests SET status=$2,updated_at=now() WHERE id=$1',[input.id,to])
-  await client.query(`INSERT INTO leave_decisions(id,request_id,actor_employee_id,from_status,to_status,reason,is_override)
-    VALUES ($1,$2,$3,$4,$5,$6,$7)`,[randomUUID(),input.id,actorId,from,to,reason,override])
+  return {...row,path:`${row.employee_id}/${row.batch_id??id}`}
+}
+export async function attachmentUploadUrl(client:QueryClient,actor:Actor,id:string):Promise<{uploadUrl:string}> {
+  const t=await attachmentTarget(client,actor,id,false)
+  return {uploadUrl:await signUpload('leave-attachments',t.path)}
+}
+export async function confirmAttachment(client:QueryClient,actor:Actor,id:string):Promise<void> {
+  const t=await attachmentTarget(client,actor,id,false)
+  await confirmUpload('leave-attachments',t.path)  // before any row lock: Storage must not hold one
+  await client.query('UPDATE leave_requests SET attachment_path=$3 WHERE employee_id=$1 AND (id=$2 OR (batch_id IS NOT NULL AND batch_id=$4))',[t.employee_id,id,t.path,t.batch_id])
+}
+export async function attachmentDownloadUrl(client:QueryClient,actor:Actor,id:string):Promise<{url:string}> {
+  const t=await attachmentTarget(client,actor,id,true)
+  if (!t.attachment_path) throw new LeaveError('attachment_not_found',404)
+  return {url:await signDownload('leave-attachments',t.attachment_path,60)}
 }
 
 export async function listLeaveRequests(client:QueryClient,actor:Actor):Promise<LeaveRequest[]> {
   const actorId=await verified(client,actor)
   const result=await client.query<{
     id:string,employee_id:string,display_name:string,work_date:string,leave_type:LeaveType,portion:LeavePortion,short_hours:number|null,status:LeaveStatus,
-    note:string,decision_reason:string|null,created_at:string,updated_at:string,can_decide:boolean,can_override:boolean
+    batch_id:string|null,short_start:string|null,has_attachment:boolean,note:string,decision_reason:string|null,created_at:string,updated_at:string,can_decide:boolean,can_override:boolean
   }>(`SELECT q.id,q.employee_id,e.display_name,
-      to_char(q.work_date,'YYYY-MM-DD') AS work_date,q.leave_type,q.portion,q.short_hours,q.status,q.note,d.reason AS decision_reason,
+      to_char(q.work_date,'YYYY-MM-DD') AS work_date,q.leave_type,q.portion,q.short_hours,q.status,q.batch_id,to_char(q.short_start,'HH24:MI') AS short_start,(q.attachment_path IS NOT NULL) AS has_attachment,q.note,d.reason AS decision_reason,
       to_char(q.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
       to_char(q.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at,
       (q.employee_id<>$1 AND q.status='PENDING' AND (op.employee_id IS NOT NULL OR mr.manager_id IS NOT NULL)) AS can_decide,
@@ -198,8 +278,8 @@ export async function listLeaveRequests(client:QueryClient,actor:Actor):Promise<
      LEFT JOIN access_operator_roles op ON op.employee_id=$1 AND op.active AND op.role IN ('HR','ADMIN')
      LEFT JOIN access_manager_reports mr ON mr.manager_id=$1 AND mr.report_id=q.employee_id AND mr.active
     WHERE q.employee_id=$1 OR op.employee_id IS NOT NULL OR mr.manager_id IS NOT NULL
-    ORDER BY q.created_at DESC,q.id DESC LIMIT 100`,[actorId])
+    ORDER BY q.created_at DESC,q.id DESC LIMIT 300`,[actorId])
   return result.rows.map(row=>({id:row.id,employeeId:row.employee_id,employeeName:row.display_name,
-    workDate:row.work_date,leaveType:row.leave_type,portion:row.portion,shortHours:row.short_hours,status:row.status,note:row.note,decisionReason:row.decision_reason??'',createdAt:row.created_at,
+    workDate:row.work_date,leaveType:row.leave_type,portion:row.portion,shortHours:row.short_hours,status:row.status,batchId:row.batch_id,shortStart:row.short_start,hasAttachment:row.has_attachment,note:row.note,decisionReason:row.decision_reason??'',createdAt:row.created_at,
     updatedAt:row.updated_at,canDecide:row.can_decide,canOverride:row.can_override}))
 }
