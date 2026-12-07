@@ -22,7 +22,7 @@ test('employees: authorization, search, edit, audit, deactivate and email change
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin']) await db.query(await read(`./migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin', '008_joined_on']) await db.query(await read(`./migrations/${f}.sql`))
     for (const f of ['001_biometrics', '002_face_enrollment']) await db.query(await read(`../biometrics/migrations/${f}.sql`))
 
     const [plain, mgr, hr, admin, asha] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()]
@@ -83,6 +83,8 @@ test('employees: authorization, search, edit, audit, deactivate and email change
     for (const v of ['12345', '+0123456789', 'abc', 5, '5876543210'])
       await assert.rejects(updateEmployee(db, hrA, asha, { whatsappNumber: v }), status(400, 'invalid_whatsapp_number'), String(v))
     await assert.rejects(updateEmployee(db, hrA, asha, { workType: 'REMOTE' }), status(400, 'invalid_work_type'))
+    await assert.rejects(updateEmployee(db, hrA, asha, { joinedOn: '2999-01-01' }), status(400, 'invalid_joined_on'))
+    assert.equal((await updateEmployee(db, hrA, asha, { joinedOn: '2024-04-01' })).joinedOn, '2024-04-01')
     await assert.rejects(updateEmployee(db, hrA, asha, { displayName: '  ' }), status(400, 'invalid_display_name'))
     await assert.rejects(updateEmployee(db, hrA, asha, { department: 'CEO' }), status(400, 'invalid_department'))
     await assert.rejects(updateEmployee(db, hrA, asha, { jobTitle: 'x'.repeat(81) }), status(400, 'invalid_job_title'))

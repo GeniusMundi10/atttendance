@@ -6,6 +6,7 @@ import { CorrectionError, listEffectiveDays, listEffectiveDaysByEmployee } from 
 import { correctionsApi } from '../features/corrections/http.ts'
 import { employeesAdminApi, profileApi } from '../features/access/http.ts'
 import { fieldApi } from '../features/attendance/http.ts'
+import { reportsApi } from '../features/reports/http.ts'
 import { documentsApi } from '../features/documents/http.ts'
 import { onboardingApi } from '../features/onboarding/http.ts'
 import { scheduleApi } from '../features/schedule/http.ts'
@@ -31,6 +32,7 @@ async function dispatch(request:Request, parts:string[]) {
   if (parts[0] === 'profile') return profileApi(request, parts.slice(1))
   if (parts[0] === 'employees-admin') return employeesAdminApi(request, parts.slice(1))
   if (parts[0] === 'field') return fieldApi(request, parts.slice(1))
+  if (parts[0] === 'reports') return reportsApi(request, parts.slice(1))
   if (parts[0] === 'documents') return documentsApi(request, parts.slice(1))
   if (parts[0] === 'onboarding') return onboardingApi(request, parts.slice(1))
   if (request.method === 'GET' && parts.length === 2 && parts[0] === 'me' && parts[1] === 'face-enrollment') {

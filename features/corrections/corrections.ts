@@ -13,6 +13,13 @@ export class CorrectionError extends Error {
   }
 }
 
+/** Pending or approved correction dates allowed per IST month: `CORRECTION_MONTHLY_LIMIT` (0–31), policy default 3. */
+export function correctionLimit(): number {
+  const raw = process.env.CORRECTION_MONTHLY_LIMIT;
+  const n = raw === undefined || raw === '' ? 3 : Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 31) throw new Error('CORRECTION_MONTHLY_LIMIT must be a whole number from 0 to 31');
+  return n;
+}
 export type CorrectionDecision = 'APPROVE' | 'REJECT';
 export type CorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type CorrectionDay = {
@@ -93,7 +100,7 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
       `SELECT count(DISTINCT work_date)::int AS count FROM correction_days
        WHERE employee_id=$1 AND work_date >= $2::date AND work_date < ($2::date + interval '1 month')
          AND status IN ('PENDING','APPROVED')`, [employee.employeeId, month]);
-    if (count.rows[0]!.count + days.filter(day => day.date.startsWith(month.slice(0, 7))).length > 3) {
+    if (count.rows[0]!.count + days.filter(day => day.date.startsWith(month.slice(0, 7))).length > correctionLimit()) {
       throw new CorrectionError(409, 'monthly_correction_limit');
     }
   }
@@ -165,22 +172,30 @@ export async function listEffectiveDays(client: QueryClient, employeeId: string)
   return (await listEffectiveDaysByEmployee(client, [employeeId])).get(employeeId)!;
 }
 
-/** The same view for many employees in two queries. The caller authorizes every ID first. */
-export async function listEffectiveDaysByEmployee(client: QueryClient, employeeIds: string[]): Promise<Map<string, EffectiveDay[]>> {
+/**
+ * The same view for many employees in two queries. The caller authorizes every ID first.
+ * Without `range` it is the latest 50 days; with it, every day from `from` to `to` (IST dates) that has a punch or correction.
+ */
+export async function listEffectiveDaysByEmployee(client: QueryClient, employeeIds: string[], range?: { from: string; to: string }): Promise<Map<string, EffectiveDay[]>> {
   if (!employeeIds.every(id => UUID.test(id))) throw new CorrectionError(400, 'invalid_employee_id');
+  if (range && !(validDate(range.from) && validDate(range.to))) throw new CorrectionError(400, 'invalid_dates');
+  const from = range?.from ?? null, to = range?.to ?? null;
   const punches = await client.query(
     `SELECT p.* FROM unnest($1::uuid[]) AS wanted(id) CROSS JOIN LATERAL (
       SELECT employee_id,punch_id,action,recorded_at,(recorded_at AT TIME ZONE 'Asia/Kolkata')::date::text AS work_date
-        FROM attendance_punches WHERE employee_id=wanted.id ORDER BY sequence DESC LIMIT 500) p`, [employeeIds]);
+        FROM attendance_punches WHERE employee_id=wanted.id
+         AND ($2::date IS NULL OR (recorded_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date)
+        ORDER BY sequence DESC LIMIT CASE WHEN $2::date IS NULL THEN 500 END) p`, [employeeIds, from, to]);
   const approved = await client.query(
     `SELECT c.* FROM unnest($1::uuid[]) AS wanted(id) CROSS JOIN LATERAL (
       SELECT employee_id,day_id,work_date::text AS work_date,proposed_in_at,proposed_out_at FROM correction_days
-        WHERE employee_id=wanted.id AND status='APPROVED' ORDER BY work_date DESC LIMIT 100) c`, [employeeIds]);
+        WHERE employee_id=wanted.id AND status='APPROVED' AND ($2::date IS NULL OR work_date BETWEEN $2::date AND $3::date)
+        ORDER BY work_date DESC LIMIT CASE WHEN $2::date IS NULL THEN 100 END) c`, [employeeIds, from, to]);
   return new Map(employeeIds.map(id => [id, effectiveDays(
-    punches.rows.filter(row => row.employee_id === id), approved.rows.filter(row => row.employee_id === id))]));
+    punches.rows.filter(row => row.employee_id === id), approved.rows.filter(row => row.employee_id === id), range ? Infinity : 50)]));
 }
 
-function effectiveDays(punches: Record<string, unknown>[], approved: Record<string, unknown>[]): EffectiveDay[] {
+function effectiveDays(punches: Record<string, unknown>[], approved: Record<string, unknown>[], keep: number): EffectiveDay[] {
   const days = new Map<string, EffectiveDay>();
   const entry = (date: string) => {
     let day = days.get(date);
@@ -202,5 +217,5 @@ function effectiveDays(punches: Record<string, unknown>[], approved: Record<stri
     if (row.proposed_out_at) target.out = { recordedAt: new Date(row.proposed_out_at as string | Date).toISOString(),
       source: 'APPROVED_CORRECTION', correctionDayId: String(row.day_id) };
   }
-  return [...days.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 50);
+  return [...days.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, keep);
 }

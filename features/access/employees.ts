@@ -11,7 +11,7 @@ export const WORK_TYPES = ['OFFICE', 'FIELD', 'WFH'] as const
 export type WorkType = typeof WORK_TYPES[number]
 export type EmployeeRow = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
   jobTitle: string | null, workType: WorkType, active: boolean, photoUrl: string | null }
-export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null,
+export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null, joinedOn: string | null,
   operatorRole: 'HR' | 'ADMIN' | null, faceRegistered: boolean, createdAt: string | null,
   history: { action: string, actorName: string | null, at: string, detail: Record<string, unknown> }[] }
 
@@ -60,9 +60,9 @@ export async function readEmployee(client: QueryClient, actor: Actor, employeeId
 }
 
 async function detailOf(client: QueryClient, employeeId: string): Promise<EmployeeDetail> {
-  const row = (await client.query<Row & { whatsapp_number: string | null, birth_date: string | null, email: string | null,
+  const row = (await client.query<Row & { whatsapp_number: string | null, birth_date: string | null, joined_on: string | null, email: string | null,
     created_at: Date | null, operator_role: 'HR' | 'ADMIN' | null, face_registered: boolean }>(
-    `SELECT ${COLUMNS}, e.whatsapp_number, to_char(e.birth_date, 'YYYY-MM-DD') AS birth_date,
+    `SELECT ${COLUMNS}, e.whatsapp_number, to_char(e.birth_date, 'YYYY-MM-DD') AS birth_date, to_char(e.joined_on, 'YYYY-MM-DD') AS joined_on,
             sr.email, sr.created_at,
             (SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active) AS operator_role,
             EXISTS (SELECT 1 FROM kiosk_face_registrations f WHERE f.employee_id = e.id AND f.registered_at IS NOT NULL) AS face_registered
@@ -77,7 +77,7 @@ async function detailOf(client: QueryClient, employeeId: string): Promise<Employ
        FROM access_employee_audit h LEFT JOIN access_employees a ON a.id = h.actor_employee_id
       WHERE h.employee_id = $1 ORDER BY h.id DESC LIMIT 20`, [employeeId])).rows
   const photo = row.photo_path ? (await signDownloads('profile-photos', [row.photo_path], 3600)).get(row.photo_path) ?? null : null
-  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date,
+  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date, joinedOn: row.joined_on,
     operatorRole: row.operator_role, faceRegistered: row.face_registered, createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
     history: history.map(h => ({ action: h.action, actorName: h.actor_name, at: new Date(h.created_at).toISOString(), detail: h.detail })) }
 }
@@ -98,7 +98,7 @@ function whatsappOf(value: unknown): string | null {
 }
 
 export async function updateEmployee(client: QueryClient, actor: Actor, employeeId: string,
-  input: { displayName?: unknown, whatsappNumber?: unknown, workType?: unknown, department?: unknown, jobTitle?: unknown, birthDate?: unknown }): Promise<EmployeeDetail> {
+  input: { displayName?: unknown, whatsappNumber?: unknown, workType?: unknown, department?: unknown, jobTitle?: unknown, birthDate?: unknown, joinedOn?: unknown }): Promise<EmployeeDetail> {
   const op = await operator(client, actor)
   const next: Record<string, string | null> = {}   // column -> new value
   if (input.displayName !== undefined) {
@@ -121,8 +121,16 @@ export async function updateEmployee(client: QueryClient, actor: Actor, employee
     next.job_title = title || null
   }
   if (input.birthDate !== undefined) next.birth_date = input.birthDate === null ? null : birthDateOf(input.birthDate)
+  if (input.joinedOn !== undefined) {
+    // Joining date drives the optional-holiday wait (three months of service); not before 2000, not in the future.
+    const d = input.joinedOn
+    const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+    if (d !== null && (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) !== d
+      || d < '2000-01-01' || d > today)) throw new HttpError(400, 'invalid_joined_on')
+    next.joined_on = d
+  }
   const cur = (await client.query<Record<string, string | null>>(
-    `SELECT display_name, whatsapp_number, work_type, department, job_title, to_char(birth_date, 'YYYY-MM-DD') AS birth_date
+    `SELECT display_name, whatsapp_number, work_type, department, job_title, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, to_char(joined_on, 'YYYY-MM-DD') AS joined_on
        FROM access_employees WHERE id = $1 FOR UPDATE`, [employeeId])).rows[0]
   if (!cur) throw new HttpError(404, 'unknown_employee')
   const cols = Object.keys(next).filter(c => next[c] !== cur[c])

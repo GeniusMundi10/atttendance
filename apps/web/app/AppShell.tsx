@@ -8,6 +8,7 @@ import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 import { PullToRefresh } from './PullToRefresh'
 import { PullHint } from './PullHint'
+import { Toaster } from './Toast'
 
 type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
@@ -322,6 +323,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
         <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
       </main>
+      <Toaster />
     </div>
   </AuthContext.Provider>
 }

@@ -20,6 +20,7 @@ import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayR
 import { digest, type Status } from './digest'
 import type { TeamDay } from '../../../../features/schedule/schedule.ts'
 import type { Department, DirectoryEntry } from '../../../../features/access/profile.ts'
+import { toast } from '../Toast'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
@@ -258,7 +259,7 @@ export default function AdminPage() {
     setMessage('')
     try {
       const result = await api<Record<string, unknown>>(path, token, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
-      setMessage(done(result))
+      toast(done(result))
       // A decided card collapses for 250 ms, then the list reloads without it.
       if (leavingId) { setLeaving(ids => new Set(ids).add(leavingId)); setTimeout(() => setReload(n => n + 1), 250) }
       else setReload(n => n + 1)
@@ -421,6 +422,7 @@ export default function AdminPage() {
     <div className="nav-rows">
       <button type="button" onClick={() => go('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Find anyone, edit details, activate or deactivate</small></span><Icon name="chevron" size={16} /></button>
       <button type="button" onClick={() => go('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b><small>Search and open any employee, day or month</small></span><Icon name="chevron" size={16} /></button>
+      <Link href="/report"><span className="tile"><Icon name="history" size={18} /></span><span className="who"><b>Monthly report</b><small>Late, short hours, deductions and payable days; Excel export</small></span><Icon name="chevron" size={16} /></Link>
     </div>
   </section>)
 }

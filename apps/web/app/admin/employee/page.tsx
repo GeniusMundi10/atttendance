@@ -10,6 +10,7 @@ import Documents from '../../profile/Documents'
 import { WORK_LABELS, WORK_TYPES, type EmployeeDetail } from '../people-types'
 import type { OnboardingStatus } from '../../../../../features/onboarding/onboarding.ts'
 import '../people.css'
+import { toast } from '../../Toast'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** Day, month and year dropdowns instead of the browser's dd-mm-yyyy box. A half-filled date is sent as is and the server answers "Check the birth date." */
@@ -37,6 +38,7 @@ const ERRORS: Record<string, string> = {
   invalid_display_name: 'Enter a full name (up to 120 characters).',
   invalid_department: 'Choose a department from the list.',
   invalid_birth_date: 'Check the birth date.',
+  invalid_joined_on: 'Check the joining date. It cannot be in the future.',
   invalid_work_type: 'Choose Office, Field or Work from home.',
   reason_required: 'Add a reason.',
   invalid_job_title: 'Keep the role under 80 characters.',
@@ -49,7 +51,7 @@ const ERRORS: Record<string, string> = {
 }
 const err = (e: unknown) => e instanceof ApiError ? ERRORS[e.code] ?? 'That did not go through. Try again.' : 'That did not go through. Try again.'
 const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const FIELDS: Record<string, string> = { displayName: 'name', whatsappNumber: 'WhatsApp number', workType: 'work type', department: 'department', jobTitle: 'role', birthDate: 'birth date' }
+const FIELDS: Record<string, string> = { displayName: 'name', whatsappNumber: 'WhatsApp number', workType: 'work type', department: 'department', jobTitle: 'role', birthDate: 'birth date', joinedOn: 'joining date' }
 
 function show(field: string, v: unknown) {
   if (v == null || v === '') return 'not set'
@@ -80,7 +82,7 @@ function Employee() {
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null)
   const [denied, setDenied] = useState(false)
   const [loadError, setLoadError] = useState('')
-  const [form, setForm] = useState({ displayName: '', email: '', whatsappNumber: '', department: '', jobTitle: '', workType: 'OFFICE', birthDate: '' })
+  const [form, setForm] = useState({ displayName: '', email: '', whatsappNumber: '', department: '', jobTitle: '', workType: 'OFFICE', birthDate: '', joinedOn: '' })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -96,7 +98,7 @@ function Employee() {
 
   const fill = useCallback((e: EmployeeDetail) => {
     setEmp(e)
-    setForm({ displayName: e.displayName, email: e.email ?? '', whatsappNumber: e.whatsappNumber ?? '', department: e.department ?? '', jobTitle: e.jobTitle ?? '', workType: e.workType, birthDate: e.birthDate ?? '' })
+    setForm({ displayName: e.displayName, email: e.email ?? '', whatsappNumber: e.whatsappNumber ?? '', department: e.department ?? '', jobTitle: e.jobTitle ?? '', workType: e.workType, birthDate: e.birthDate ?? '', joinedOn: e.joinedOn ?? '' })
   }, [])
   useEffect(() => {
     if (!operator || !id) return
@@ -120,7 +122,7 @@ function Employee() {
   async function run(fn: () => Promise<string | void>) {
     if (busy) return
     setBusy(true); setMessage(''); setError('')
-    try { const m = await fn(); if (m) setMessage(m) } catch (e) { setError(err(e)) } finally { setBusy(false) }
+    try { const m = await fn(); if (m) toast(m) } catch (e) { setError(err(e)) } finally { setBusy(false) }
   }
   function save(ev: FormEvent) {
     ev.preventDefault()
@@ -132,8 +134,9 @@ function Employee() {
     if (form.jobTitle.trim() !== (emp.jobTitle ?? '')) body.jobTitle = form.jobTitle.trim() || null
     if (form.workType !== emp.workType) body.workType = form.workType
     if (form.birthDate !== (emp.birthDate ?? '')) body.birthDate = form.birthDate || null
+    if (form.joinedOn !== (emp.joinedOn ?? '')) body.joinedOn = form.joinedOn || null
     const emailChanged = form.email.trim() !== (emp.email ?? '')
-    if (!Object.keys(body).length && !emailChanged) return setMessage('Nothing to save.')
+    if (!Object.keys(body).length && !emailChanged) return toast('Nothing to save.')
     void run(async () => {
       let latest = emp
       if (Object.keys(body).length) latest = await api<EmployeeDetail>(base, token, { method: 'POST', body: JSON.stringify(body) })
@@ -190,6 +193,7 @@ function Employee() {
           {WORK_TYPES.map(w => <option key={w} value={w}>{WORK_LABELS[w]}</option>)}
         </select></label>
         <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
+        <label>Joining date<input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></label>
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
 

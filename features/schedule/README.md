@@ -1,12 +1,12 @@
 # Schedule and holiday calendar
 
-This feature stores named shifts, dated employee/site assignments, site-and-shift holiday calendars and append-only change audit rows. The seeded **General Shift** is ELT's standard day: 09:30 to 18:00 (510 required working minutes, 255 half-day minutes after `002_standard_day.sql`), Sunday as weekly off. Employees with no assignment follow it automatically, including its holiday calendar, so no per-employee setup is needed; explicit assignments still override it. Holidays take precedence over weekly off for day classification; restricted holidays remain working days and are exposed separately so Leave can apply its optional-holiday rules.
+This feature stores named shifts, dated employee/site assignments, site-and-shift holiday calendars and append-only change audit rows. The seeded **General Shift** is ELT's standard day: 09:30 reporting time, 540 required working minutes (9 h) and 270 half-day minutes (4.5 h) after `005_policy_day.sql`, per the Attendance & Leave Policy, Sunday as weekly off. Employees with no assignment follow it automatically, including its holiday calendar, so no per-employee setup is needed; explicit assignments still override it. Holidays take precedence over weekly off for day classification; restricted holidays remain working days and are exposed separately so Leave can apply its optional-holiday rules.
 
 `scheduleDays(client, employeeId, from, to)` returns one bounded, ordered row per inclusive calendar date (maximum 366). `scheduleDay` and `isWorkingDay` are convenience reads. Callers performing an employee-facing read must use `readSchedule`, which enforces the same employee/manager/HR scope as attendance receipts. Do not infer pay treatment from `kind`; attendance/payroll owns that rule. Effective assignments are immutable and apply on their effective date; create a new shift rather than editing one already assigned.
 
 ## Supplied 2026 calendar
 
-`data/holidays-2026.json` is transcribed from `Holiday_01-Jan-2026_31-Dec-2026.xls`: H-34/7, Sector-3, Rohini, Delhi; General Shift; 9 holidays and 6 restricted holidays. `import-calendar.ts` loads it by exact site and shift name, records audit events, and is idempotent. Before using the CLI, ensure the site and shift exist, set `SCHEDULE_PROVISION_DATABASE_URL` to a restricted server-side PostgreSQL connection, then run:
+`data/holidays-2026.json` is transcribed from `Holiday_01-Jan-2026_31-Dec-2026.xls`: H-34/7, Sector-3, Rohini, Delhi; General Shift; 10 holidays and 5 restricted holidays. `import-calendar.ts` loads it by exact site and shift name, records audit events, and is idempotent. Before using the CLI, ensure the site and shift exist, set `SCHEDULE_PROVISION_DATABASE_URL` to a restricted server-side PostgreSQL connection, then run:
 
 ```sh
 node --experimental-strip-types features/schedule/import-calendar.ts features/schedule/data/holidays-2026.json

@@ -3,7 +3,7 @@ import { resolveAuthenticatedSubject } from '../access/access.ts';
 import { portalIdentity } from '../../platform/auth.ts';
 import { transaction } from '../../platform/db.ts';
 import { body, HttpError, json } from '../../platform/http.ts';
-import { createCorrectionRequest, decideCorrectionDay, listCorrectionDays } from './corrections.ts';
+import { correctionLimit, createCorrectionRequest, decideCorrectionDay, listCorrectionDays } from './corrections.ts';
 
 export async function correctionsApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request);
@@ -13,7 +13,7 @@ export async function correctionsApi(request: Request, parts: string[]): Promise
       if (scope !== 'mine' && scope !== 'review') throw new HttpError(400, 'invalid_scope');
       return transaction(async tx => {
         const actor = await resolveAuthenticatedSubject(tx, subject);
-        return json({ days: await listCorrectionDays(tx, actor, scope) });
+        return json({ days: await listCorrectionDays(tx, actor, scope), limit: correctionLimit() });
       });
     }
     if (request.method === 'POST') {
