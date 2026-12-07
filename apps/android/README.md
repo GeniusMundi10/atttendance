@@ -26,6 +26,10 @@ For an existing unmanaged kiosk, open **Device admin**, enter the new HTTPS serv
 
 A debug APK can exercise server punch and enrollment with `KIOSK_SKIP_PLAY_INTEGRITY=1`, a registered device key, and the real deployed service. Supply release signing values through the build process environment for release builds.
 
+## Punch capture (0.1.2)
+
+Unusable frames (no face, poor bounds, failed liveness, no single match) are skipped rather than ending the scan; more than one face, a different person or a changing match still stops it. If no frame is accepted within 3.5 s, or the partial sequence can no longer finish inside the server's 8.5 s rules, the sequence window restarts; the whole capture is capped at 12 s. The roster is cached for 5 min and refreshed in the background (and after enrollment); the challenge is requested while the camera is already scanning. Punches send evidence version 2: the punch embedding (average of the 3 samples, x10000) is signed with `elt-punch-v2`, so the server re-verifies the face. Filter logcat on `EltKioskTiming` for per-punch stage durations in ms (roster, challenge, capture, skipped frames, submit); it logs numbers only.
+
 ## Hindi voice prompts
 
 The kiosk plays short, packaged Hindi clips for self-service enrollment, daily camera alignment, and live attendance results. The clips use Android media volume. When touch exploration is active, the existing accessibility announcements provide spoken feedback. The setup and camera self-test screens use their visual and accessibility guidance. Pending punch retries display their result silently.

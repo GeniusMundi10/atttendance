@@ -46,3 +46,13 @@ Routes are `GET /api/leave/balance`, `GET|POST /api/leave/requests`, and
 Feature test command: `node --experimental-strip-types --test features/leave/leave.test.ts`
 with `LEAVE_TEST_DATABASE_URL` set to a disposable PostgreSQL database. Tests
 create and drop their own schema with synthetic identities.
+
+## Range, short start, window and attachments (`migrations/004_leave_more.sql`)
+
+Every leave type may be requested from tomorrow up to 60 days ahead (`date_out_of_window`); the paid balance belongs
+to the work date's month. Unpaid leave may take `toDate` (up to 31 calendar days): one row per working day, sharing a
+`batch_id`, each in its own month; offs and holidays are skipped, and every month touched needs its paid day used or
+reserved first. Approving or rejecting any row decides the whole batch (same status). Short leave needs `shortStart`
+(`HH:MM`) and must fit inside the day's shift (`short_outside_shift`). One optional PDF/JPEG/PNG (5 MB) attachment per
+request or batch lives in the private `leave-attachments` bucket: `POST …/:id/attachment` (upload link),
+`POST …/:id/attachment/confirm`, `GET …/:id/attachment` (60 s link). Only the owner may attach, only while pending.

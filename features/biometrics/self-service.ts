@@ -3,7 +3,7 @@ import {
   createCipheriv, createDecipheriv, createHmac, createPublicKey, randomBytes, randomInt, randomUUID, verify,
 } from "node:crypto";
 import {
-  BiometricsError, hash, object, proof, signedIntegrityPayload, signedRequest, uuid,
+  BiometricsError, FACE_MATCH_MIN, faceScore, faceVector, hash, object, openEmbedding, proof, signedIntegrityPayload, signedRequest, uuid,
 } from "./protocol.ts";
 import type { Frame, RequestProof } from "./protocol.ts";
 import { verifyPlayIntegrity } from "./integrity.ts";
@@ -391,16 +391,14 @@ function parseComplete(input: unknown): CompleteEnrollmentInput {
   const body = object(input, "deviceId", "claimRequestId", "sessionId", "requestId", "issuedAt", "consentVersion", "consented", "embedding", "frames", "integrityToken", "signature");
   if (body.consented !== true || typeof body.consentVersion !== "string" || body.consentVersion.length < 1 || body.consentVersion.length > 100) throw fail("INVALID_ENROLLMENT_CONSENT");
   if (typeof body.issuedAt !== "string" || !Number.isFinite(Date.parse(body.issuedAt)) || new Date(body.issuedAt).toISOString() !== body.issuedAt) throw fail("INVALID_KIOSK_REQUEST");
-  const embedding = body.embedding;
-  if (!Array.isArray(embedding) || embedding.length !== 128 || embedding.some(n => !Number.isInteger(n) || Math.abs(n as number) > 10000)
-      || Math.abs(Math.hypot(...embedding as number[]) - 10000) > 10) throw fail("INVALID_KIOSK_REQUEST");
+  const embedding = faceVector(body.embedding);
   const frames = body.frames;
   if (!Array.isArray(frames) || frames.length !== 3 || frames.some(frame => !Array.isArray(frame) || frame.length !== 4 || frame.some(n => !Number.isInteger(n) || (n as number) < 0 || (n as number) > 10000))) throw fail("INVALID_KIOSK_REQUEST");
   const integrityToken = body.integrityToken;
   if (typeof integrityToken !== "string" || !/^[A-Za-z0-9._=-]{64,16384}$/.test(integrityToken)) throw fail("INVALID_KIOSK_REQUEST");
   if (typeof body.signature !== "string" || !/^[A-Za-z0-9_-]{64,108}$/.test(body.signature)) throw fail("INVALID_KIOSK_REQUEST");
   return { deviceId: uuid(body.deviceId), claimRequestId: uuid(body.claimRequestId), sessionId: uuid(body.sessionId), requestId: uuid(body.requestId), issuedAt: body.issuedAt,
-    consentVersion: body.consentVersion, consented: true, embedding: embedding as number[], frames: frames as Frame[], integrityToken, signature: body.signature };
+    consentVersion: body.consentVersion, consented: true, embedding, frames: frames as Frame[], integrityToken, signature: body.signature };
 }
 
 function completionPayload(input: CompleteEnrollmentInput): string {
@@ -424,22 +422,8 @@ function encryptEmbedding(embedding: number[], identity: string): string {
   return Buffer.concat([iv, cipher.update(JSON.stringify(embedding)), cipher.final(), cipher.getAuthTag()]).toString("base64url");
 }
 
-function openEmbedding(value: string, identity: string): number[] {
-  const text = process.env.KIOSK_TEMPLATE_KEY_HEX;
-  if (!text || !/^[\da-f]{64}$/i.test(text)) throw fail("KIOSK_TEMPLATES_UNAVAILABLE", 503);
-  try {
-    const bytes = Buffer.from(value, "base64url");
-    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(text, "hex"), bytes.subarray(0, 12));
-    decipher.setAAD(Buffer.from(identity, "utf8"));
-    decipher.setAuthTag(bytes.subarray(-16));
-    return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString("utf8"));
-  } catch {
-    throw fail("KIOSK_TEMPLATES_UNAVAILABLE", 503);
-  }
-}
-
 // ponytail: same score the kiosk accepts as a punch match, so any face the kiosk could confuse counts as a duplicate. Calibration knob.
-export const DUPLICATE_FACE_SIMILARITY = 0.5;
+export const DUPLICATE_FACE_SIMILARITY = FACE_MATCH_MIN;
 
 /**
  * First name of another active employee whose registered face matches [embedding] (unit vector scaled to 10000), else null.
@@ -454,8 +438,7 @@ export async function findRegisteredFace(tx: { query(sql: string, values?: unkno
   `, [employeeId]);
   for (const row of rows) {
     const other = openEmbedding(String(row.sealed_embedding), `${row.site_id}/${row.employee_id}/${row.template_id}`);
-    const score = embedding.reduce((sum, value, index) => sum + value * (other[index] ?? 0), 0) / 1e8;
-    if (score >= DUPLICATE_FACE_SIMILARITY) return shortName(row.display_name) || "A colleague";
+    if (faceScore(embedding, other) >= DUPLICATE_FACE_SIMILARITY) return shortName(row.display_name) || "A colleague";
   }
   return null;
 }

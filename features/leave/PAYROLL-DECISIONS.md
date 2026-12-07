@@ -9,7 +9,8 @@
 2. **Full and half day:** 9 h full, 4.5 h half. A day with 4.5–9 h is present and counts as a short-hours day; under
    4.5 h is a half day (0.5 absent). A day with only one punch is absent until a correction is approved.
 3. **Short leave:** 8 hours a month (four 2-hour short leaves), at most 2 hours at a time; resets monthly, no carry
-   forward. It moves the late threshold and adds to worked time; no pay deduction of its own.
+   forward. It always adds to worked time. It moves the late threshold only when it starts at or before the shift start;
+   a mid-day or evening short leave does not (older requests with no start time keep the old behaviour). No pay deduction of its own.
 4. **Optional holiday:** one a calendar year, on a restricted holiday, available after three months of service
    (`access_employees.joined_on`; when HR has not set it, the wait is not applied).
 5. **Leave without pay:** only after the month's paid leave is used or reserved. One full LWP day is 1 absent day.

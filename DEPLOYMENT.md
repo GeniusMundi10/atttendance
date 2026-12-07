@@ -28,6 +28,7 @@ Set these in the Vercel project settings. Scope Preview and Production separatel
 | `KIOSK_ENROLLMENT_CODE_KEY_HEX` | Separate 32-byte hex key for enrollment-code digests. |
 | `KIOSK_FACE_ENROLLMENT_NOTICE_VERSION`, `KIOSK_FACE_ENROLLMENT_NOTICE_TEXT` | ELT-approved biometric notice; registration is unavailable without it. |
 | `KIOSK_SKIP_PLAY_INTEGRITY` | Set to `1` for the current kiosk build. Registered device signatures and face validation remain required. |
+| `KIOSK_REQUIRE_FACE_RECHECK` | Set to `1` to refuse old kiosk builds (punch evidence v1) with `426 KIOSK_UPDATE_REQUIRED`. Leave unset until every kiosk runs APK 0.1.2. Rollout: install APK 0.1.2 on every kiosk, confirm punches succeed, then set it to `1` and redeploy. |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANGUAGE` | WhatsApp Cloud API; template body takes `{{1}}` first name, `{{2}}` checked in/out, `{{3}}` IST time. |
 | `WHATSAPP_CRON_SECRET` | A random secret per environment. Store the same value in that environment's Supabase Vault as `elt_whatsapp_cron_secret`. |
 | `NODE_ENV=production` | Supplied by the Next.js production build/runtime. Leave the kiosk integrity dev bypass unset on all hosted environments. |

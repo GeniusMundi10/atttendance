@@ -24,6 +24,9 @@ internal val uuidPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab
 internal val secretPattern = Regex("[A-Za-z0-9_-]{43}")
 private val formatter = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
 internal fun urlBase64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+/** The kiosk keeps its roster this long between refreshes. */
+internal const val ROSTER_TTL_MS = 5 * 60_000L
+
 internal fun canonical(vararg values: Any) = JSONArray(values.toList()).toString()
 
 internal enum class Mode { KIOSK, PROVISION, ENROLL }
@@ -124,9 +127,9 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
     private var cachedRoster: List<Template> = emptyList()
     private var rosterUntil = 0L
 
-    fun roster(): List<Template> {
+    fun roster(force: Boolean = false): List<Template> {
         // This class is called on the serialized network executor. The server rechecks site and template on every punch.
-        if (android.os.SystemClock.elapsedRealtime() < rosterUntil && cachedRoster.isNotEmpty()) return cachedRoster
+        if (!force && android.os.SystemClock.elapsedRealtime() < rosterUntil && cachedRoster.isNotEmpty()) return cachedRoster
         val result = post("roster", JSONObject().put("deviceId", config.deviceId), proof("elt-roster-v1"))
         val templates = result.getJSONArray("templates")
         val roster = List(templates.length()) { index ->
@@ -140,7 +143,7 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
             Template(employee, template, feature, item.optString("displayName").take(100))
         }
         cachedRoster = roster
-        rosterUntil = android.os.SystemClock.elapsedRealtime() + 30_000L
+        rosterUntil = android.os.SystemClock.elapsedRealtime() + ROSTER_TTL_MS
         return roster
     }
 
@@ -151,14 +154,14 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
             result.getString("nonce").also { require(secretPattern.matches(it)) }, Instant.parse(result.getString("expiresAt")))
     }
 
-    fun preparePunch(action: Action, challenge: Challenge, template: Template, frames: JSONArray): String {
+    fun preparePunch(action: Action, challenge: Challenge, template: Template, frames: JSONArray, embedding: JSONArray): String {
         require(Instant.now().isBefore(challenge.expiresAt))
         val requestId = UUID.randomUUID().toString()
-        val payload = canonical("elt-punch-v1", config.deviceId, action.name, requestId, challenge.challengeId,
-            1, template.employeeId, template.templateId, challenge.nonce, frames)
+        val payload = canonical("elt-punch-v2", config.deviceId, action.name, requestId, challenge.challengeId,
+            2, template.employeeId, template.templateId, challenge.nonce, frames, embedding)
         val token = play.token()
-        val evidence = JSONObject().put("version", 1).put("employeeId", template.employeeId).put("templateId", template.templateId)
-            .put("nonce", challenge.nonce).put("frames", frames).put("integrityToken", token)
+        val evidence = JSONObject().put("version", 2).put("employeeId", template.employeeId).put("templateId", template.templateId)
+            .put("nonce", challenge.nonce).put("frames", frames).put("embedding", embedding).put("integrityToken", token)
             .put("signature", signer.sign(canonical(payload, token)))
         return JSONObject().put("deviceId", config.deviceId).put("action", action.name).put("requestId", requestId)
             .put("challengeId", challenge.challengeId).put("evidence", evidence).toString()

@@ -35,6 +35,8 @@ internal fun pitch(face: FloatArray): Float {
     val eyes = (face[5] + face[7]) / 2
     return (face[9] - eyes) / ((face[11] + face[13]) / 2 - eyes).coerceAtLeast(1f)
 }
+/** A frame that cannot count (no face, poor bounds, failed liveness). The capture skips it and keeps scanning. */
+internal class FrameSkipped(val reason: String) : RuntimeException("Frame skipped")
 internal class CaptureRejected(val displayMessage: String) : IllegalStateException("Camera capture rejected")
 
 internal fun normalized(vector: FloatArray): FloatArray {
@@ -127,24 +129,25 @@ internal class FaceEngine(context: Context) : AutoCloseable {
         }
     }
 
-    fun inspect(image: ImageProxy): Sample? {
+    /** Throws [FrameSkipped] for a frame that cannot count and [CaptureRejected] for more than one face. */
+    fun inspect(image: ImageProxy): Sample {
         val bgr = upright(image)
         val faces = Mat()
         try {
             detector.setInputSize(bgr.size())
             detector.detect(bgr, faces)
-            if (faces.empty()) return null
+            if (faces.empty()) throw FrameSkipped("Keep your face in view for the whole check.")
             if (faces.rows() != 1) throw CaptureRejected("Only one person can be in view.")
 
             val face = FloatArray(15)
             faces.get(0, 0, face)
             if (face.any { !it.isFinite() } || face[14] < .9f || !goodBounds(face, bgr)) {
-                throw CaptureRejected("Center your face in the camera and move closer.")
+                throw FrameSkipped("Center your face in the camera and move closer.")
             }
             val first = liveness(v2, bgr, face, 2.7)
             val second = liveness(v1se, bgr, face, 4.0)
             if (min(first, second) < .90) {
-                throw CaptureRejected("Live face check failed. Try again in even light.")
+                throw FrameSkipped("Live face check failed. Try again in even light.")
             }
             return Sample(embedding(bgr, faces), (min(first, second) * 10000).roundToInt())
         } finally {

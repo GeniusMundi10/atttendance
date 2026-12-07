@@ -1,10 +1,11 @@
 // PURPOSE: Private Supabase Storage access for photos and documents (signed links, upload checks); server-only.
 import { HttpError } from './http.ts'
-export type Bucket = 'profile-photos' | 'employee-documents'
+export type Bucket = 'profile-photos' | 'employee-documents' | 'leave-attachments'
 export type FileKind = 'pdf' | 'jpeg' | 'png'
 export const LIMITS: Record<Bucket, { maxBytes: number, kinds: FileKind[] }> = {
   'profile-photos': { maxBytes: 2 * 1024 * 1024, kinds: ['jpeg', 'png'] },
   'employee-documents': { maxBytes: 5 * 1024 * 1024, kinds: ['pdf', 'jpeg', 'png'] },
+  'leave-attachments': { maxBytes: 5 * 1024 * 1024, kinds: ['pdf', 'jpeg', 'png'] },
 }
 function conf() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SECRET_KEY

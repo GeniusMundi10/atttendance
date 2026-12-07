@@ -19,7 +19,7 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['../access/migrations/001_access.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../access/migrations/008_joined_on.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql']) await db.query(await read(f))
+    for (const f of ['../access/migrations/001_access.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../leave/migrations/004_leave_more.sql','../access/migrations/008_joined_on.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql']) await db.query(await read(f))
     const calendar=JSON.parse(await read('./data/holidays-2026.json')) as {location:string,shift:string,holidays:{date:string,name:string,classification:string}[]}
     const site=randomUUID(), otherSite=randomUUID()
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2),($3,$4)',[site,calendar.location,otherSite,'Other site'])
