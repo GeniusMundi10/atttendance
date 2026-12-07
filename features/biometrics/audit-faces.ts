@@ -10,6 +10,7 @@ export type AuditPair = { a: AuditFace; b: AuditFace; score: number };
 export function similarPairs(faces: AuditFace[], floor = 0.4): AuditPair[] {
   const pairs: AuditPair[] = [];
   faces.forEach((a, i) => faces.slice(i + 1).forEach(b => {
+    if (a.employeeCode === b.employeeCode) return; // one person's own templates are not a mix-up
     const score = faceScore(a.embedding, b.embedding);
     if (score >= floor) pairs.push({ a, b, score });
   }));
