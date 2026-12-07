@@ -81,10 +81,11 @@ test('signed kiosk punch is committed once and readable only within the employee
   const {templateId}=await ok(await rawPost('enrollments',enrollment))
   const {templates}=await ok(await rawPost('roster',{deviceId:ids.device},proof('elt-roster-v1')))
   assert.equal(templates[0].templateId,templateId)
-  async function makePunch(action:'IN'|'OUT'):Promise<Punch> {
+  async function makePunch(action:'IN'|'OUT',v2?:{embedding:number[],templateId?:string,employeeId?:string}):Promise<Punch> {
     const challenge=await ok(await rawPost('challenges',{deviceId:ids.device,action},proof('elt-challenge-v1',[action])))
     const data:Punch={deviceId:ids.device,action,requestId:randomUUID(),challengeId:challenge.challengeId,evidence:{
-      version:1,employeeId:ids.employee,templateId,nonce:challenge.nonce,frames,integrityToken:token(),signature:''}}
+      version:v2?2:1,employeeId:v2?.employeeId??ids.employee,templateId:v2?.templateId??templateId,nonce:challenge.nonce,frames,
+      ...(v2?{embedding:v2.embedding}:{}),integrityToken:token(),signature:''}}
     const payload=punchPayload(data)
     payloads.set(data.evidence.integrityToken,payload)
     data.evidence.signature=signature(signedIntegrityPayload(payload,data.evidence.integrityToken))
@@ -145,4 +146,31 @@ test('signed kiosk punch is committed once and readable only within the employee
   assert.ok(tooSoonBody.waitSeconds>0)
   await pool.query("UPDATE attendance_punches SET recorded_at = recorded_at - interval '3 minutes' WHERE punch_id = $1",[receipt.punchId])
   assert.equal((await ok(await rawPost('punches',await makePunch('OUT')))).action,'OUT')
+
+  // Evidence v2: the server re-scores the live face against every template at the site.
+  const own=[10000,...Array(127).fill(0)], theirs=[0,10000,...Array(126).fill(0)]
+  await pool.query('INSERT INTO access_employee_sites(employee_id,site_id) VALUES($1,$2)',[ids.other,ids.site])
+  const code2=randomBytes(32).toString('base64url')
+  await pool.query("INSERT INTO kiosk_face_enrollment_codes(code_hash,device_id,employee_id,expires_at) VALUES($1,$2,$3,now()+interval '1 minute')",[hash(code2),ids.device,ids.other])
+  const second:Enrollment={...enrollment,employeeId:ids.other,requestId:randomUUID(),issuedAt:new Date().toISOString(),setupCode:code2,embedding:theirs,integrityToken:token(),signature:''}
+  const sp=enrollmentPayload(second)
+  payloads.set(second.integrityToken,sp)
+  second.signature=signature(signedIntegrityPayload(sp,second.integrityToken))
+  const otherTemplate=(await ok(await rawPost('enrollments',second))).templateId
+  // The claimed employee's template is not the best match for this face.
+  const failed=await rawPost('punches',await makePunch('IN',{embedding:theirs}))
+  assert.equal(failed.status,403)
+  assert.equal((await failed.json()).error,'BIOMETRIC_VERIFICATION_FAILED')
+  assert.equal((await rawPost('punches',await makePunch('IN',{embedding:theirs,templateId:otherTemplate,employeeId:ids.other}))).status,200)
+  // v1 evidence is refused once the re-check flag is set (accepted without it, as the punches above show).
+  const savedFlag=process.env.KIOSK_REQUIRE_FACE_RECHECK
+  process.env.KIOSK_REQUIRE_FACE_RECHECK='1'
+  try {
+    const old=await rawPost('punches',await makePunch('IN'))
+    assert.equal(old.status,426)
+    assert.equal((await old.json()).error,'KIOSK_UPDATE_REQUIRED')
+  } finally {
+    if (savedFlag===undefined) delete process.env.KIOSK_REQUIRE_FACE_RECHECK; else process.env.KIOSK_REQUIRE_FACE_RECHECK=savedFlag
+  }
+  assert.equal((await ok(await rawPost('punches',await makePunch('IN',{embedding:own})))).employeeId,ids.employee)
 })

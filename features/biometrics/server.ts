@@ -1,10 +1,10 @@
 // PURPOSE: Authenticate kiosks, issue and consume challenges, and maintain enrolled face templates.
 import {
-  createCipheriv, createDecipheriv, createPublicKey, randomBytes, randomUUID, verify,
+  createCipheriv, createPublicKey, randomBytes, randomUUID, verify,
 } from "node:crypto";
 import {
-  BiometricsError, action, checkSequence, enrollment, enrollmentPayload, hash, object, proof,
-  punch, punchPayload, signedIntegrityPayload, signedRequest, uuid,
+  BiometricsError, FACE_MATCH_MARGIN, FACE_MATCH_MIN, action, checkSequence, enrollment, enrollmentPayload, faceScore, hash, object, openEmbedding, proof,
+  punch, punchPayload, signedIntegrityPayload, signedRequest, templateKey, uuid,
 } from "./protocol.ts";
 import type { Punch, RequestProof } from "./protocol.ts";
 import { verifyPlayIntegrity } from "./integrity.ts";
@@ -101,7 +101,8 @@ export async function verifyDeviceOrigin(tx: Db, input: unknown): Promise<void> 
 
 export async function verifyEvidence(tx: Db, input: unknown) {
   const { device, request, payload } = await authenticatePunch(tx, input);
-  const { employeeId, templateId, nonce, frames, integrityToken } = request.evidence;
+  const { employeeId, templateId, nonce, frames, integrityToken, embedding } = request.evidence;
+  if (!embedding && process.env.KIOSK_REQUIRE_FACE_RECHECK === "1") throw new BiometricsError("KIOSK_UPDATE_REQUIRED", 426);
   checkSequence(frames, true);
 
   const { rows } = await tx.query(`
@@ -126,6 +127,16 @@ export async function verifyEvidence(tx: Db, input: unknown) {
   `, [templateId, employeeId, device.siteId]);
   if (!template.rows.length) throw new BiometricsError("BIOMETRIC_VERIFICATION_FAILED", 403);
 
+  if (embedding) {
+    // The server re-scores the live face against the whole site: the claimed template must be the clear best match.
+    const scores = (await siteTemplates(tx, device.siteId)).map(t => ({ id: t.templateId, score: faceScore(embedding, t.embedding) }))
+      .sort((a, b) => b.score - a.score);
+    const [best, next] = scores;
+    if (best?.id !== templateId || best.score < FACE_MATCH_MIN || best.score - (next?.score ?? 0) < FACE_MATCH_MARGIN) {
+      throw new BiometricsError("BIOMETRIC_VERIFICATION_FAILED", 403);
+    }
+  }
+
   await verifyPlayIntegrity(integrityToken, payload, issuedAt.getTime());
   const consumed = await tx.query(`
     UPDATE kiosk_biometric_challenges SET consumed_at = clock_timestamp()
@@ -135,29 +146,11 @@ export async function verifyEvidence(tx: Db, input: unknown) {
   return { employeeId, siteId: device.siteId, deviceId: device.deviceId, challengeId: request.challengeId };
 }
 
-function templateKey(): Buffer {
-  const key = process.env.KIOSK_TEMPLATE_KEY_HEX;
-  if (!key || !/^[\da-f]{64}$/i.test(key)) throw new BiometricsError("KIOSK_TEMPLATES_UNAVAILABLE", 503);
-  return Buffer.from(key, "hex");
-}
-
 function encryptEmbedding(embedding: number[], identity: string, key: Buffer): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(identity, "utf8"));
   return Buffer.concat([iv, cipher.update(JSON.stringify(embedding)), cipher.final(), cipher.getAuthTag()]).toString("base64url");
-}
-
-function decryptEmbedding(value: string, identity: string, key: Buffer): number[] {
-  try {
-    const bytes = Buffer.from(value, "base64url");
-    const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
-    decipher.setAAD(Buffer.from(identity, "utf8"));
-    decipher.setAuthTag(bytes.subarray(-16));
-    return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString("utf8"));
-  } catch {
-    throw new BiometricsError("KIOSK_TEMPLATES_UNAVAILABLE", 503);
-  }
 }
 
 export async function fetchRoster(tx: Db, input: unknown, header: unknown) {
@@ -167,6 +160,11 @@ export async function fetchRoster(tx: Db, input: unknown, header: unknown) {
   verifySignature(device, signedRequest("elt-roster-v1", deviceId, signed), signed.signature);
   freshProof(signed);
   await useProof(tx, deviceId, signed);
+  return { templates: await siteTemplates(tx, device.siteId) };
+}
+
+/** Active, decrypted face templates of one site, locked for the caller's transaction. */
+async function siteTemplates(tx: Db, siteId: string) {
   const key = templateKey();
   const { rows } = await tx.query(`
     SELECT template.template_id, template.site_id AS template_site_id, template.employee_id, employee.display_name, template.sealed_embedding
@@ -180,15 +178,13 @@ export async function fetchRoster(tx: Db, input: unknown, header: unknown) {
     WHERE template.retired_at IS NULL
     ORDER BY template.employee_id
     FOR SHARE OF template, registration, assignment, site, employee
-  `, [device.siteId]);
-  return {
-    templates: rows.map(row => ({
-      employeeId: row.employee_id as string,
-      displayName: row.display_name as string,
-      templateId: row.template_id as string,
-      embedding: decryptEmbedding(row.sealed_embedding as string, `${row.template_site_id}/${row.employee_id}/${row.template_id}`, key),
-    })),
-  };
+  `, [siteId]);
+  return rows.map(row => ({
+    employeeId: row.employee_id as string,
+    displayName: row.display_name as string,
+    templateId: row.template_id as string,
+    embedding: openEmbedding(row.sealed_embedding as string, `${row.template_site_id}/${row.employee_id}/${row.template_id}`, key),
+  }));
 }
 
 export async function enrollFace(tx: Db, input: unknown) {

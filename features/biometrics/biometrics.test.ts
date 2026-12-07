@@ -102,6 +102,21 @@ test("live capture enforces frame spacing and match margins", () => {
   assert.throws(() => checkSequence(frames, true), failure("BIOMETRIC_VERIFICATION_FAILED"));
 });
 
+test("face audit lists only pairs at or above the floor, highest first", async () => {
+  const { similarPairs, formatPair } = await import("./audit-faces.ts");
+  const unit = (x: number, y: number) => [Math.round(x * 10000), Math.round(y * 10000), ...Array(126).fill(0)];
+  const faces = [
+    { employeeCode: "ELT00001", name: "A", embedding: unit(1, 0) },
+    { employeeCode: "ELT00002", name: "B", embedding: unit(0.6, 0.8) },
+    { employeeCode: "ELT00003", name: "C", embedding: unit(0.8, 0.6) },
+    { employeeCode: "ELT00004", name: "D", embedding: unit(-1, 0) },
+  ];
+  assert.deepEqual(similarPairs(faces, 0.5).map(formatPair), [
+    "ELT00002 B ↔ ELT00003 C  0.96", "ELT00001 A ↔ ELT00003 C  0.80", "ELT00001 A ↔ ELT00002 B  0.60",
+  ]);
+  assert.equal(similarPairs(faces, 0.99).length, 0);
+});
+
 test("the local integrity bypass is honoured in development and refused in production", async () => {
   const { verifyPlayIntegrity } = await import("./integrity.ts");
   const saved = { bypass: process.env.KIOSK_INTEGRITY_DEV_BYPASS, skip: process.env.KIOSK_SKIP_PLAY_INTEGRITY, env: process.env.NODE_ENV, cert: process.env.KIOSK_PLAY_CERT_SHA256 };

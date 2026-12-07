@@ -34,6 +34,20 @@ The employee code is a cryptographically generated six-digit string with leading
 
 The Android client evidence trust model remains the registered-device P-256 signature and existing signed capture-validation metrics. The server does not trust a bare liveness flag. Physical camera and latency acceptance still require separate real-device verification.
 
+## Server face re-check (punch evidence v2)
+
+Kiosk 0.1.2 sends evidence version 2: the signed punch also carries the live face `embedding` (`elt-punch-v2` payload). Before the challenge is consumed, the server scores that embedding (dot/1e8) against every active template at the device's site. The claimed `templateId` must be the best match, at least `FACE_MATCH_MIN` (0.5), and lead the runner-up by at least `FACE_MATCH_MARGIN` (0.1); otherwise the punch fails with `403 BIOMETRIC_VERIFICATION_FAILED`. Version 1 evidence still works until `KIOSK_REQUIRE_FACE_RECHECK=1`, after which it is refused with `426 KIOSK_UPDATE_REQUIRED`. The enrollment duplicate check uses the same 0.5 threshold.
+
+### Lookalike audit
+
+Registered faces that score close to each other cannot pass the margin. List them (read-only; prints names and scores, never vectors or keys):
+
+```
+DATABASE_URL=… KIOSK_TEMPLATE_KEY_HEX=… node --experimental-strip-types features/biometrics/audit-faces.ts [floor]
+```
+
+Output lines look like `ELT00012 Ravi K ↔ ELT00031 Amit S  0.57`, highest first, with a summary count. The floor defaults to 0.40. For each flagged pair, HR resets one employee's face registration, who then registers again with the self-service code.
+
 ## Provisioning and checks
 
 After migration and access assignment setup, register only supervised device keys with the offline operator command. For legacy supervised enrollment, pipe its high-entropy secret through stdin and never place it in shell history:
