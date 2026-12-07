@@ -23,7 +23,7 @@ async function shrink(file: File): Promise<Blob> {
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   return new Promise((done, fail) => canvas.toBlob(blob => blob ? done(blob) : fail(Error('encode')), 'image/jpeg', 0.85))
 }
-const photoErrors: Record<string, string> = { invalid_file: 'That photo is too large or not a JPEG or PNG image.', no_pending_photo: 'Try again.' }
+const photoErrors: Record<string, string> = { invalid_file: 'That photo is too large or not a JPEG or PNG image.', no_pending_photo: 'Try again.', storage_unavailable: 'Photo uploads are not set up yet. Tell HR.' }
 
 export default function SettingsPage() {
   const { token, email, signOut, requireMfa } = useAuth()
