@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../../platform/http.ts'
 import { confirmUpload, signDownload, signUpload } from '../../platform/storage.ts'
-import { AccessDeniedError, authorizeHrOperator, resolveAuthenticatedSubject } from '../access/access.ts'
+import { AccessDeniedError, assertSameCompany, authorizeHrOperator, resolveAuthenticatedSubject } from '../access/access.ts'
 import type { Actor, QueryClient } from '../access/access.ts'
 
 export type DocumentType = { code: string, label: string, required: boolean, hrOnly: boolean }
@@ -56,7 +56,7 @@ export async function setTypeRequired(client: QueryClient, actor: Actor, code: s
 
 export async function listDocuments(client: QueryClient, actor: Actor, employeeId: string): Promise<EmployeeDocument[]> {
   const me = await self(client, actor)
-  if (me.employeeId !== employeeId) await authorizeHrOperator(client, actor)
+  if (me.employeeId !== employeeId) { await authorizeHrOperator(client, actor); await assertSameCompany(client, actor, employeeId) }
   return (await client.query<Row>(`${SELECT} WHERE d.employee_id = $1 AND d.status <> 'UPLOADING'
     ORDER BY d.created_at DESC`, [employeeId])).rows.map(shape)
 }
@@ -83,7 +83,7 @@ export async function startUpload(client: QueryClient, actor: Actor, input: { em
   const type = (await client.query<{ hr_only: boolean }>('SELECT hr_only FROM document_types WHERE code = $1', [input.type])).rows[0]
   if (!type) throw new HttpError(400, 'invalid_type')
   if (me.employeeId === input.employeeId) { if (type.hr_only && !await isOperator(client, actor)) throw new AccessDeniedError() }
-  else await authorizeHrOperator(client, actor)
+  else { await authorizeHrOperator(client, actor); await assertSameCompany(client, actor, input.employeeId) }
   if (!(await client.query('SELECT 1 FROM access_employees WHERE id = $1 AND active', [input.employeeId])).rows.length) throw new AccessDeniedError()
   const expiresOn = expiry(input.expiresOn)
   const note = typeof input.replaceNote === 'string' ? input.replaceNote.trim() || null : null
@@ -98,6 +98,7 @@ export async function confirmDocument(client: QueryClient, actor: Actor, id: str
   const me = await self(client, actor)
   const doc = await load(client, id)
   if (doc.uploaded_by !== me.employeeId && !await isOperator(client, actor)) throw new AccessDeniedError()
+  if (doc.employee_id !== me.employeeId) await assertSameCompany(client, actor, doc.employee_id)
   if (doc.status !== 'UPLOADING') throw new HttpError(409, 'not_pending')
   await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('documents:' || $1::text || ':' || $2::text, 0))`, [doc.employee_id, doc.type])
   const old = await liveRow(client, doc.employee_id, doc.type, doc.reason)   // before storage: a missing note must not cost the upload
@@ -117,6 +118,7 @@ export async function viewDocument(client: QueryClient, actor: Actor, id: string
   const op = await isOperator(client, actor)
   const owner = doc.employee_id === me.employeeId
   if (!op && !owner) throw new AccessDeniedError()
+  if (!owner) await assertSameCompany(client, actor, doc.employee_id)
   if (doc.status === 'UPLOADING') throw new HttpError(409, 'not_pending')
   if (!owner) await audit(client, id, me.employeeId, 'VIEW')
   return { url: await signDownload('employee-documents', doc.storage_path, 60) }
@@ -127,6 +129,7 @@ export async function decideDocument(client: QueryClient, actor: Actor, id: stri
   if (input.status !== 'VERIFIED' && input.status !== 'REJECTED') throw new HttpError(400, 'invalid_status')
   const reason = typeof input.reason === 'string' ? input.reason.trim() || null : null
   const doc = await load(client, id)
+  await assertSameCompany(client, actor, doc.employee_id)
   if (doc.status !== 'PENDING' && !(doc.status === 'VERIFIED' && input.status === 'REJECTED')) throw new HttpError(409, 'not_pending')
   if (input.status === 'REJECTED' && !reason) throw new HttpError(400, 'note_required')
   await client.query(`UPDATE employee_documents SET status = $2, reason = $3, decided_by = $4, decided_at = clock_timestamp() WHERE id = $1`,
@@ -137,14 +140,16 @@ export async function decideDocument(client: QueryClient, actor: Actor, id: stri
 
 export async function reviewQueue(client: QueryClient, actor: Actor): Promise<ReviewDocument[]> {
   await authorizeHrOperator(client, actor)
-  return (await client.query<Row>(`${SELECT} WHERE d.status = 'PENDING' ORDER BY d.created_at`)).rows.map(withName)
+  const { company } = await resolveAuthenticatedSubject(client, actor)
+  return (await client.query<Row>(`${SELECT} WHERE d.status = 'PENDING' AND e.company = $1 ORDER BY d.created_at`, [company])).rows.map(withName)
 }
 
 export async function expiringDocuments(client: QueryClient, actor: Actor, days: number): Promise<ReviewDocument[]> {
   await authorizeHrOperator(client, actor)
+  const { company } = await resolveAuthenticatedSubject(client, actor)
   if (!Number.isInteger(days) || days < 1 || days > 365) throw new HttpError(400, 'invalid_days')
   return (await client.query<Row>(`${SELECT} WHERE d.status = 'VERIFIED' AND d.expires_on BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date
-    AND (now() AT TIME ZONE 'Asia/Kolkata')::date + $1::int ORDER BY d.expires_on`, [days])).rows.map(withName)
+    AND (now() AT TIME ZONE 'Asia/Kolkata')::date + $1::int AND e.company = $2 ORDER BY d.expires_on`, [days, company])).rows.map(withName)
 }
 
 /** No authorization: callers (onboarding) decide who may see the counts. */

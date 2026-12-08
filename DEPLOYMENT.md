@@ -10,7 +10,7 @@
 | Portal + API | `apps/web`, `platform/`, `features/` | Next.js on Vercel, Node 22 functions in Mumbai, HTTPS on `attendance.eltcorporate.com` | Keeps API requests close to Supabase and reuses the existing signed kiosk routes. |
 | WhatsApp sender | `POST /api/internal/whatsapp` | Supabase Cron invokes a Vercel function every minute | Each call processes a bounded batch of committed punches. |
 | Kiosk app | `apps/android` (`com.elt.attendance.kiosk`) | The mounted Android phone | Its registered hardware key signs kiosk requests. |
-| Employee app | `apps/mobile` (`com.elt.attendance.portal`, Capacitor shell) | Google Play internal/closed track, or a signed APK shared with staff | It loads the live portal, so screen changes ship with the server; the app only changes when its URL or icon does. |
+| Employee app | `apps/mobile` (`com.elt.attendance.portal`, Capacitor shell; Growbro flavor `com.growbro.attendance.portal`) | Google Play internal/closed track, or a signed APK shared with staff | It loads the live portal, so screen changes ship with the server; the app only changes when its URL or icon does. |
 
 Not deployed: ngrok, the local embedded Postgres, `KIOSK_INTEGRITY_DEV_BYPASS`, and debug APKs. They were for the local trial only.
 
@@ -93,3 +93,19 @@ To pause notification delivery, run `SELECT cron.unschedule('elt-whatsapp-outbox
 - New sign-ups are assigned to the first active site by name. Add a site picker to the approval step before a second site goes live.
 - The automatic IN-before-noon rule (check-out is always a tap) is one company-wide setting in `apps/android/.../PunchWindow.kt`.
 - The full `npm run check` passed, including feature, integration, portal checks and the production build. Run it again for each release candidate; Vercel, Supabase, Play Console, Meta configuration, and hosted acceptance still require the operator steps above.
+
+## Growbro.ai
+
+Growbro is a second company on the same backend, database, Supabase project and kiosk APK. Its portal is a second Vercel project built from the same repository. Build-time brand is set by `NEXT_PUBLIC_BRAND=growbro` (see `apps/web/app/brand.ts`).
+
+1. **Vercel project**: import the same repository again. Root Directory `apps/web`, and the same settings as the ELT project (see "Vercel project settings"). Copy the same server and public Supabase variables as ELT, plus `NEXT_PUBLIC_BRAND=growbro`. Do not add a second set of WhatsApp or encryption keys: the same values must be used so that the database and kiosk keep working.
+2. **Domain**: give it its own domain, `attendance.growbro.ai` (add it to the Growbro Vercel project and point its DNS there). Use the same HTTPS settings as ELT.
+3. **Supabase Auth**: keep Site URL `https://attendance.eltcorporate.com` and add `https://attendance.growbro.ai/**` to the URL Configuration redirect list. Sign-in emails and the WhatsApp template are shared across companies, so keep their wording company-neutral.
+4. **Migrations**: run `npm run migrate` once against the shared database (already covered by the ELT release order if it has run). Do not run it again per company.
+5. **Choose Growbro's site**:
+   - Same office as ELT: `node --experimental-strip-types features/access/provision.ts company-site GROWBRO EXISTING_SITE_UUID`. The same kiosk device then serves both companies.
+   - Own office: `provision.ts site UUID NAME` for the new site, then register its kiosk with `node --experimental-strip-types features/biometrics/provision.ts register DEVICE_ID SITE_ID PUBLIC_KEY`, using the same APK.
+6. **First Growbro ADMIN**: the first person signs up in the Growbro app, then an operator on the server runs `approve-signup EMAIL` and `operator-role EMPLOYEE_UUID ADMIN` (`features/access/provision.ts`). Later ADMIN grants are made in the portal.
+7. **Employee app**: Android application ID `com.growbro.attendance.portal`. Build it with `BRAND=growbro ELT_PORTAL_URL=https://attendance.growbro.ai npm run mobile:sync`, then `gradlew assembleGrowbroRelease`. Use a separate Growbro keystore and back it up apart from the ELT keys (see `apps/mobile/README.md`).
+8. **Kiosk**: unchanged. It still shows "ELT Attendance" in its header and the ELT notice wording. Plan that change separately if it matters to Growbro staff.
+9. **Shared behaviour to know about**: the WhatsApp cron posts to one origin (`elt_attendance_origin`) and drains one shared outbox, so do not add a second schedule for Growbro. A shared kiosk greets a registered face of either company by first name; face matching is site-wide, not per company.

@@ -2,7 +2,7 @@
 
 The GitHub repository is [atttendance](https://github.com/GeniusMundi10/atttendance). a registered Android kiosk to a PostgreSQL punch ledger and the employee/HR receipt screen. Camera processing runs on the kiosk. The server authenticates the device, verifies a Google Play Integrity verdict and checks its live enrollment and site assignment. It commits the punch, audit row and notification outbox row together. WhatsApp delivery is a subsequent integration.
 
-For a GitHub-connected Vercel staging deployment with Supabase Auth, Postgres and scheduled WhatsApp delivery, follow the [deployment guide](DEPLOYMENT.md).
+For a GitHub-connected Vercel staging deployment with Supabase Auth, Postgres and scheduled WhatsApp delivery, follow the [deployment guide](DEPLOYMENT.md). The same code also serves Growbro.ai (`NEXT_PUBLIC_BRAND=growbro`, Growbro flavor of the employee app); see [Growbro.ai](DEPLOYMENT.md#growbroai).
 
 ## Run the software checks
 

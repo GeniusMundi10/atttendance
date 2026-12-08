@@ -110,7 +110,7 @@ test('live updates join private channels and reload only the section that change
   assert.match(shell,/auth\.realtime\.setAuth\(token\)/)
   assert.match(shell,/config: \{ private: true \}/)
   assert.match(shell,/\{ event: 'changed' \}/)
-  assert.match(shell,/user:\$\{userId\}`, \.\.\.\(operator \? \['ops'\]/)
+  assert.match(shell,/user:\$\{userId\}`, \.\.\.\(operator \? \[`ops:\$\{company\}`\]/)
   // A signal drops only the remembered answers its kind can affect, before any section reloads.
   assert.match(shell,/if \(LIVE_PATHS\[kind\]\?\.some\(prefix => path\.startsWith\(prefix\)\)\) cache\.delete\(path\)\s*if \(document\.visibilityState === 'visible'\) liveListeners/)
   // Home draws the last answers at once instead of starting from Loading.

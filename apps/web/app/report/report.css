@@ -3,11 +3,11 @@
 .report-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .report-head h2{margin:0}
 .report-totals{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:14px 0}
-.report-totals div{background:var(--bg,#fff7f3);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.report-totals div{background:var(--bg,var(--tint));border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .report-totals dt{font-size:12px;color:var(--muted)}
 .report-totals dd{margin:2px 0 0;font-weight:700;font-size:18px}
 .report-days{width:100%;border-collapse:collapse;font-size:14px}
 .report-days th,.report-days td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
 .report-days tr.late td{color:#b42318;background:#fdecea}
-.report-days tr.absent td{color:#9a3c24}
+.report-days tr.absent td{color:var(--danger-ink)}
 .late-alert{padding:10px 12px;border-radius:10px;background:#fdecea;color:#b42318;font-weight:700}

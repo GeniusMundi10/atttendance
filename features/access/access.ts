@@ -18,7 +18,11 @@ export interface Actor {
   authSubject: string;
   aal?: string;
   operatorRole?: 'HR' | 'ADMIN' | null;
+  /** Always set by resolveAuthenticatedSubject; optional so hand-built test actors still compile. */
+  company?: string;
 }
+
+export type ResolvedActor = Actor & { company: string };
 
 export interface ActiveSiteAssignment {
   siteId: string;
@@ -82,12 +86,12 @@ export async function listActiveSiteAssignments(
 export async function resolveAuthenticatedSubject(
   client: QueryClient,
   subject: VerifiedSubject,
-): Promise<Actor> {
+): Promise<ResolvedActor> {
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject)) {
     throw new AccessDeniedError();
   }
-  const result = await client.query<{ employee_id: string; operator_role: 'HR' | 'ADMIN' | null }>(
-    `SELECT l.employee_id, r.role AS operator_role
+  const result = await client.query<{ employee_id: string; operator_role: 'HR' | 'ADMIN' | null; company: string }>(
+    `SELECT l.employee_id, r.role AS operator_role, e.company
        FROM access_subject_links l
        JOIN access_employees e ON e.id = l.employee_id
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
@@ -106,7 +110,15 @@ export async function resolveAuthenticatedSubject(
     authSubject: subject.authSubject,
     aal: subject.aal,
     operatorRole: result.rows[0]!.operator_role,
+    company: result.rows[0]!.company,
   };
+}
+
+/** The target must exist and belong to the actor's company. Call before any operator action on another employee. */
+export async function assertSameCompany(client: QueryClient, actor: Actor, employeeId: string): Promise<void> {
+  const resolved = await resolveAuthenticatedSubject(client, actor);
+  const result = await client.query('SELECT 1 FROM access_employees WHERE id = $1 AND company = $2', [employeeId, resolved.company]);
+  if (result.rows.length !== 1) throw new AccessDeniedError();
 }
 
 /** Resolve the actor first; never accept role or employeeId from an HTTP claim. */
@@ -125,6 +137,7 @@ export async function authorizeReceiptRead(
           OR EXISTS (
             SELECT 1 FROM access_operator_roles r
              WHERE r.employee_id = $1 AND r.active AND r.role IN ('HR', 'ADMIN')
+               AND target.company = access_company_of($1)
           )
           OR EXISTS (
             SELECT 1 FROM access_manager_reports m
@@ -149,7 +162,7 @@ export async function authorizeFaceRegistrationReset(
     `SELECT target.id
        FROM access_employees target
        JOIN access_operator_roles role ON role.employee_id = $1 AND role.active AND role.role IN ('HR', 'ADMIN')
-      WHERE target.id = $2
+      WHERE target.id = $2 AND target.company = access_company_of($1)
       FOR SHARE OF target, role`,
     [actor.employeeId, input.employeeId],
   );
@@ -168,7 +181,7 @@ export async function authorizeHrOperator(client: QueryClient, actor: Actor): Pr
 }
 
 /** Role grants require a database-backed ADMIN actor, never a role from the token. */
-export async function authorizeAdmin(client: QueryClient, actor: Actor): Promise<Actor> {
+export async function authorizeAdmin(client: QueryClient, actor: Actor): Promise<ResolvedActor> {
   const resolved = await resolveAuthenticatedSubject(client, actor);
   if (resolved.employeeId !== actor.employeeId || resolved.operatorRole !== 'ADMIN') throw new AccessDeniedError();
   const role = await client.query(
@@ -196,10 +209,10 @@ export async function listAdminCandidates(client: QueryClient, actor: Actor): Pr
             r.role
        FROM access_employees e
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
-      WHERE e.active AND e.id <> $1
+      WHERE e.active AND e.id <> $1 AND e.company = $2
         AND EXISTS (SELECT 1 FROM access_subject_links l WHERE l.employee_id = e.id AND l.active)
       ORDER BY e.display_name, e.employee_code LIMIT ${TEAM_LIMIT}`,
-    [admin.employeeId],
+    [admin.employeeId, admin.company],
   );
   return result.rows.map(row => ({ employeeId: row.employee_id, employeeCode: row.employee_code,
     displayName: row.display_name, email: row.email, role: row.role }));
@@ -214,10 +227,10 @@ export async function promoteAdmin(client: QueryClient, actor: Actor, employeeId
             (SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active) AS role
        FROM access_employees e
        JOIN access_subject_links l ON l.employee_id = e.id AND l.active
-      WHERE e.id = $1 AND e.active
+      WHERE e.id = $1 AND e.active AND e.company = $2
       ORDER BY l.auth_provider, l.auth_subject LIMIT 1
       FOR UPDATE OF e, l`,
-    [employeeId],
+    [employeeId, admin.company],
   );
   const row = target.rows[0];
   if (!row) throw new AccessDeniedError();
@@ -261,6 +274,7 @@ export async function listReadableEmployees(
         OR EXISTS (
           SELECT 1 FROM access_operator_roles r
            WHERE r.employee_id = $1 AND r.active AND r.role IN ('HR', 'ADMIN')
+             AND target.company = access_company_of($1)
         )
         OR EXISTS (
           SELECT 1 FROM access_manager_reports m
@@ -286,42 +300,50 @@ export async function requestSignup(
   client: QueryClient,
   subject: VerifiedSubject & { email: string },
   displayName: unknown,
-): Promise<{ state: 'pending' | 'approved' | 'deactivated'; operator: boolean; role: 'HR' | 'ADMIN' | null }> {
+  company: unknown = 'ELT',
+): Promise<{ state: 'pending' | 'approved' | 'deactivated'; operator: boolean; role: 'HR' | 'ADMIN' | null; company: string }> {
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject) || !/^[^@\s]+@[^@\s]+$/.test(subject.email)) {
     throw new AccessDeniedError();
   }
-  const linked = await client.query<{ role: 'HR' | 'ADMIN' | null; active: boolean }>(
-    `SELECT r.role, e.active FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
+  const linked = await client.query<{ role: 'HR' | 'ADMIN' | null; active: boolean; company: string }>(
+    `SELECT r.role, e.active, e.company FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
       WHERE l.auth_provider = $1 AND l.auth_subject = $2 AND l.active`,
     [subject.authProvider, subject.authSubject],
   );
-  if (linked.rows.length && !linked.rows[0]!.active) return { state: 'deactivated', operator: false, role: null };
+  if (linked.rows.length && !linked.rows[0]!.active) return { state: 'deactivated', operator: false, role: null, company: linked.rows[0]!.company };
   // Portal role only controls the UI; every privileged action re-checks the database role on the server.
-  if (linked.rows.length) return { state: 'approved', operator: linked.rows[0]!.role !== null, role: linked.rows[0]!.role };
+  if (linked.rows.length) return { state: 'approved', operator: linked.rows[0]!.role !== null, role: linked.rows[0]!.role, company: linked.rows[0]!.company };
   const name = typeof displayName === 'string' ? displayName.trim() : '';
   if (name.length < 1 || name.length > 120) throw new RangeError('Invalid display name');
+  const code = company ?? 'ELT';
+  if (typeof code !== 'string' || !(await client.query('SELECT 1 FROM access_companies WHERE code = $1', [code])).rows.length) {
+    throw new RangeError('Unknown company');
+  }
   await client.query(
-    `INSERT INTO access_signup_requests (auth_provider, auth_subject, email, display_name) VALUES ($1, $2, $3, $4)
+    `INSERT INTO access_signup_requests (auth_provider, auth_subject, email, display_name, company) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (auth_provider, auth_subject) DO NOTHING`,
-    [subject.authProvider, subject.authSubject, subject.email, name],
+    [subject.authProvider, subject.authSubject, subject.email, name, code],
   );
-  return { state: 'pending', operator: false, role: null };
+  const stored = await client.query<{ company: string }>(
+    'SELECT company FROM access_signup_requests WHERE auth_provider = $1 AND auth_subject = $2', [subject.authProvider, subject.authSubject]);
+  return { state: 'pending', operator: false, role: null, company: stored.rows[0]!.company };
 }
 
 export async function listSignupRequests(client: QueryClient, actor: Actor): Promise<SignupRequest[]> {
   await authorizeHrOperator(client, actor);
   const result = await client.query<{ request_id: string; email: string; display_name: string; created_at: Date }>(
     `SELECT request_id, email, display_name, created_at FROM access_signup_requests
-      WHERE employee_id IS NULL ORDER BY created_at LIMIT 200`,
+      WHERE employee_id IS NULL AND company = $1 ORDER BY created_at LIMIT 200`,
+    [(await resolveAuthenticatedSubject(client, actor)).company],
   );
   return result.rows.map(row => ({ requestId: row.request_id, email: row.email, displayName: row.display_name,
     createdAt: new Date(row.created_at).toISOString() }));
 }
 
 /**
- * Turn a sign-up into an active employee (new ELT code) linked to the account and assigned to a site. Idempotent.
- * ponytail: assigns the first active site by name; add a site picker when ELT runs more than one site.
+ * Turn a sign-up into an active employee (new code of the request's company) linked to the account and assigned to a site. Idempotent.
+ * ponytail: assigns the company's default site if set and active, else the first active site by name; add a site picker when a company runs more than one site.
  */
 export async function approveSignup(
   client: QueryClient,
@@ -329,13 +351,15 @@ export async function approveSignup(
   requestId: string,
 ): Promise<{ employeeId: string; employeeCode: string }> {
   await authorizeHrOperator(client, actor);
+  const mine = await client.query('SELECT 1 FROM access_signup_requests WHERE request_id = $1 AND company = $2', [requestId, (await resolveAuthenticatedSubject(client, actor)).company]);
+  if (!mine.rows.length) throw new AccessDeniedError();
   return linkSignup(client, requestId);
 }
 
 /** Unauthenticated core of approveSignup. Only the offline operator CLI (provision.ts) may call it directly. */
 export async function linkSignup(client: QueryClient, requestId: string): Promise<{ employeeId: string; employeeCode: string }> {
-  const pending = await client.query<{ auth_provider: string; auth_subject: string; display_name: string; employee_id: string | null }>(
-    `SELECT auth_provider, auth_subject, display_name, employee_id FROM access_signup_requests WHERE request_id = $1 FOR UPDATE`,
+  const pending = await client.query<{ auth_provider: string; auth_subject: string; display_name: string; employee_id: string | null; company: string }>(
+    `SELECT auth_provider, auth_subject, display_name, employee_id, company FROM access_signup_requests WHERE request_id = $1 FOR UPDATE`,
     [requestId],
   );
   const row = pending.rows[0];
@@ -344,12 +368,14 @@ export async function linkSignup(client: QueryClient, requestId: string): Promis
     const code = await client.query<{ employee_code: string }>('SELECT employee_code FROM access_employees WHERE id = $1', [row.employee_id]);
     return { employeeId: row.employee_id, employeeCode: code.rows[0]!.employee_code };
   }
-  const site = await client.query<{ id: string }>('SELECT id FROM access_sites WHERE active ORDER BY name, id LIMIT 1');
+  const site = await client.query<{ id: string }>(
+    `SELECT s.id FROM access_sites s LEFT JOIN access_companies c ON c.default_site_id = s.id AND c.code = $1
+      WHERE s.active ORDER BY (c.code IS NULL), s.name, s.id LIMIT 1`, [row.company]);
   if (!site.rows[0]) throw new RangeError('No active site');
   const employeeId = crypto.randomUUID();
   const created = await client.query<{ employee_code: string }>(
-    'INSERT INTO access_employees (id, display_name) VALUES ($1, $2) RETURNING employee_code',
-    [employeeId, row.display_name],
+    'INSERT INTO access_employees (id, display_name, company) VALUES ($1, $2, $3) RETURNING employee_code',
+    [employeeId, row.display_name, row.company],
   );
   await client.query('INSERT INTO access_employee_sites (employee_id, site_id) VALUES ($1, $2)', [employeeId, site.rows[0].id]);
   await client.query('INSERT INTO access_subject_links (auth_provider, auth_subject, employee_id) VALUES ($1, $2, $3)',

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../../platform/http.ts'
 import { confirmUpload, remove, signDownload, signDownloads, signUpload } from '../../platform/storage.ts'
-import { AccessDeniedError, authorizeHrOperator, listReadableEmployees, resolveAuthenticatedSubject, TEAM_LIMIT } from './access.ts'
+import { AccessDeniedError, assertSameCompany, authorizeHrOperator, listReadableEmployees, resolveAuthenticatedSubject, TEAM_LIMIT } from './access.ts'
 import type { Actor, QueryClient } from './access.ts'
 
 export const DEPARTMENTS = ['SALES','MARKETING','OPERATIONS','HR','ADMIN','ACCOUNTS','TECH','FOUNDERS_OFFICE'] as const
@@ -38,7 +38,7 @@ async function profileOf(client: QueryClient, employeeId: string): Promise<Profi
 
 export async function readProfile(client: QueryClient, actor: Actor, employeeId: string): Promise<Profile> {
   const me = await self(client, actor)
-  if (me.employeeId !== employeeId) await authorizeHrOperator(client, actor)
+  if (me.employeeId !== employeeId) { await authorizeHrOperator(client, actor); await assertSameCompany(client, actor, employeeId) }
   return profileOf(client, employeeId)
 }
 
@@ -56,6 +56,7 @@ export function birthDateOf(value: unknown): string {
 export async function updateEmployeeProfile(client: QueryClient, actor: Actor, employeeId: string,
   input: { department?: unknown, jobTitle?: unknown, birthDate?: unknown }): Promise<Profile> {
   await authorizeHrOperator(client, actor)
+  await assertSameCompany(client, actor, employeeId)
   const sets: string[] = [], values: unknown[] = [employeeId]
   if (input.department !== undefined) {
     if (input.department !== null && !DEPARTMENTS.includes(input.department as Department)) throw new HttpError(400, 'invalid_department')

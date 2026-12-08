@@ -22,7 +22,7 @@ test('employees: authorization, search, edit, audit, deactivate and email change
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin', '008_joined_on']) await db.query(await read(`./migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin', '008_joined_on', '009_company']) await db.query(await read(`./migrations/${f}.sql`))
     for (const f of ['001_biometrics', '002_face_enrollment']) await db.query(await read(`../biometrics/migrations/${f}.sql`))
 
     const [plain, mgr, hr, admin, asha] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()]
@@ -112,7 +112,7 @@ test('employees: authorization, search, edit, audit, deactivate and email change
     assert.equal(detail.active, false)
     assert.deepEqual([detail.history[0]!.action, detail.history[0]!.detail], ['employee.deactivate', { reason: 'Left the company' }])
     await assert.rejects(resolveAuthenticatedSubject(db, { authProvider: 'issuer', authSubject: asha, aal: 'aal1' }), AccessDeniedError)
-    assert.deepEqual(await requestSignup(db, { authProvider: 'issuer', authSubject: asha, email: 'asha@example.test' }, 'Asha'), { state: 'deactivated', operator: false, role: null })
+    assert.deepEqual(await requestSignup(db, { authProvider: 'issuer', authSubject: asha, email: 'asha@example.test' }, 'Asha'), { state: 'deactivated', operator: false, role: null, company: 'ELT' })
     assert.equal((await listEmployees(db, hrA, { q: 'testwala' })).total, 0)
     assert.deepEqual((await listEmployees(db, hrA, { status: 'inactive' })).employees.map(e => e.employeeId), [asha])
     assert.equal((await listEmployees(db, hrA, { status: 'all' })).total, 60)
@@ -150,6 +150,24 @@ test('employees: authorization, search, edit, audit, deactivate and email change
     assert.deepEqual(JSON.parse(calls.at(-1)!.init.body as string), { email: 'new.asha@example.test', email_confirm: true })
     assert.deepEqual([detail.history[0]!.action, detail.history[0]!.detail], ['employee.email', { from: 'asha@example.test', to: 'new.asha@example.test' }])
     assert.equal((await listEmployees(db, hr2A, { q: 'new.asha@' })).total, 1)
+
+    // Company wall: a GROWBRO HR sees and changes nobody at ELT
+    const [gbHr, gbEmp] = [randomUUID(), randomUUID()]
+    for (const [id, name] of [[gbHr, 'Gb Hr'], [gbEmp, 'Gb Person']]) {
+      await db.query('INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,$3)', [id, name, 'GROWBRO'])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', id, id])
+    }
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')", [gbHr])
+    const gbHrA = await as(gbHr)
+    assert.deepEqual((await listEmployees(db, gbHrA, { status: 'all' })).employees.map(e => e.employeeId).sort(), [gbHr, gbEmp].sort())
+    assert.equal((await listEmployees(db, gbHrA, { q: 'testwala' })).total, 0)
+    assert.equal((await listEmployees(db, hr2A, { status: 'all', q: 'Gb ' })).total, 0)
+    await assert.rejects(readEmployee(db, gbHrA, asha), AccessDeniedError)
+    await assert.rejects(updateEmployee(db, gbHrA, asha, { jobTitle: 'X' }), AccessDeniedError)
+    await assert.rejects(changeEmployeeEmail(db, gbHrA, asha, 'gb@example.test'), AccessDeniedError)
+    await assert.rejects(setEmployeeActive(db, gbHrA, asha, { active: false, reason: 'x' }), AccessDeniedError)
+    assert.equal((await readEmployee(db, gbHrA, gbEmp)).displayName, 'Gb Person')
+    assert.equal((await db.query('SELECT active FROM access_employees WHERE id=$1', [asha])).rows[0].active, true)
   } finally {
     globalThis.fetch = realFetch
     for (const [name, v] of [['NEXT_PUBLIC_SUPABASE_URL', oldEnv.url], ['SUPABASE_SECRET_KEY', oldEnv.key]] as const) { if (v === undefined) delete process.env[name]; else process.env[name] = v }

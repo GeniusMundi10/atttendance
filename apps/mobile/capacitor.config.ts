@@ -5,11 +5,16 @@ import type { CapacitorConfig } from '@capacitor/cli'
 const url = process.env.ELT_PORTAL_URL
 if (!url?.startsWith('https://')) throw new Error('Set ELT_PORTAL_URL to the deployed https:// portal origin before running cap commands')
 
+// BRAND picks the app: 'elt' (default) or 'growbro'. The Gradle flavor sets the real applicationId and launcher name.
+const brand = process.env.BRAND ?? 'elt'
+if (brand !== 'elt' && brand !== 'growbro') throw new Error('BRAND must be elt or growbro')
+const growbro = brand === 'growbro'
+
 const config: CapacitorConfig = {
   appId: 'com.elt.attendance.portal',
-  appName: 'ELT Attendance',
+  appName: growbro ? 'Growbro Attendance' : 'ELT Attendance',
   webDir: 'www',
   server: { url, cleartext: false, errorPath: 'index.html' },
-  android: { backgroundColor: '#fff7f3' },
+  android: { backgroundColor: growbro ? '#f0fdf4' : '#fff7f3' },
 }
 export default config

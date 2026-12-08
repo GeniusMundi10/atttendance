@@ -111,7 +111,7 @@ export async function listFieldPunches(db: QueryClient, actor: Actor, query: { f
        JOIN attendance_punches p ON p.punch_id = f.punch_id
        JOIN access_employees e ON e.id = p.employee_id
       WHERE (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
-        AND ($3 OR p.employee_id = $4)
+        AND (($3 AND e.company = access_company_of($4)) OR p.employee_id = $4)
       ORDER BY p.sequence DESC`, [from, to, admin, actor.employeeId])
   return r.rows.map(x => ({
     punchId: String(x.punch_id), employeeId: String(x.employee_id), displayName: String(x.display_name),
@@ -125,8 +125,9 @@ export async function reviewFieldPunch(db: QueryClient, actor: Actor, punchId: s
   const admin = await authorizeAdmin(db, actor)
   if (typeof note !== 'string' || note.trim().length < 1 || note.length > 500) throw invalid()
   const r = await db.query(
-    `UPDATE attendance_field_punches SET reviewed_by = $2, reviewed_at = clock_timestamp(), review_note = $3 WHERE punch_id = $1`,
-    [punchId, admin.employeeId, note.trim()])
+    `UPDATE attendance_field_punches SET reviewed_by = $2, reviewed_at = clock_timestamp(), review_note = $3 WHERE punch_id = $1
+        AND (SELECT company FROM access_employees WHERE id = (SELECT employee_id FROM attendance_punches WHERE punch_id = $1)) = $4`,
+    [punchId, admin.employeeId, note.trim(), admin.company])
   if (!(r as { rowCount?: number }).rowCount) throw new HttpError(404, 'unknown_punch')
   return { ok: true }
 }
@@ -136,7 +137,7 @@ export async function createGrant(db: QueryClient, actor: Actor, input: Record<s
   if (typeof input.employeeId !== 'string' || !UUID.test(input.employeeId)) throw invalid()
   const startsOn = validDate(input.startsOn), endsOn = validDate(input.endsOn)
   if (endsOn < startsOn || dayDiff(await istToday(db), endsOn) > 366) throw invalid()
-  const emp = await db.query(`SELECT 1 FROM access_employees WHERE id = $1 AND active`, [input.employeeId])
+  const emp = await db.query(`SELECT 1 FROM access_employees WHERE id = $1 AND active AND company = $2`, [input.employeeId, admin.company])
   if (!emp.rows.length) throw new HttpError(404, 'unknown_employee')
   const id = randomUUID()
   await db.query(
@@ -146,17 +147,18 @@ export async function createGrant(db: QueryClient, actor: Actor, input: Record<s
 }
 
 export async function listGrants(db: QueryClient, actor: Actor): Promise<(Grant & { employeeId: string; displayName: string })[]> {
-  await authorizeAdmin(db, actor)
+  const admin = await authorizeAdmin(db, actor)
   const r = await db.query(
     `SELECT g.id, g.employee_id, e.display_name, g.starts_on::text AS s, g.ends_on::text AS e
        FROM attendance_field_grants g JOIN access_employees e ON e.id = g.employee_id
-      WHERE g.revoked_at IS NULL AND g.ends_on >= $1::date ORDER BY g.starts_on, e.display_name`, [await istToday(db)])
+      WHERE g.revoked_at IS NULL AND g.ends_on >= $1::date AND e.company = $2 ORDER BY g.starts_on, e.display_name`, [await istToday(db), admin.company])
   return r.rows.map(x => ({ id: String(x.id), employeeId: String(x.employee_id), displayName: String(x.display_name), startsOn: String(x.s), endsOn: String(x.e) }))
 }
 
 export async function revokeGrant(db: QueryClient, actor: Actor, id: string): Promise<{ ok: true }> {
-  await authorizeAdmin(db, actor)
-  const r = await db.query(`UPDATE attendance_field_grants SET revoked_at = clock_timestamp() WHERE id = $1 AND revoked_at IS NULL`, [id])
+  const admin = await authorizeAdmin(db, actor)
+  const r = await db.query(`UPDATE attendance_field_grants SET revoked_at = clock_timestamp() WHERE id = $1 AND revoked_at IS NULL
+    AND (SELECT company FROM access_employees WHERE id = employee_id) = $2`, [id, admin.company])
   if (!(r as { rowCount?: number }).rowCount) throw new HttpError(404, 'unknown_grant')
   return { ok: true }
 }

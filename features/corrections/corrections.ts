@@ -131,7 +131,7 @@ export async function listCorrectionDays(client: QueryClient, actor: Actor, scop
   const viewer = await checkedActor(client, actor);
   if (scope !== 'mine' && scope !== 'review') throw new CorrectionError(400, 'invalid_scope');
   const condition = scope === 'mine' ? 'd.employee_id=$1' : `d.status='PENDING' AND d.employee_id<>$1 AND (
-    EXISTS(SELECT 1 FROM access_operator_roles o WHERE o.employee_id=$1 AND o.active AND o.role IN ('HR','ADMIN'))
+    EXISTS(SELECT 1 FROM access_operator_roles o WHERE o.employee_id=$1 AND o.active AND o.role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of(d.employee_id))
     OR EXISTS(SELECT 1 FROM access_manager_reports m WHERE m.manager_id=$1 AND m.report_id=d.employee_id AND m.active))`;
   const result = await client.query(`${daySelect} WHERE ${condition} ORDER BY d.work_date DESC,d.day_id LIMIT 100`, [viewer.employeeId]);
   return result.rows.map(fromRow);
@@ -153,7 +153,7 @@ export async function decideCorrectionDay(client: QueryClient, actor: Actor, day
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('correction:month:' || $1 || ':' || $2, 0))",
     [owner, `${date.slice(0, 7)}-01`]);
   const authorized = await client.query<{ allowed: boolean }>(`SELECT (
-    EXISTS(SELECT 1 FROM access_operator_roles o WHERE o.employee_id=$1 AND o.active AND o.role IN ('HR','ADMIN'))
+    EXISTS(SELECT 1 FROM access_operator_roles o WHERE o.employee_id=$1 AND o.active AND o.role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of($2))
     OR EXISTS(SELECT 1 FROM access_manager_reports m WHERE m.manager_id=$1 AND m.report_id=$2 AND m.active)) AS allowed`,
   [reviewer.employeeId, owner]);
   if (!authorized.rows[0]?.allowed) throw new CorrectionError(403, 'access_denied');

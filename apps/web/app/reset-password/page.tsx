@@ -2,12 +2,13 @@
 // PURPOSE: Open the email link without consuming it until the employee submits a new password.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { brand } from '../brand'
 import { SecondFactor } from '../SecondFactor'
 import { ResetRequest } from '../ResetRequest'
 import { createRecoveryFlow, parseRecoveryFragment } from './recovery'
 
 function RecoveryCard({ children }: { children: ReactNode }) {
-  return <div className="auth-screen"><div className="auth-card"><img src="/elt.png" alt="ELT Corporate" />{children}</div></div>
+  return <div className="auth-screen"><div className="auth-card"><img src={brand.logo} alt={brand.name} />{children}</div></div>
 }
 
 export default function ResetPasswordPage() {

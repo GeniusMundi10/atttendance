@@ -1,5 +1,5 @@
 // PURPOSE: Onboarding checklist for employees Admin switches on: six derived steps, policy text and completion.
-import { authorizeAdmin } from '../access/access.ts'
+import { AccessDeniedError, authorizeAdmin, resolveAuthenticatedSubject } from '../access/access.ts'
 import type { Actor, QueryClient } from '../access/access.ts'
 import { profileFacts } from '../access/profile.ts'
 import { requiredDocumentsStatus } from '../documents/documents.ts'
@@ -39,6 +39,11 @@ async function statuses(client: QueryClient, ids: string[]): Promise<Map<string,
   return out
 }
 
+/** An existing employee of another company is off limits (a missing one falls through to the caller's 404). */
+const inCompany = async (client: QueryClient, company: string, id: string) => {
+  if ((await client.query('SELECT 1 FROM access_employees WHERE id = $1 AND company <> $2', [id, company])).rows.length) throw new AccessDeniedError()
+}
+
 const one = async (client: QueryClient, id: string) => {
   const s = (await statuses(client, [id])).get(id)
   if (!s) throw new HttpError(404, 'unknown_employee')
@@ -50,8 +55,8 @@ export async function ownOnboarding(client: QueryClient, actor: Actor): Promise<
   return on.rows.length ? one(client, actor.employeeId) : null
 }
 
-export async function latestPolicy(client: QueryClient): Promise<{ version: number, body: string } | null> {
-  const r = await client.query<{ version: number, body: string }>('SELECT version, body FROM onboarding_policies ORDER BY version DESC LIMIT 1')
+export async function latestPolicy(client: QueryClient, company: string): Promise<{ version: number, body: string } | null> {
+  const r = await client.query<{ version: number, body: string }>('SELECT version, body FROM onboarding_policies WHERE company = $1 ORDER BY version DESC LIMIT 1', [company])
   return r.rows[0] ?? null
 }
 
@@ -59,7 +64,7 @@ export async function acceptPolicy(client: QueryClient, actor: Actor, version: u
   if (!Number.isInteger(version)) throw new HttpError(400, 'invalid_version')
   const row = await client.query('SELECT 1 FROM onboarding_employees WHERE employee_id = $1 AND active FOR UPDATE', [actor.employeeId])
   if (!row.rows.length) throw new HttpError(404, 'onboarding_off')
-  const policy = await latestPolicy(client)
+  const policy = await latestPolicy(client, (await resolveAuthenticatedSubject(client, actor)).company)
   if (!policy) throw new HttpError(404, 'no_policy')
   if (policy.version !== version) throw new HttpError(409, 'policy_changed')
   await client.query(
@@ -72,20 +77,22 @@ export async function writePolicy(client: QueryClient, actor: Actor, text: unkno
   const admin = await authorizeAdmin(client, actor)
   const body = typeof text === 'string' ? text.trim() : ''
   if (body.length < 1 || body.length > 20000) throw new HttpError(400, 'invalid_policy')
-  const r = await client.query<{ version: number }>('INSERT INTO onboarding_policies(body, created_by) VALUES ($1,$2) RETURNING version', [body, admin.employeeId])
+  const r = await client.query<{ version: number }>('INSERT INTO onboarding_policies(body, created_by, company) VALUES ($1,$2,$3) RETURNING version', [body, admin.employeeId, admin.company])
   return { version: r.rows[0]!.version }
 }
 
 export async function onboardingPeople(client: QueryClient, actor: Actor): Promise<OnboardingStatus[]> {
-  await authorizeAdmin(client, actor)
+  const admin = await authorizeAdmin(client, actor)
   const ids = (await client.query<{ employee_id: string }>(
-    'SELECT employee_id FROM onboarding_employees WHERE active AND completed_at IS NULL ORDER BY started_at, employee_id')).rows.map(r => r.employee_id)
+    `SELECT o.employee_id FROM onboarding_employees o JOIN access_employees e ON e.id = o.employee_id
+      WHERE o.active AND o.completed_at IS NULL AND e.company = $1 ORDER BY o.started_at, o.employee_id`, [admin.company])).rows.map(r => r.employee_id)
   const all = await statuses(client, ids)
   return ids.map(id => all.get(id)!)
 }
 
 export async function startOnboarding(client: QueryClient, actor: Actor, employeeId: string): Promise<OnboardingStatus> {
   const admin = await authorizeAdmin(client, actor)
+  await inCompany(client, admin.company, employeeId)
   const emp = await client.query('SELECT 1 FROM access_employees WHERE id = $1 AND active', [employeeId])
   if (!emp.rows.length) throw new HttpError(404, 'unknown_employee')
   await client.query(
@@ -95,7 +102,8 @@ export async function startOnboarding(client: QueryClient, actor: Actor, employe
 }
 
 export async function stopOnboarding(client: QueryClient, actor: Actor, employeeId: string): Promise<{ ok: true }> {
-  await authorizeAdmin(client, actor)
+  const admin = await authorizeAdmin(client, actor)
+  await inCompany(client, admin.company, employeeId)
   const r = await client.query('UPDATE onboarding_employees SET active = false WHERE employee_id = $1 RETURNING 1', [employeeId])
   if (!r.rows.length) throw new HttpError(404, 'unknown_employee')
   return { ok: true }
@@ -103,6 +111,7 @@ export async function stopOnboarding(client: QueryClient, actor: Actor, employee
 
 export async function completeOnboarding(client: QueryClient, actor: Actor, employeeId: string): Promise<OnboardingStatus> {
   const admin = await authorizeAdmin(client, actor)
+  await inCompany(client, admin.company, employeeId)
   const row = await client.query<{ completed_at: Date | null }>('SELECT completed_at FROM onboarding_employees WHERE employee_id = $1 FOR UPDATE', [employeeId])
   if (!row.rows.length) throw new HttpError(404, 'unknown_employee')
   if (row.rows[0]!.completed_at) return one(client, employeeId)

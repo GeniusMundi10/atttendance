@@ -270,8 +270,8 @@ export async function issueFaceEnrollmentCode(
     await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${siteId}/${codeDigest}`]);
     await tx.query(`UPDATE kiosk_face_enrollment_requests SET state = 'expired' WHERE site_id = $1 AND code_digest = $2 AND state = 'issued' AND expires_at <= clock_timestamp()`, [siteId, codeDigest]);
     const { rows } = await tx.query(`
-      INSERT INTO kiosk_face_enrollment_requests(request_id,employee_id,site_id,registration_revision,payload_hash,code_digest,state,expires_at)
-      VALUES ($1,$2,$3,$4,$5,$6,'issued',clock_timestamp() + INTERVAL '5 minutes')
+      INSERT INTO kiosk_face_enrollment_requests(request_id,employee_id,site_id,registration_revision,payload_hash,code_digest,state,expires_at,company)
+      VALUES ($1,$2,$3,$4,$5,$6,'issued',clock_timestamp() + INTERVAL '5 minutes',access_company_of($2))
       ON CONFLICT (site_id,code_digest) WHERE state = 'issued' DO NOTHING
       RETURNING expires_at
     `, [requestId, employeeId, siteId, registration.revision, payloadHash, codeDigest]);
@@ -369,6 +369,7 @@ export async function claimFaceEnrollment(
       JOIN access_employee_sites assignment ON assignment.employee_id = employee.id AND assignment.site_id = site.id AND assignment.active
      WHERE enrollment.site_id = $1 AND enrollment.code_digest = $2 AND enrollment.state = 'issued'
        AND enrollment.expires_at > clock_timestamp() AND enrollment.registration_revision = $3
+       AND enrollment.company = employee.company
      FOR UPDATE OF enrollment,employee,assignment,site
   `, [device.siteId, requestDigest, registration.revision]);
   if (!rows.rows[0] || registration.templateId) return rejectedClaim(tx, device);
@@ -458,7 +459,8 @@ export async function completeFaceEnrollment(tx: Db, input: unknown): Promise<{ 
   const registration = await lockRegistration(tx, employeeId);
   const { rows } = await tx.query(`
     SELECT enrollment.request_id,enrollment.site_id,enrollment.registration_revision,enrollment.state,enrollment.claimed_device_id,
-           enrollment.capture_expires_at,enrollment.completion_request_id,enrollment.completion_payload_hash,enrollment.completed_at
+           enrollment.capture_expires_at,enrollment.completion_request_id,enrollment.completion_payload_hash,enrollment.completed_at,
+           enrollment.company = access_company_of(enrollment.employee_id) AS same_company
       FROM kiosk_face_enrollment_requests enrollment
      WHERE enrollment.claim_request_id = $1 AND enrollment.session_id = $2
      FOR UPDATE
@@ -469,7 +471,7 @@ export async function completeFaceEnrollment(tx: Db, input: unknown): Promise<{ 
     if (session.completion_request_id !== request.requestId || session.completion_payload_hash !== payloadHash) throw fail("KIOSK_ENROLLMENT_REJECTED", 403);
     return { state: "completed", completedAt: iso(session.completed_at) };
   }
-  if (session.state !== "claimed" || Number(session.registration_revision) !== registration.revision || registration.templateId) throw fail("KIOSK_ENROLLMENT_REJECTED", 403);
+  if (session.state !== "claimed" || session.same_company === false || Number(session.registration_revision) !== registration.revision || registration.templateId) throw fail("KIOSK_ENROLLMENT_REJECTED", 403);
   const expiry = await tx.query(`SELECT clock_timestamp() < $1::timestamptz AS live`, [session.capture_expires_at]);
   if (expiry.rows[0]?.live !== true) throw fail("KIOSK_ENROLLMENT_REJECTED", 403);
   const notice = noticeConfig();
@@ -632,15 +634,16 @@ export async function listFaceEnrollmentQueue(tx: Db, actor: Actor) {
       FROM access_employees employee
       LEFT JOIN kiosk_face_registrations registration ON registration.employee_id = employee.id
      WHERE employee.active AND registration.approved_at IS NULL AND registration.template_id IS NULL
+       AND employee.company = access_company_of($1)
      ORDER BY employee.employee_code LIMIT 200
-  `);
+  `, [actor.employeeId]);
   const requests = await tx.query(`
     SELECT request.request_id, employee.id, employee.employee_code, employee.display_name, request.reason, request.created_at
       FROM kiosk_face_reregistration_requests request
       JOIN access_employees employee ON employee.id = request.employee_id
-     WHERE request.resolved_at IS NULL
+     WHERE request.resolved_at IS NULL AND employee.company = access_company_of($1)
      ORDER BY request.created_at LIMIT 200
-  `);
+  `, [actor.employeeId]);
   const person = (row: Record<string, unknown>) => ({ employeeId: String(row.id), employeeCode: String(row.employee_code), displayName: String(row.display_name) });
   return {
     pendingApprovals: pending.rows.map(person),

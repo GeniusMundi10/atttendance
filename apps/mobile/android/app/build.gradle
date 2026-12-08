@@ -20,6 +20,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Brand flavors: each sets its own applicationId and app name. The defaultConfig applicationId stays first so cap sync can rewrite it.
+    flavorDimensions "brand"
+    productFlavors {
+        elt {
+            dimension "brand"
+            applicationId "com.elt.attendance.portal"
+            resValue "string", "app_name", "ELT Attendance"
+            resValue "string", "package_name", "com.elt.attendance.portal"
+            resValue "string", "custom_url_scheme", "com.elt.attendance.portal"
+        }
+        growbro {
+            dimension "brand"
+            applicationId "com.growbro.attendance.portal"
+            resValue "string", "app_name", "Growbro Attendance"
+            resValue "string", "package_name", "com.growbro.attendance.portal"
+            resValue "string", "custom_url_scheme", "com.growbro.attendance.portal"
+        }
+    }
     signingConfigs {
         if (signingConfigured) {
             release {

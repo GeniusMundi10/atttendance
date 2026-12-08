@@ -20,7 +20,7 @@ test('field attendance: grants, punches, flags and review', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin']) await db.query(await read(`../access/migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin', '009_company']) await db.query(await read(`../access/migrations/${f}.sql`))
     for (const f of ['001_punches', '002_whatsapp_retry', '003_field']) await db.query(await read(`./migrations/${f}.sql`))
     const [emp, other, admin, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Site'])
@@ -86,6 +86,28 @@ test('field attendance: grants, punches, flags and review', {
     assert.equal((await listFieldPunches(db, otherA, {})).length, 1)
     assert.equal((await listFieldPunches(db, adminA, {})).length, 5)
     await assert.rejects(listFieldPunches(db, adminA, { from: day(-70), to: day(0) }), status(400, 'invalid_request'))
+
+    // Companies: a GROWBRO admin neither sees nor reviews nor grants ELT field work, and the reverse
+    const [gbEmp, gbAdmin] = [randomUUID(), randomUUID()]
+    for (const [id, name] of [[gbEmp, 'Gb Field'], [gbAdmin, 'Gb Admin']]) {
+      await db.query("INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,'GROWBRO')", [id, name])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', id, id])
+      await db.query('INSERT INTO access_employee_sites(employee_id,site_id) VALUES ($1,$2)', [id, site])
+    }
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')", [gbAdmin])
+    const gbEmpA = await as(gbEmp), gbAdminA = await as(gbAdmin)
+    await assert.rejects(createGrant(db, adminA, { employeeId: gbEmp, startsOn: day(0), endsOn: day(0) }), status(404, 'unknown_employee'))
+    await assert.rejects(createGrant(db, gbAdminA, { employeeId: emp, startsOn: day(0), endsOn: day(0) }), status(404, 'unknown_employee'))
+    const gbGrant = await createGrant(db, gbAdminA, { employeeId: gbEmp, startsOn: day(0), endsOn: day(0) })
+    const gbPunch = (await recordFieldPunch(db, gbEmpA, fix())).receipt.punchId
+    assert.equal((await listFieldPunches(db, adminA, {})).length, 5)
+    assert.deepEqual((await listFieldPunches(db, gbAdminA, {})).map(p => p.employeeId), [gbEmp])
+    assert.deepEqual((await listGrants(db, gbAdminA)).map(g => g.employeeId), [gbEmp])
+    assert.ok((await listGrants(db, adminA)).every(g => g.employeeId !== gbEmp))
+    await assert.rejects(reviewFieldPunch(db, adminA, gbPunch, 'cross'), status(404, 'unknown_punch'))
+    await assert.rejects(reviewFieldPunch(db, gbAdminA, mine[0]!.punchId, 'cross'), status(404, 'unknown_punch'))
+    await assert.rejects(revokeGrant(db, adminA, gbGrant.id), status(404, 'unknown_grant'))
+    assert.deepEqual(await revokeGrant(db, gbAdminA, gbGrant.id), { ok: true })
 
     // Review: admin only, note required
     const id = mine[0]!.punchId

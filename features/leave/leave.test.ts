@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { AccessMfaRequiredError, resolveAuthenticatedSubject } from '../access/access.ts'
+import { AccessDeniedError, AccessMfaRequiredError, resolveAuthenticatedSubject } from '../access/access.ts'
 import { applyForPaidLeave, attachmentDownloadUrl, attachmentUploadUrl, confirmAttachment, decidePaidLeave, getLeaveBalance, LeaveError, listLeaveRequests } from './leave.ts'
 
 test('monthly paid day is reserved once and only scoped actors decide it',{
@@ -24,7 +24,7 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const scheduleSql=await readFile(fileURLToPath(new URL('../schedule/migrations/001_schedule.sql',import.meta.url)),'utf8')
     const leaveTypeSql=await readFile(fileURLToPath(new URL('./migrations/002_leave_type.sql',import.meta.url)),'utf8')
     await a.query(accessSql);await a.query(leaveSql);await a.query(leaveTypeSql);await a.query(scheduleSql)
-    for (const f of ['../access/migrations/008_joined_on.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)
     const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID(),admin=randomUUID()
@@ -71,6 +71,23 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     await assert.rejects(tx(a,()=>decidePaidLeave(a,employeeActor,{id,decision:'APPROVE'})),
       (error:unknown)=>error instanceof LeaveError && error.code==='self_decision_forbidden')
     await assert.rejects(tx(a,()=>decidePaidLeave(a,strangerActor,{id,decision:'APPROVE'})))
+    // Companies: a GROWBRO operator neither sees nor decides an ELT request, and the ELT operators do not see theirs.
+    const [gbHr,gbEmp]=[randomUUID(),randomUUID()]
+    for (const [gid,name] of [[gbHr,'Gb HR'],[gbEmp,'Gb Emp']]) {
+      await a.query("INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,'GROWBRO')",[gid,name])
+      await a.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)',['issuer',gid,gid])
+    }
+    await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')",[gbHr])
+    const gbHrActor=await resolveAuthenticatedSubject(a,subject(gbHr,'aal2')), gbEmpActor=await resolveAuthenticatedSubject(a,subject(gbEmp))
+    assert.equal((await listLeaveRequests(a,gbHrActor)).length,0)
+    await assert.rejects(tx(a,()=>decidePaidLeave(a,gbHrActor,{id,decision:'REJECT',reason:'cross'})),AccessDeniedError)
+    await a.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)',[gbEmp,next])
+    const gbRequest=await tx(a,()=>applyForPaidLeave(a,gbEmpActor,{workDate:next,note:'Family'}))
+    assert.ok(!(await listLeaveRequests(a,hrActor)).some(r=>r.employeeId===gbEmp))
+    assert.ok(!(await listLeaveRequests(a,adminActor)).some(r=>r.employeeId===gbEmp))
+    await assert.rejects(tx(a,()=>decidePaidLeave(a,adminActor,{id:gbRequest.id,decision:'REJECT',reason:'cross'})),AccessDeniedError)
+    assert.equal((await listLeaveRequests(a,gbHrActor)).find(r=>r.id===gbRequest.id)?.canDecide,true)
+    await tx(a,()=>decidePaidLeave(a,gbHrActor,{id:gbRequest.id,decision:'APPROVE',reason:'ok'}))
     await assert.rejects(tx(a,()=>decidePaidLeave(a,managerActor,{id,decision:'REJECT'})),
       (error:unknown)=>error instanceof LeaveError && error.code==='reason_required')
     await tx(a,()=>decidePaidLeave(a,managerActor,{id,decision:'APPROVE'}))
@@ -170,8 +187,8 @@ test('ranges, short-leave start, batch decisions and attachments',{
   try {
     await a.query(`CREATE SCHEMA "${schema}"`)
     await a.query(`SET search_path TO "${schema}"`)
-    for (const f of ['../access/migrations/001_access.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
-      '../access/migrations/008_joined_on.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql'])
+    for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
+      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql'])
       await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const add=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
@@ -260,6 +277,10 @@ test('ranges, short-leave start, batch decisions and attachments',{
     assert.equal((await listLeaveRequests(a,sm.actor)).find(r=>r.id===paid.id)?.hasAttachment,true)
     assert.match((await attachmentDownloadUrl(a,sm.actor,paid.id)).url,/^https:\/\/synthetic\.test/)
     await assert.rejects(attachmentDownloadUrl(a,other.actor,paid.id),code('attachment_not_allowed'))
+    const gbOp=await person('Gb Op')
+    await a.query("UPDATE access_employees SET company='GROWBRO' WHERE id=$1",[gbOp.id])
+    await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[gbOp.id])
+    await assert.rejects(attachmentDownloadUrl(a,await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:gbOp.id}),paid.id),code('attachment_not_allowed'))
     // One attachment covers the whole batch, whichever row it is confirmed through.
     const pending=await person('Pending')
     await a.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)',[mgr.id,pending.id])

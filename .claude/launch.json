@@ -14,6 +14,13 @@
       "port": 3000
     },
     {
+      "name": "dev-growbro",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/dev-web.mjs", "3001"],
+      "env": { "NEXT_PUBLIC_BRAND": "growbro" },
+      "port": 3001
+    },
+    {
       "name": "portal",
       "runtimeExecutable": "npx",
       "runtimeArgs": [
