@@ -16,7 +16,7 @@ const RIBBONS = [
 const PER_ROW = 26
 const MAX_COMETS = 5
 
-// App palette (styles.css): orange #ff6330, orange-light #ff8c52, peach #fcd6c7. Swap these to retheme the whole effect.
+// App palette (styles.css tokens --orange, --orange-light, --peach); the ELT values below are the fallback and the default.
 type Rgb = readonly [number, number, number]
 const PALETTE = {
   base: [255, 99, 48] as Rgb,    // lines, haze
@@ -26,6 +26,16 @@ const PALETTE = {
   white: [255, 245, 238] as Rgb, // comet heads, beam tip
   char: '#ff8c52', charHot: '#fff1ea',
 }
+const hexRgb = (hex: string): Rgb | undefined => { const m = /^#([0-9a-f]{6})$/i.exec(hex.trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) as unknown as Rgb : undefined }
+const mix = (a: Rgb, b: Rgb, t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t)) as unknown as Rgb
+// Re-read the theme tokens; Growbro derives warm/white/charHot from them, ELT keeps the exact constants above.
+function loadPalette() {
+  const css = getComputedStyle(document.documentElement)
+  const base = hexRgb(css.getPropertyValue('--orange')), hot = hexRgb(css.getPropertyValue('--orange-light')), peach = hexRgb(css.getPropertyValue('--peach'))
+  if (!base || !hot || !peach || document.documentElement.dataset.brand !== 'growbro') return
+  const white = mix(peach, [255, 255, 255], .7)
+  Object.assign(PALETTE, { base, hot, peach, white, warm: mix(hot, peach, .4), char: css.getPropertyValue('--orange-light').trim(), charHot: `rgb(${white})` })
+}
 const rgba = ([r, g, b]: Rgb, a: number) => `rgba(${r},${g},${b},${a})`
 
 const rand = (seed: number) => { const x = Math.sin(seed * 12.9898) * 43758.5453; return x - Math.floor(x) }
@@ -34,6 +44,7 @@ const between = (a: number, b: number) => a + Math.random() * (b - a)
 export function DutyStreams() {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
+    loadPalette()
     const canvas = ref.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return

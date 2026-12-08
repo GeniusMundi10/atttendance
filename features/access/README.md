@@ -35,8 +35,9 @@ Provisioning is an offline operator command requiring a privileged database URL
 in `ACCESS_DATABASE_URL`; it must never be exposed as an HTTP endpoint. Commands:
 
 ```text
-node --experimental-strip-types features/access/provision.ts employee UUID DISPLAY_NAME
+node --experimental-strip-types features/access/provision.ts employee UUID DISPLAY_NAME [--company CODE]   # default ELT; GROWBRO people get GB00001...
 node --experimental-strip-types features/access/provision.ts site UUID NAME
+node --experimental-strip-types features/access/provision.ts company-site COMPANY SITE_UUID   # new sign-ups of that company are assigned this site
 node --experimental-strip-types features/access/provision.ts assign-site EMPLOYEE_UUID SITE_UUID
 node --experimental-strip-types features/access/provision.ts link-subject PROVIDER EMPLOYEE_UUID < SUBJECT_FILE
 node --experimental-strip-types features/access/provision.ts operator-role EMPLOYEE_UUID HR|ADMIN   # first admin/offline recovery; later ADMIN grants use the portal
@@ -65,3 +66,7 @@ identities. Without that variable, the database test is reported as skipped.
 ## Employee management
 
 `006_employee_admin.sql` adds `access_employees.work_type` (OFFICE, FIELD, WFH) and `access_employee_audit`. `employees.ts` lets operators search, read, edit, change a sign-in email (through `platform/supabase-admin.ts`, needs `SUPABASE_SECRET_KEY`), and deactivate or reactivate employees, each change audited; `http.ts` exports `employeesAdminApi` for `/api/employees-admin/`. Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/employees.test.ts` with `ACCESS_TEST_DATABASE_URL` set. The real Supabase email change is not covered (stubbed `fetch`).
+
+## Companies
+
+`009_company.sql` adds `access_companies` (ELT, GROWBRO), `company` on employees and sign-up requests, per-company employee codes (ELT00001, GB00001) and `access_company_of`. An HR/ADMIN operator only sees and acts on their own company (`assertSameCompany`, receipt reads, employee lists, sign-up queue, face reset, admin promotion). Sign-up sends an optional `company` (default ELT); approval creates the employee in the request's company at its `company-site` default site (else the first active site by name). Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/company.test.ts` with `ACCESS_TEST_DATABASE_URL` set. Any suite that calls `resolveAuthenticatedSubject` must run `009_company.sql` in its migration list.

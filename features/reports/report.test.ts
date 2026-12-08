@@ -90,7 +90,7 @@ test('report queries: own month with punches, a correction and leave; team total
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/008_joined_on',
+    for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/003_signup_requests', 'access/migrations/008_joined_on', 'access/migrations/009_company',
       'attendance/migrations/001_punches', 'corrections/migrations/001_corrections', 'leave/migrations/001_paid_leave',
       'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'leave/migrations/004_leave_more', 'schedule/migrations/001_schedule',
       'schedule/migrations/003_grace', 'schedule/migrations/005_policy_day']) await db.query(await read(`../${f}.sql`))

@@ -3,7 +3,7 @@ import { HttpError } from '../../platform/http.ts'
 import { signDownloads } from '../../platform/storage.ts'
 import { updateAuthEmail } from '../../platform/supabase-admin.ts'
 import { AccessDeniedError, authorizeHrOperator, resolveAuthenticatedSubject } from './access.ts'
-import type { Actor, QueryClient } from './access.ts'
+import type { Actor, QueryClient, ResolvedActor } from './access.ts'
 import { birthDateOf, DEPARTMENTS } from './profile.ts'
 import type { Department } from './profile.ts'
 
@@ -23,14 +23,19 @@ const rowOf = (r: Row, photoUrl: string | null): EmployeeRow => ({ employeeId: r
   displayName: r.display_name, department: r.department, jobTitle: r.job_title, workType: r.work_type, active: r.active, photoUrl })
 
 /** The verified operator (database role, not a token claim). */
-async function operator(client: QueryClient, actor: Actor): Promise<Actor> {
+async function operator(client: QueryClient, actor: Actor): Promise<ResolvedActor> {
   await authorizeHrOperator(client, actor)
   return resolveAuthenticatedSubject(client, actor)
 }
 
+/** An existing target in another company is off limits (a missing one falls through to the caller's 404). */
+async function inCompany(client: QueryClient, op: ResolvedActor, employeeId: string): Promise<void> {
+  if ((await client.query('SELECT 1 FROM access_employees WHERE id = $1 AND company <> $2', [employeeId, op.company])).rows.length) throw new AccessDeniedError()
+}
+
 export async function listEmployees(client: QueryClient, actor: Actor,
   input: { q?: unknown, status?: unknown, department?: unknown, offset?: unknown }): Promise<{ employees: EmployeeRow[], total: number }> {
-  await operator(client, actor)
+  const op = await operator(client, actor)
   const status = input.status ?? 'active'
   if (status !== 'active' && status !== 'inactive' && status !== 'all') throw new HttpError(400, 'invalid_status')
   if (input.department != null && input.department !== '' && !DEPARTMENTS.includes(input.department as Department)) throw new HttpError(400, 'invalid_department')
@@ -39,23 +44,23 @@ export async function listEmployees(client: QueryClient, actor: Actor,
   const q = input.q == null ? '' : typeof input.q === 'string' ? input.q.trim() : null
   if (q === null || q.length > 80) throw new HttpError(400, 'invalid_query')
   const like = q ? `%${q.replace(/[\\%_]/g, '\\$&')}%` : null
-  const where = `($1::text = 'all' OR e.active = ($1 = 'active'))
+  const where = `e.company = $4 AND ($1::text = 'all' OR e.active = ($1 = 'active'))
     AND ($2::text IS NULL OR e.department = $2)
     AND ($3::text IS NULL OR e.display_name ILIKE $3 OR e.employee_code ILIKE $3 OR e.whatsapp_number ILIKE $3
       OR EXISTS (SELECT 1 FROM access_subject_links l JOIN access_signup_requests s
                    ON s.auth_provider = l.auth_provider AND s.auth_subject = l.auth_subject
                   WHERE l.employee_id = e.id AND l.active AND s.email ILIKE $3))`
-  const filter = [status, input.department || null, like]
+  const filter = [status, input.department || null, like, op.company]
   const total = Number((await client.query<{ n: string }>(`SELECT count(*) AS n FROM access_employees e WHERE ${where}`, filter)).rows[0]!.n)
   const rows = (await client.query<Row>(
-    `SELECT ${COLUMNS} FROM access_employees e WHERE ${where} ORDER BY e.display_name, e.id LIMIT ${PAGE} OFFSET $4`, [...filter, offset])).rows
+    `SELECT ${COLUMNS} FROM access_employees e WHERE ${where} ORDER BY e.display_name, e.id LIMIT ${PAGE} OFFSET $5`, [...filter, offset])).rows
   const paths = rows.map(r => r.photo_path).filter((p): p is string => p !== null)
   const links = paths.length ? await signDownloads('profile-photos', paths, 3600) : new Map<string, string>()
   return { employees: rows.map(r => rowOf(r, r.photo_path ? links.get(r.photo_path) ?? null : null)), total }
 }
 
 export async function readEmployee(client: QueryClient, actor: Actor, employeeId: string): Promise<EmployeeDetail> {
-  await operator(client, actor)
+  await inCompany(client, await operator(client, actor), employeeId)
   return detailOf(client, employeeId)
 }
 
@@ -100,6 +105,7 @@ function whatsappOf(value: unknown): string | null {
 export async function updateEmployee(client: QueryClient, actor: Actor, employeeId: string,
   input: { displayName?: unknown, whatsappNumber?: unknown, workType?: unknown, department?: unknown, jobTitle?: unknown, birthDate?: unknown, joinedOn?: unknown }): Promise<EmployeeDetail> {
   const op = await operator(client, actor)
+  await inCompany(client, op, employeeId)
   const next: Record<string, string | null> = {}   // column -> new value
   if (input.displayName !== undefined) {
     const name = typeof input.displayName === 'string' ? input.displayName.trim() : ''
@@ -146,6 +152,7 @@ export async function updateEmployee(client: QueryClient, actor: Actor, employee
 
 export async function changeEmployeeEmail(client: QueryClient, actor: Actor, employeeId: string, email: unknown): Promise<EmployeeDetail> {
   const op = await operator(client, actor)
+  await inCompany(client, op, employeeId)
   const to = typeof email === 'string' ? email.trim().toLowerCase() : ''
   if (to.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new HttpError(400, 'invalid_email')
   const link = (await client.query<{ auth_provider: string, auth_subject: string }>(
@@ -167,6 +174,7 @@ export async function changeEmployeeEmail(client: QueryClient, actor: Actor, emp
 export async function setEmployeeActive(client: QueryClient, actor: Actor, employeeId: string,
   input: { active: unknown, reason: unknown }): Promise<EmployeeDetail> {
   const op = await operator(client, actor)
+  await inCompany(client, op, employeeId)
   if (typeof input.active !== 'boolean') throw new HttpError(400, 'invalid_active')
   const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
   if (reason.length < 1 || reason.length > 500) throw new HttpError(400, 'reason_required')

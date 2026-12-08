@@ -50,8 +50,8 @@ export async function assignShift(client:QueryClient,actor:Actor,input:{employee
   const actorId=await operator(client,actor)
   const employeeId=id(input.employeeId), siteId=id(input.siteId), shiftId=id(input.shiftId)
   const effectiveFrom=isoDate(input.effectiveFrom), reason=text(input.reason,1000,'reason_required')
-  const refs=await client.query(`SELECT (SELECT active FROM access_employees WHERE id=$1) AS e,
-      (SELECT active FROM access_sites WHERE id=$2) AS s, (SELECT true FROM schedule_shifts WHERE id=$3) AS h`,[employeeId,siteId,shiftId])
+  const refs=await client.query(`SELECT (SELECT active FROM access_employees WHERE id=$1 AND company=access_company_of($4)) AS e,
+      (SELECT active FROM access_sites WHERE id=$2) AS s, (SELECT true FROM schedule_shifts WHERE id=$3) AS h`,[employeeId,siteId,shiftId,actorId])
   const r=refs.rows[0] as {e:boolean|null,s:boolean|null,h:boolean|null}
   if (!r.e) throw new ScheduleError('employee_not_found',404)
   if (!r.s) throw new ScheduleError('site_not_found',404)

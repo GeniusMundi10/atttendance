@@ -30,7 +30,7 @@ async function sandbox(withRealtime: boolean, run: (q: Q) => Promise<void>) {
       for (const f of (await readdir(dir)).filter(f => f.endsWith('.sql')).sort()) await db.query(await readFile(dir + f, 'utf8'))
     }
     // The definer functions normally resolve tables in public; point them at the throwaway schema.
-    for (const fn of ['signal(text,uuid)', 'can_join(text,text)'])
+    for (const fn of ['signal(text,uuid,text)', 'can_join(text,text)'])
       await db.query(`ALTER FUNCTION elt_live.${fn} SET search_path = live_test, pg_temp`)
     await run(q)
   } finally {
@@ -39,9 +39,9 @@ async function sandbox(withRealtime: boolean, run: (q: Q) => Promise<void>) {
   }
 }
 
-const person = async (q: Q, name: string, links: [string, boolean][] = [], active = true) => {
+const person = async (q: Q, name: string, links: [string, boolean][] = [], active = true, company = 'ELT') => {
   const id = randomUUID()
-  await q('INSERT INTO access_employees(id,display_name,active) VALUES ($1,$2,$3)', [id, name, active])
+  await q('INSERT INTO access_employees(id,display_name,active,company) VALUES ($1,$2,$3,$4)', [id, name, active, company])
   for (const [i, [sub, on]] of links.entries())
     await q('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id,active) VALUES ($1,$2,$3,$4)', ['p' + i, sub, id, on])
   return id
@@ -58,13 +58,13 @@ test('live: signals reach ops and the person\'s active user topics', { skip }, a
     await q(`INSERT INTO attendance_punches(punch_id,request_id,device_id,challenge_id,proof_digest,employee_id,site_id,action)
              VALUES ($1,$2,$3,$4,repeat('a',64),$5,$6,'IN')`, [randomUUID(), randomUUID(), randomUUID(), randomUUID(), emp, randomUUID()])
     const punch = await seen()
-    assert.deepEqual(punch.map(r => r.topic), ['ops', 'user:' + a, 'user:' + b].sort())
+    assert.deepEqual(punch.map(r => r.topic), ['ops:ELT', 'user:' + a, 'user:' + b].sort())
     assert.ok(punch.every(r => r.payload.kind === 'punch' && Object.keys(r.payload).length === 1))
 
     // signup with NULL employee: ops only
     await clear()
     await q('INSERT INTO access_signup_requests(auth_provider,auth_subject,email,display_name) VALUES ($1,$2,$3,$4)', ['p', randomUUID(), 'x@example.test', 'New Person'])
-    assert.deepEqual((await seen()).map(r => [r.topic, r.payload.kind]), [['ops', 'signup']])
+    assert.deepEqual((await seen()).map(r => [r.topic, r.payload.kind]), [['ops:ELT', 'signup']])
 
     // one table per remaining kind (a delete covers the OLD path)
     const kinds: Record<string, string> = {}
@@ -98,12 +98,19 @@ test('live: can_join', { skip }, async () => {
     const can = async (topic: string, uid: string | null) => (await q('SELECT elt_live.can_join($1,$2) AS ok', [topic, uid]))[0].ok
     assert.equal(await can('user:' + u, u), true)
     assert.equal(await can('user:' + other, u), false)
-    assert.equal(await can('ops', hr), true)
-    assert.equal(await can('ops', admin), true)
-    assert.equal(await can('ops', plain), false)
-    assert.equal(await can('ops', offRole), false)
-    assert.equal(await can('ops', offEmp), false)
-    assert.equal(await can('ops', null), false)
+    assert.equal(await can('ops:ELT', hr), true)
+    assert.equal(await can('ops:ELT', admin), true)
+    assert.equal(await can('ops:ELT', plain), false)
+    assert.equal(await can('ops:ELT', offRole), false)
+    assert.equal(await can('ops:ELT', offEmp), false)
+    assert.equal(await can('ops:ELT', null), false)
+    assert.equal(await can('ops', hr), false)
+    // a GROWBRO operator joins only ops:GROWBRO
+    const gb = randomUUID()
+    await q("INSERT INTO access_operator_roles(employee_id,role,active) VALUES ($1,'HR',true)", [await person(q, 'Gb Hr', [[gb, true]], true, 'GROWBRO')])
+    assert.equal(await can('ops:GROWBRO', gb), true)
+    assert.equal(await can('ops:ELT', gb), false)
+    assert.equal(await can('ops:GROWBRO', hr), false)
     assert.equal(await can('other', hr), false)
   })
 })

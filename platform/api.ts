@@ -64,9 +64,9 @@ async function dispatch(request:Request, parts:string[]) {
   if (request.method === 'POST' && parts.length === 1 && parts[0] === 'signup') {
     const subject = await portalIdentity(request)
     const data = await body(request)
-    exactKeys(data,['displayName'])
-    try { return json(await transaction(tx=>requestSignup(tx,subject,data.displayName))) }
-    catch (err) { if (err instanceof RangeError) throw new HttpError(400,'invalid_name'); throw err }
+    exactKeys(data,Object.hasOwn(data,'company')?['displayName','company']:['displayName']) // old clients send no company
+    try { return json(await transaction(tx=>requestSignup(tx,subject,data.displayName,data.company))) }
+    catch (err) { if (err instanceof RangeError) throw new HttpError(400,err.message==='Unknown company'?'invalid_company':'invalid_name'); throw err }
   }
   if (request.method === 'GET' && parts.length === 2 && parts[0] === 'admin' && parts[1] === 'candidates') {
     const subject = await portalIdentity(request)

@@ -14,6 +14,11 @@ function requireText(value: string | undefined): string {
   return value.trim();
 }
 
+function requireCompany(value: string | undefined): string {
+  if (!value || !/^[A-Z]{2,12}$/.test(value)) throw new Error('Expected a company code such as ELT');
+  return value;
+}
+
 async function main(): Promise<void> {
   const databaseUrl = process.env.ACCESS_DATABASE_URL;
   if (!databaseUrl) throw new Error('ACCESS_DATABASE_URL is required');
@@ -24,11 +29,12 @@ async function main(): Promise<void> {
     await client.query('BEGIN');
     switch (command) {
       case 'employee': {
-        if (args.length !== 2) throw new Error('Usage: employee UUID DISPLAY_NAME');
+        const company = args[2] === '--company' ? requireCompany(args[3]) : 'ELT';
+        if (args.length !== (args[2] ? 4 : 2) || (args[2] && args[2] !== '--company')) throw new Error('Usage: employee UUID DISPLAY_NAME [--company CODE]');
         await client.query(
-          `INSERT INTO access_employees (id, display_name) VALUES ($1, $2)
+          `INSERT INTO access_employees (id, display_name, company) VALUES ($1, $2, $3)
            ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name, active = true`,
-          [requireUuid(args[0]), requireText(args[1])],
+          [requireUuid(args[0]), requireText(args[1]), company],
         );
         break;
       }
@@ -39,6 +45,12 @@ async function main(): Promise<void> {
            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, active = true`,
           [requireUuid(args[0]), requireText(args[1])],
         );
+        break;
+      }
+      case 'company-site': {
+        if (args.length !== 2) throw new Error('Usage: company-site COMPANY SITE_UUID');
+        const done = await client.query('UPDATE access_companies SET default_site_id = $2 WHERE code = $1', [requireCompany(args[0]), requireUuid(args[1])]);
+        if (done.rowCount !== 1) throw new Error('Unknown company');
         break;
       }
       case 'assign-site': {

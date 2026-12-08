@@ -112,7 +112,7 @@ test('access decisions use active mapping and database reader scope', {
     await client.query(`SET search_path TO "${schema}"`);
     const migration = await readFile(fileURLToPath(new URL('./migrations/001_access.sql', import.meta.url)), 'utf8');
     await client.query(migration);
-    for (const file of ['002_employee_code.sql', '003_signup_requests.sql']) {
+    for (const file of ['002_employee_code.sql', '003_signup_requests.sql', '009_company.sql']) {
       await client.query(await readFile(fileURLToPath(new URL('./migrations/' + file, import.meta.url)), 'utf8'));
     }
 
@@ -162,7 +162,7 @@ test('access decisions use active mapping and database reader scope', {
 
     // Password sign-up: pending until HR approves, then a linked employee with a generated ELT code.
     const newcomer = { authProvider: provider, authSubject: 'newcomer', email: 'new@example.invalid' };
-    assert.deepEqual(await requestSignup(client, newcomer, 'New Person'), { state: 'pending', operator: false, role: null });
+    assert.deepEqual(await requestSignup(client, newcomer, 'New Person'), { state: 'pending', operator: false, role: null, company: 'ELT' });
     await assert.rejects(resolveAuthenticatedSubject(client, newcomer), AccessDeniedError);
     const [signup] = await listSignupRequests(client, hrActor);
     assert.equal(signup?.displayName, 'New Person');
@@ -172,8 +172,8 @@ test('access decisions use active mapping and database reader scope', {
     assert.match(approved.employeeCode, /^ELT\d{5}$/);
     assert.deepEqual(await approveSignup(client, hrActor, signup!.requestId), approved);
     assert.equal((await resolveAuthenticatedSubject(client, newcomer)).employeeId, approved.employeeId);
-    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: false, role: null });
-    assert.deepEqual(await requestSignup(client, { authProvider: provider, authSubject: hr, email: 'hr@example.invalid' }, 'HR'), { state: 'approved', operator: true, role: 'HR' });
+    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: false, role: null, company: 'ELT' });
+    assert.deepEqual(await requestSignup(client, { authProvider: provider, authSubject: hr, email: 'hr@example.invalid' }, 'HR'), { state: 'approved', operator: true, role: 'HR', company: 'ELT' });
     assert.deepEqual(await listSignupRequests(client, hrActor), []);
 
     // Only an existing admin may grant ADMIN to a different active, linked account.
@@ -189,7 +189,7 @@ test('access decisions use active mapping and database reader scope', {
       { employeeId: approved.employeeId, employeeCode: approved.employeeCode, role: 'ADMIN', alreadyAdmin: false });
     assert.equal((await promoteAdmin(client, adminActor, approved.employeeId)).alreadyAdmin, true);
     assert.equal((await resolveAuthenticatedSubject(client, newcomer)).operatorRole, 'ADMIN');
-    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: true, role: 'ADMIN' });
+    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: true, role: 'ADMIN', company: 'ELT' });
 
     await client.query('UPDATE access_employee_sites SET active = false WHERE employee_id = $1 AND site_id = $2', [employee, site]);
     await assert.rejects(checkKioskEligibility(client, { employeeId: employee, siteId: site }), AccessDeniedError);

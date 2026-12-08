@@ -45,6 +45,9 @@ test('corrections reserve three IST dates and preserve an auditable effective vi
       await setup.query(`SET search_path TO ${schema}`);
       for (const file of [
         '../access/migrations/001_access.sql',
+        '../access/migrations/002_employee_code.sql',
+        '../access/migrations/003_signup_requests.sql',
+        '../access/migrations/009_company.sql',
         '../attendance/migrations/001_punches.sql',
         './migrations/001_corrections.sql',
       ]) await setup.query(await readFile(new URL(file, import.meta.url), 'utf8'));
@@ -63,6 +66,18 @@ test('corrections reserve three IST dates and preserve an auditable effective vi
     assert.equal(first[0]!.status, 'PENDING');
     assert.equal((await tx(client => listCorrectionDays(client, actor(ids.manager), 'review'))).length, 2);
     assert.equal((await tx(client => listCorrectionDays(client, actor(ids.outsider), 'review'))).length, 0);
+    // Companies: a GROWBRO operator neither lists nor decides an ELT correction.
+    const gbHr = randomUUID();
+    await tx(async client => {
+      await client.query("INSERT INTO access_employees(id,display_name,company) VALUES($1,'Growbro HR','GROWBRO')", [gbHr]);
+      await client.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES($1,$2,$3)', [issuer, gbHr, gbHr]);
+      await client.query("INSERT INTO access_operator_roles(employee_id,role) VALUES($1,'HR')", [gbHr]);
+    });
+    assert.equal((await tx(client => listCorrectionDays(client, actor(gbHr, 'aal2'), 'review'))).length, 0);
+    assert.equal((await tx(client => listCorrectionDays(client, actor(ids.hr, 'aal2'), 'review'))).length, 2);
+    await assert.rejects(tx(client => decideCorrectionDay(client, actor(gbHr, 'aal2'), first[0]!.dayId,
+      { decision: 'APPROVE', expectedRevision: 1, overrideReason: 'Cross company' })),
+      error => error instanceof CorrectionError && error.code === 'access_denied');
     assert.equal((await tx(client => listCorrectionDays(client, actor(ids.employee), 'mine'))).length, 2);
     await assert.rejects(tx(client => listCorrectionDays(client, actor(ids.hr), 'review')), AccessMfaRequiredError);
     await tx(client => createCorrectionRequest(client, actor(ids.employee), {

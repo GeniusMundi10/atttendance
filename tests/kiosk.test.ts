@@ -8,6 +8,7 @@ import { api } from '../platform/api.ts'
 import { database } from '../platform/db.ts'
 import { migrate } from '../scripts/migrate.ts'
 import { enrollmentPayload, hash, punchPayload, signedIntegrityPayload, signedRequest } from '../features/biometrics/protocol.ts'
+import { claimFaceEnrollment, completeFaceEnrollment, issueFaceEnrollmentCode, listFaceEnrollmentQueue } from '../features/biometrics/server.ts'
 import type { Enrollment, Frame, Punch } from '../features/biometrics/protocol.ts'
 
 test('signed kiosk punch is committed once and readable only within the employee scope',async t=>{
@@ -173,4 +174,55 @@ test('signed kiosk punch is committed once and readable only within the employee
     if (savedFlag===undefined) delete process.env.KIOSK_REQUIRE_FACE_RECHECK; else process.env.KIOSK_REQUIRE_FACE_RECHECK=savedFlag
   }
   assert.equal((await ok(await rawPost('punches',await makePunch('IN',{embedding:own})))).employeeId,ids.employee)
+
+  // Self-service enrollment across companies: a GROWBRO employee at the shared ELT site registers through the kiosk,
+  // and the face joins the same site roster. A code issued before a company change is refused at claim.
+  process.env.KIOSK_ENROLLMENT_CODE_KEY_HEX=randomBytes(32).toString('hex')
+  process.env.KIOSK_FACE_ENROLLMENT_NOTICE_VERSION='notice-v1'
+  process.env.KIOSK_FACE_ENROLLMENT_NOTICE_TEXT='Synthetic approved notice'
+  const gb=[randomUUID(),randomUUID()]
+  for (const id of gb) {
+    await pool.query("INSERT INTO access_employees(id,display_name,company) VALUES($1,'Growbro Person','GROWBRO')",[id])
+    await pool.query('INSERT INTO access_employee_sites(employee_id,site_id) VALUES($1,$2)',[id,ids.site])
+    await pool.query('INSERT INTO kiosk_face_registrations(employee_id,approved_at) VALUES($1,now())',[id])
+  }
+  const tx=async<T>(fn:(c:import('pg').PoolClient)=>Promise<T>)=>{
+    const c=await pool.connect()
+    try { await c.query('BEGIN'); const r=await fn(c); await c.query('COMMIT'); return r } catch (e) { await c.query('ROLLBACK'); throw e } finally { c.release() }
+  }
+  const issue=async(employeeId:string)=>{
+    const issued=await tx(c=>issueFaceEnrollmentCode(c,{employeeId,siteId:ids.site,requestId:randomUUID(),reissue:false}))
+    assert.equal(issued.state,'issued')
+    return (issued as {code:string}).code
+  }
+  const claim=async(code:string)=>{
+    const claimRequestId=randomUUID()
+    const claimed=await tx(c=>claimFaceEnrollment(c,{deviceId:ids.device,requestId:claimRequestId,code},proof('elt-enrollment-claim-v1',[claimRequestId,code])['x-kiosk-proof']))
+    return {claimRequestId,claimed}
+  }
+  const code=await issue(gb[0]!)
+  assert.equal((await pool.query('SELECT company FROM kiosk_face_enrollment_requests WHERE employee_id=$1',[gb[0]])).rows[0].company,'GROWBRO')
+  const {claimRequestId,claimed}=await claim(code)
+  assert.equal(claimed.state,'claimed')
+  const sessionId=(claimed as {sessionId:string}).sessionId
+  const gbFace=[0,0,10000,...Array(125).fill(0)], issuedAt=new Date().toISOString(), doneId=randomUUID(), gbToken=token()
+  const gbPayload=JSON.stringify(['elt-enrollment-complete-v1',ids.device,claimRequestId,sessionId,doneId,issuedAt,'notice-v1',true,gbFace,frames])
+  payloads.set(gbToken,gbPayload)
+  const done=await tx(c=>completeFaceEnrollment(c,{deviceId:ids.device,claimRequestId,sessionId,requestId:doneId,issuedAt,consentVersion:'notice-v1',consented:true,
+    embedding:gbFace,frames,integrityToken:gbToken,signature:signature(signedIntegrityPayload(gbPayload,gbToken))}))
+  assert.equal(done.state,'completed')
+  const roster=(await ok(await rawPost('roster',{deviceId:ids.device},proof('elt-roster-v1')))).templates.map((x:{employeeId:string})=>x.employeeId)
+  assert.ok(roster.includes(gb[0]) && roster.includes(ids.employee) && roster.includes(ids.other))
+  const gbCode2=await issue(gb[1]!)
+  await pool.query("UPDATE access_employees SET company='ELT' WHERE id=$1",[gb[1]])
+  assert.equal((await claim(gbCode2)).claimed.state,'rejected')
+  // The face queue lists only the operator's own company.
+  const queueFor=async(employeeId:string)=>(await tx(c=>listFaceEnrollmentQueue(c,{employeeId,authProvider:issuer,authSubject:employeeId,aal:'aal2'}))).pendingApprovals.map(p=>p.employeeId)
+  await pool.query('UPDATE kiosk_face_registrations SET approved_at=NULL WHERE employee_id=$1',[gb[1]])
+  assert.ok((await queueFor(ids.hr)).includes(gb[1]!))
+  const gbHr=randomUUID()
+  await pool.query("INSERT INTO access_employees(id,display_name,company) VALUES($1,'Growbro HR','GROWBRO')",[gbHr])
+  await pool.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES($1,$2,$3)',[issuer,gbHr,gbHr])
+  await pool.query("INSERT INTO access_operator_roles(employee_id,role) VALUES($1,'HR')",[gbHr])
+  assert.ok(!(await queueFor(gbHr)).includes(gb[1]!))
 })

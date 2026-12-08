@@ -39,6 +39,10 @@ test('correction HTTP flow requires employee ownership and scoped, MFA protected
       headers: { ...(authorization ? { authorization } : {}), ...(data ? { 'content-type': 'application/json' } : {}) },
       body: data ? JSON.stringify(data) : undefined }), parts);
   }
+  const gbHr = randomUUID();
+  await pool.query("INSERT INTO access_employees(id,display_name,company) VALUES($1,'Growbro HR','GROWBRO')", [gbHr]);
+  await pool.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES($1,$2,$3)', [issuer, gbHr, gbHr]);
+  await pool.query("INSERT INTO access_operator_roles(employee_id,role) VALUES($1,'HR')", [gbHr]);
   const proposed = { date: '2026-11-10', proposedIn: '2026-11-10T04:00:00Z', proposedOut: '2026-11-10T12:00:00Z' };
   assert.equal((await request(undefined, '/api/corrections/requests')).status, 401);
   assert.equal((await request(ids.manager, '/api/corrections/requests', 'POST', { reason: 'Not mine', days: [proposed] })).status, 201);
@@ -49,10 +53,14 @@ test('correction HTTP flow requires employee ownership and scoped, MFA protected
   const { days } = await created.json() as { days: { dayId: string; revision: number }[] };
   const dayId = days[0]!.dayId;
   assert.equal((await request(ids.outsider, '/api/corrections/requests?scope=review')).status, 200);
+  // A GROWBRO operator neither sees nor decides an ELT employee's correction; the ELT operator sees it.
+  assert.equal((await (await request(gbHr, '/api/corrections/requests?scope=review', 'GET', undefined, 'aal2')).json()).days.length, 0);
+  assert.equal((await (await request(ids.hr, '/api/corrections/requests?scope=review', 'GET', undefined, 'aal2')).json()).days.length, 2);
   const decision = { decision: 'APPROVE', expectedRevision: 1, overrideReason: 'Verified schedule' };
   assert.equal((await request(ids.employee, `/api/corrections/days/${dayId}/decision`, 'POST', decision)).status, 403);
   assert.equal((await request(ids.outsider, `/api/corrections/days/${dayId}/decision`, 'POST', decision)).status, 403);
   assert.equal((await request(ids.hr, `/api/corrections/days/${dayId}/decision`, 'POST', decision)).status, 403);
+  assert.equal((await request(gbHr, `/api/corrections/days/${dayId}/decision`, 'POST', decision, 'aal2')).status, 403);
   const approved = await request(ids.manager, `/api/corrections/days/${dayId}/decision`, 'POST', decision);
   assert.equal(approved.status, 200);
   assert.equal((await approved.json()).day.status, 'APPROVED');

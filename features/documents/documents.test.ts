@@ -38,7 +38,7 @@ test('documents: lifecycle, authorization, audit and required status', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title']) await db.query(await read(`../access/migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '009_company']) await db.query(await read(`../access/migrations/${f}.sql`))
     await db.query(await read('./migrations/001_documents.sql'))
     const [emp, other, hr] = [randomUUID(), randomUUID(), randomUUID()]
     for (const [id, name] of [[emp, 'Employee'], [other, 'Other'], [hr, 'Hr']]) {
@@ -161,6 +161,30 @@ test('documents: lifecycle, authorization, audit and required status', {
     assert.equal((await setTypeRequired(db, hrA, 'PAN', false)).required, false)
     assert.equal((await requiredDocumentsStatus(db, [emp])).get(emp)!.required, 3)
     await assert.rejects(setTypeRequired(db, hrA, 'NOPE', true), err(400, 'invalid_type'))
+
+    // Company wall: a GROWBRO HR sees, opens and decides nothing at ELT
+    const [gbHr, gbEmp] = [randomUUID(), randomUUID()]
+    for (const [id, name] of [[gbHr, 'Gb Hr'], [gbEmp, 'Gb Person']]) {
+      await db.query('INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,$3)', [id, name, 'GROWBRO'])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', id, id])
+    }
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')", [gbHr])
+    const gbHrA = await as(gbHr, 'aal2')
+    const tomorrow = new Date(Date.now() + 864e5 + 330 * 60000).toISOString().slice(0, 10)
+    const elt = (await confirmDocument(db, empA, await upload(empA, emp, 'ADDRESS_PROOF', { expiresOn: tomorrow }))).id
+    assert.ok((await reviewQueue(db, hrA)).some(d => d.id === elt))
+    assert.deepEqual(await reviewQueue(db, gbHrA), [])
+    await assert.rejects(viewDocument(db, gbHrA, elt), AccessDeniedError)
+    await assert.rejects(decideDocument(db, gbHrA, elt, { status: 'VERIFIED' }), AccessDeniedError)
+    await assert.rejects(listDocuments(db, gbHrA, emp), AccessDeniedError)
+    await assert.rejects(startUpload(db, gbHrA, { employeeId: emp, type: 'PAN' }), AccessDeniedError)
+    await decideDocument(db, hrA, elt, { status: 'VERIFIED' })
+    assert.ok((await expiringDocuments(db, hrA, 7)).some(d => d.id === elt))
+    assert.deepEqual(await expiringDocuments(db, gbHrA, 7), [])
+    const gbDoc = (await confirmDocument(db, gbHrA, await upload(gbHrA, gbEmp, 'PAN'))).id
+    assert.deepEqual((await reviewQueue(db, gbHrA)).map(d => d.id), [gbDoc])
+    assert.ok(!(await reviewQueue(db, hrA)).some(d => d.id === gbDoc))
+    await assert.rejects(decideDocument(db, hrA, gbDoc, { status: 'VERIFIED' }), AccessDeniedError)
   } finally {
     globalThis.fetch = real
     put('NEXT_PUBLIC_SUPABASE_URL', saved.url); put('SUPABASE_SECRET_KEY', saved.key)

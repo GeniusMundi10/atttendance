@@ -196,7 +196,7 @@ export async function decidePaidLeave(client:QueryClient,actor:Actor,input:{id:s
   const to=input.decision==='APPROVE'?'APPROVED':'REJECTED'
   if (from===to) throw new LeaveError('already_decided',409)
   const operator=await client.query<{role:string}>(
-    "SELECT role FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') FOR SHARE",[actorId])
+    "SELECT role FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of($2) FOR SHARE",[actorId,employeeId])
   const override=operator.rows.length>0
   if (override && operator.rows[0]?.role!=='ADMIN' && actor.aal!=='aal2') throw new AccessDeniedError()
   if (!override) {
@@ -241,7 +241,7 @@ async function attachmentTarget(client:QueryClient,actor:Actor,id:string,view:bo
   if (!r.rows.length) throw new LeaveError('request_not_found',404)
   const row=r.rows[0]!, owner=row.employee_id===actorId
   if (!owner || (!view && row.status!=='PENDING')) {
-    const ok=view && !owner && (await client.query(`SELECT 1 FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN')
+    const ok=view && !owner && (await client.query(`SELECT 1 FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of($2)
       UNION ALL SELECT 1 FROM access_manager_reports WHERE manager_id=$1 AND report_id=$2 AND active`,[actorId,row.employee_id])).rows.length>0
     if (!ok) throw new LeaveError('attachment_not_allowed',403)
   }
@@ -275,7 +275,7 @@ export async function listLeaveRequests(client:QueryClient,actor:Actor):Promise<
       (q.employee_id<>$1 AND op.employee_id IS NOT NULL) AS can_override
      FROM leave_requests q JOIN access_employees e ON e.id=q.employee_id
      LEFT JOIN LATERAL (SELECT reason FROM leave_decisions WHERE request_id=q.id ORDER BY decided_at DESC,id DESC LIMIT 1) d ON true
-     LEFT JOIN access_operator_roles op ON op.employee_id=$1 AND op.active AND op.role IN ('HR','ADMIN')
+     LEFT JOIN access_operator_roles op ON op.employee_id=$1 AND op.active AND op.role IN ('HR','ADMIN') AND access_company_of($1)=e.company
      LEFT JOIN access_manager_reports mr ON mr.manager_id=$1 AND mr.report_id=q.employee_id AND mr.active
     WHERE q.employee_id=$1 OR op.employee_id IS NOT NULL OR mr.manager_id IS NOT NULL
     ORDER BY q.created_at DESC,q.id DESC LIMIT 300`,[actorId])

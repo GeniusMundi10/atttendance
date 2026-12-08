@@ -20,7 +20,7 @@ test('profile: validation, authorization, directory privacy and facts', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title']) await db.query(await read(`./migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '009_company']) await db.query(await read(`./migrations/${f}.sql`))
     const [emp, other, hr, admin] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     for (const [id, name] of [[emp, 'Employee'], [other, 'Other'], [hr, 'Hr'], [admin, 'Admin']]) {
       await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)', [id, name])
@@ -80,6 +80,19 @@ test('profile: validation, authorization, directory privacy and facts', {
     assert.deepEqual(facts.get(emp), { hasDetails: true, hasPhoto: true })
     assert.deepEqual(facts.get(other), { hasDetails: false, hasPhoto: false })
     assert.deepEqual(facts.get(hr), { hasDetails: false, hasPhoto: false })
+
+    // Company wall: a GROWBRO HR cannot read or edit an ELT profile
+    const [gbHr, gbEmp] = [randomUUID(), randomUUID()]
+    for (const [id, name] of [[gbHr, 'Gb Hr'], [gbEmp, 'Gb Person']]) {
+      await db.query('INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,$3)', [id, name, 'GROWBRO'])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', id, id])
+    }
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')", [gbHr])
+    const gbHrA = await as(gbHr, 'aal2')
+    await assert.rejects(readProfile(db, gbHrA, emp), AccessDeniedError)
+    await assert.rejects(updateEmployeeProfile(db, gbHrA, emp, { department: 'SALES' }), AccessDeniedError)
+    assert.equal((await updateEmployeeProfile(db, gbHrA, gbEmp, { department: 'SALES' })).department, 'SALES')
+    assert.deepEqual((await listDirectory(db, gbHrA)).map(e => e.employeeId).sort(), [gbHr, gbEmp].sort())
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
     await db.end()

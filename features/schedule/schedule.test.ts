@@ -19,7 +19,7 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['../access/migrations/001_access.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../leave/migrations/004_leave_more.sql','../access/migrations/008_joined_on.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql']) await db.query(await read(f))
+    for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../leave/migrations/004_leave_more.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql']) await db.query(await read(f))
     const calendar=JSON.parse(await read('./data/holidays-2026.json')) as {location:string,shift:string,holidays:{date:string,name:string,classification:string}[]}
     const site=randomUUID(), otherSite=randomUUID()
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2),($3,$4)',[site,calendar.location,otherSite,'Other site'])
@@ -84,6 +84,22 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     await readSchedule(db,managerActor,{employeeId:employee,from:'2026-11-01',to:'2026-11-30'})
     await readSchedule(db,hrActor,{employeeId:employee,from:'2026-11-01',to:'2026-11-30'})
     await assert.rejects(readSchedule(db,strangerActor,{employeeId:employee,from:'2026-11-01',to:'2026-11-30'}),AccessDeniedError)
+    // Companies: a GROWBRO operator cannot read or assign an ELT employee, nor the reverse; shifts stay shared.
+    const [gbHr,gbEmp]=[randomUUID(),randomUUID()]
+    for (const [id,name] of [[gbHr,'Gb HR'],[gbEmp,'Gb Emp']]) {
+      await db.query("INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,'GROWBRO')",[id,name])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)',['issuer',id,id])
+    }
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')",[gbHr])
+    const gbHrActor=await resolveAuthenticatedSubject(db,subject(gbHr,'aal2'))
+    await assert.rejects(readSchedule(db,gbHrActor,{employeeId:employee,from:'2026-11-01',to:'2026-11-30'}),AccessDeniedError)
+    await assert.rejects(listHolidays(db,gbHrActor,{employeeId:employee,year:2026}),AccessDeniedError)
+    await assert.rejects(assignShift(db,gbHrActor,{employeeId:employee,siteId:site,shiftId:general,effectiveFrom:'2026-02-01',reason:'cross'}),(e:unknown)=>e instanceof ScheduleError && e.status===404)
+    await assert.rejects(assignShift(db,hrActor,{employeeId:gbEmp,siteId:site,shiftId:general,effectiveFrom:'2026-02-01',reason:'cross'}),(e:unknown)=>e instanceof ScheduleError && e.status===404)
+    await assignShift(db,gbHrActor,{employeeId:gbEmp,siteId:site,shiftId:general,effectiveFrom:'2026-02-01',reason:'Joined'})
+    await readSchedule(db,gbHrActor,{employeeId:gbEmp,from:'2026-11-01',to:'2026-11-30'})
+    assert.equal((await listShifts(db,gbHrActor)).length,2)
+    assert.ok(!(await teamToday(db,hrActor,'2026-11-09'))[gbEmp] && !(await teamToday(db,gbHrActor,'2026-11-09'))[employee])
     await assert.rejects(readSchedule(db,employeeActor,{employeeId:employee,from:'2026-11-30',to:'2026-11-01'}),(e:unknown)=>e instanceof ScheduleError && e.code==='invalid_range')
     await assert.rejects(readSchedule(db,employeeActor,{employeeId:employee,from:'2026-02-30',to:'2026-03-01'}),(e:unknown)=>e instanceof ScheduleError && e.code==='invalid_date')
     const maxRange=await readSchedule(db,employeeActor,{employeeId:employee,from:'2026-01-01',to:'2027-01-01'})

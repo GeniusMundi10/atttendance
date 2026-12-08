@@ -2,7 +2,10 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
 :root{color-scheme:light;--ink:#1a1917;--muted:#6b6660;--paper:#faf7f5;--peach:#fcd6c7;--surface:#fff;--line:#ece5df;
   --orange:#ff6330;--orange-light:#ff8c52;--orange-soft:#fdeee7;--green:#1e9650;--green-soft:#e2f5e9;--hover:#fdf0ea;--radius:16px;
-  --shadow:0 1px 2px #26201608}
+  --shadow:0 1px 2px #26201608;
+  --accent-ink:#9a3c24;--accent-deep:#b33d12;--tint:#fff7f3;--tint2:#fffaf7;--edge:#f2d3c5;--edge2:#f8d3c3;--edge3:#f3c9b6;--danger-ink:#9a3c24}
+[data-brand=growbro]{--orange:#10b981;--orange-light:#34d399;--orange-soft:#e6f4ea;--hover:#ecfdf5;--ink:#111827;--muted:#6b7280;--paper:#f7faf8;--peach:#bfe6d4;--line:#e5e7eb;
+  --accent-ink:#047857;--accent-deep:#065f46;--tint:#f0fdf4;--tint2:#f6fdf9;--edge:#cfeadb;--edge2:#cfeadb;--edge3:#cfeadb}
 *{box-sizing:border-box}
 html{font-family:'DM Sans',system-ui,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.5;letter-spacing:-.02em}
@@ -18,7 +21,7 @@ p{margin:6px 0}
 /* Controls */
 button,input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:48px}
 input,select,textarea{width:100%;background:var(--surface);color:var(--ink)}
-input:focus,select:focus,textarea:focus{border-color:var(--orange);outline:none;box-shadow:0 0 0 3px #ff633022}
+input:focus,select:focus,textarea:focus{border-color:var(--orange);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--orange) 13%,transparent)}
 button{background:var(--orange);color:#fff;border-color:var(--orange);border-radius:999px;padding:12px 22px;font-weight:700;cursor:pointer;transition:background .15s,transform .1s}
 @media(hover:hover){button:hover:not(:disabled){background:var(--orange-light);border-color:var(--orange-light)}}
 button:active:not(:disabled){transform:scale(.98)}
@@ -35,7 +38,7 @@ label{font-size:13px;color:#5e5a54;font-weight:600}
 label input,label select,label textarea{font-size:16px;font-weight:400}
 .wide-form{max-width:640px;margin-top:14px}
 .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:16px 0}
-.form-error{color:#9a3c24;font-weight:600}
+.form-error{color:var(--danger-ink);font-weight:600}
 .notice{padding:12px 14px;border-radius:12px;background:var(--green-soft);color:#14552f;font-weight:600}
 
 /* Sign-in, pending, verification */
@@ -114,7 +117,7 @@ html{overscroll-behavior-y:contain}
 .today-card .today-label{margin:0 0 4px;font-size:14px}
 /* Checked in: a near-black "On Duty" panel over the ASCII funnel animation (DutyStreams), until check-out. */
 .today-card{position:relative;overflow:hidden;transition:background .35s ease,border-color .35s ease,box-shadow .35s ease}
-.today-card.on{background:#120e0c;border-color:#2b1d16;box-shadow:0 14px 30px #ff63301f}
+.today-card.on{background:#120e0c;border-color:#2b1d16;box-shadow:0 14px 30px color-mix(in srgb,var(--orange) 12%,transparent)}
 .today-card.on>div,.today-card.on .icon-tile{position:relative;z-index:2}
 .duty-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0}
 /* Keeps the text side dark so it always reads, letting the funnel bloom on the right. */
@@ -126,7 +129,7 @@ html{overscroll-behavior-y:contain}
 .today-card.on .icon-tile{background:#3a1c10;color:var(--orange-light)}
 /* Analog clock in the Today card (device time). */
 .clock-tile{background:none !important;width:auto;height:auto}
-.analog .face{fill:#fff7f3;stroke:#f2d3c5;stroke-width:1}
+.analog .face{fill:var(--tint);stroke:var(--edge);stroke-width:1}
 .analog .tick{stroke:#d9b8a9;stroke-width:1;stroke-linecap:round}
 .analog .tick.major{stroke:#a9806f;stroke-width:1.6}
 .analog .hand{stroke:var(--ink);stroke-linecap:round}
@@ -174,7 +177,7 @@ html{overscroll-behavior-y:contain}
 .issued-code{width:100%;display:grid;justify-items:center;gap:12px;text-align:center}
 .issued-code p{margin:0;color:var(--muted);font-size:15px}
 .face-code-visual{width:100%;display:flex;justify-content:center;gap:8px;font:700 26px/1 'DM Sans',system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.face-code-visual span{flex:1;max-width:48px;height:56px;display:grid;place-items:center;border-radius:10px;background:var(--orange-soft);border:1px solid #f8d3c3;color:var(--ink)}
+.face-code-visual span{flex:1;max-width:48px;height:56px;display:grid;place-items:center;border-radius:10px;background:var(--orange-soft);border:1px solid var(--edge2);color:var(--ink)}
 .issued-code .expiry{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-size:15px}
 .issued-code .expiry strong{color:var(--orange);font-variant-numeric:tabular-nums}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
@@ -189,11 +192,11 @@ html{overscroll-behavior-y:contain}
 .recent{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
 .recent li{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 .recent li:last-child{border-bottom:0}
-.recent li.is-today{background:#fffaf7}
+.recent li.is-today{background:var(--tint2)}
 .recent .day{font-weight:600;min-width:92px}
 .recent .range{color:var(--ink);font-size:14px;white-space:nowrap}
 .recent .hours{padding:3px 10px;border-radius:999px;background:#f3efec;font-size:13px;font-weight:600;white-space:nowrap}
-.recent li.is-today .hours{background:var(--orange-soft);color:#b33d12}
+.recent li.is-today .hours{background:var(--orange-soft);color:var(--accent-deep)}
 .page-lead{margin:-14px 0 18px;color:var(--muted);font-size:14px}
 
 /* Leave */
@@ -208,11 +211,11 @@ html{overscroll-behavior-y:contain}
 .status{flex:none;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
 .status.pending{background:#fff4dc;color:#8a5a00}
 .status.approved{background:var(--green-soft);color:#14552f}
-.status.rejected{background:#fbe7e3;color:#9a3c24}
+.status.rejected{background:#fbe7e3;color:var(--danger-ink)}
 .leave-note{display:grid;gap:1px;margin:10px 0 0;padding:8px 10px;border-radius:10px;background:#f6f2ef;font-size:13px;overflow-wrap:anywhere}
 .leave-note b{color:var(--muted);font-size:11.5px;font-weight:600}
 .leave-note.rejected{background:#fbe7e3;color:#6e2a18}
-.leave-note.rejected b{color:#9a3c24}
+.leave-note.rejected b{color:var(--danger-ink)}
 .decide{display:grid;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .decide-buttons{display:flex;gap:8px}
 .decide-buttons button{flex:1;min-height:42px;padding:8px 14px}
@@ -238,7 +241,7 @@ html{overscroll-behavior-y:contain}
 .recent li.tappable{padding:0}
 .recent li.tappable>button{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:14px 16px;cursor:pointer}
 .recent li.tappable>button:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
-.recent .absent{color:#9a3c24;font-size:13px;font-weight:600}
+.recent .absent{color:var(--danger-ink);font-size:13px;font-weight:600}
 .day-row>summary{list-style:none;cursor:pointer}
 .day-row>summary::-webkit-details-marker{display:none}
 .day-rows{border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -255,9 +258,9 @@ html{overscroll-behavior-y:contain}
 .slim-times .punch-icon{width:16px;height:16px}
 .slim-times .punch-icon svg{width:10px;height:10px}
 .slim-times .punch-icon.out{margin-left:5px}
-.slim-hours{padding:2px 8px;border-radius:8px;background:var(--orange-soft);color:#b33d12;font-size:12.5px;white-space:nowrap}
+.slim-hours{padding:2px 8px;border-radius:8px;background:var(--orange-soft);color:var(--accent-deep);font-size:12.5px;white-space:nowrap}
 .slim-hours.corrected{box-shadow:inset 0 0 0 1px #e9a98c}
-.slim-hours.absent{background:#fbe7e3;color:#9a3c24}
+.slim-hours.absent{background:#fbe7e3;color:var(--danger-ink)}
 .day-row.slim .kiosk-punches{margin-top:0}
 
 /* History */
@@ -270,7 +273,7 @@ html{overscroll-behavior-y:contain}
 .month-summary{display:flex;align-items:center;gap:14px;padding:16px;margin-bottom:14px;border-radius:var(--radius);background:var(--orange-soft);color:var(--orange)}
 .month-summary>div{color:var(--ink)}
 .month-summary>div:first-of-type{flex:1}
-.month-summary>div:last-child{padding-left:14px;border-left:1px solid #f3c9b6}
+.month-summary>div:last-child{padding-left:14px;border-left:1px solid var(--edge3)}
 .month-summary strong{display:block;font-size:18px;line-height:1.2}
 .month-summary p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .month-summary>div:last-child p{margin:0 0 2px}
@@ -281,12 +284,12 @@ html{overscroll-behavior-y:contain}
 .month>summary strong{color:var(--ink);font-size:16px}
 .month>summary>svg:last-child,.day-row>summary>svg{flex:none;color:var(--orange);transition:transform .25s}
 .month[open]>summary>svg:last-child,.day-row[open]>summary>svg{transform:rotate(180deg)}
-.month:not([open])>summary{background:#fff7f3}
+.month:not([open])>summary{background:var(--tint)}
 .empty{padding:14px 16px;margin:0}
 .day-row{margin:0 12px;border-bottom:1px solid var(--line)}
 .day-row:last-child{border-bottom:0}
 .day-row>summary{display:flex;align-items:center;gap:10px;padding:12px 0}
-.date-tile{flex:none;display:grid;justify-items:center;width:50px;padding:6px 0;border-radius:12px;background:#fff7f3;font-size:12px;line-height:1.2;color:var(--ink)}
+.date-tile{flex:none;display:grid;justify-items:center;width:50px;padding:6px 0;border-radius:12px;background:var(--tint);font-size:12px;line-height:1.2;color:var(--ink)}
 .date-tile strong{color:var(--orange);font-size:22px;line-height:1.1}
 .times{flex:1;min-width:0;display:grid;gap:6px;padding-left:10px;border-left:1px solid var(--line)}
 .times>span{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -295,9 +298,9 @@ html{overscroll-behavior-y:contain}
 .punch-icon{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--green-soft);color:var(--green);font-style:normal}
 .punch-icon.out{background:var(--orange-soft);color:var(--orange)}
 .worked{flex:none;display:grid;justify-items:start;gap:4px;padding-left:10px;border-left:1px solid var(--line);font-size:12px;color:var(--muted)}
-.worked b{padding:3px 9px;border-radius:10px;background:var(--orange-soft);color:#b33d12;font-size:14px;white-space:nowrap}
+.worked b{padding:3px 9px;border-radius:10px;background:var(--orange-soft);color:var(--accent-deep);font-size:14px;white-space:nowrap}
 .kiosk-punches{margin:0 0 12px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.kiosk-punches>p{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;background:#fff7f3;font-weight:600;font-size:14px}
+.kiosk-punches>p{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;background:var(--tint);font-weight:600;font-size:14px}
 .kiosk-punches>p>svg{color:var(--orange)}
 .kiosk-punches>p.muted{background:none;font-weight:400}
 .kiosk-punches ul{list-style:none;margin:0;padding:0}
@@ -392,7 +395,7 @@ tr:last-child td{border-bottom:0}
 .back svg{transform:rotate(180deg)}
 .search{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:0 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--muted)}
 .search input{min-height:44px;padding:0;border:0;box-shadow:none;background:none}
-.search:focus-within{border-color:var(--orange);box-shadow:0 0 0 3px #ff633022}
+.search:focus-within{border-color:var(--orange);box-shadow:0 0 0 3px color-mix(in srgb,var(--orange) 13%,transparent)}
 @media(prefers-reduced-motion:reduce){.fold,.strip-pill,.chev{transition:none}}
 
 /* Page transitions (React <ViewTransition> in AppShell and Admin): the old page fades out fast, the new one

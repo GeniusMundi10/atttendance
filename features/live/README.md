@@ -1,6 +1,6 @@
 # Live updates (database half)
 
-`migrations/001_live.sql` creates schema `elt_live` and, after commit of each row change, sends a data-free `{kind}` broadcast through `realtime.send` to topic `ops` and to `user:<auth uid>` for each active subject link of the row's employee. Contract: `contracts/people.md` section 9.
+`migrations/001_live.sql` creates schema `elt_live` and, after commit of each row change, sends a data-free `{kind}` broadcast through `realtime.send` to topic `ops:<company of the employee>` (joinable only by that company's active HR/Admin; `002_company.sql`) and to `user:<auth uid>` for each active subject link of the row's employee. Contract: `contracts/people.md` section 9.
 
 - Triggers: punch, leave, correction, signup, face, document, onboarding tables (see the migration).
 - `elt_live.can_join(topic, uid)` backs the `elt_live_join` policy on `realtime.messages`.

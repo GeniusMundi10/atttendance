@@ -20,10 +20,11 @@ test('onboarding: switch, steps, policy, completion', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title']) await db.query(await read(`../access/migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '009_company']) await db.query(await read(`../access/migrations/${f}.sql`))
     for (const f of ['001_biometrics', '002_face_enrollment', '003_enrollment_approval']) await db.query(await read(`../biometrics/migrations/${f}.sql`))
     await db.query(await read('../documents/migrations/001_documents.sql'))
     await db.query(await read('./migrations/001_onboarding.sql'))
+    await db.query(await read('./migrations/002_company.sql'))
     const [emp, other, admin] = [randomUUID(), randomUUID(), randomUUID()]
     for (const [id, name] of [[emp, 'Employee'], [other, 'Other'], [admin, 'Admin']]) {
       await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)', [id, name])
@@ -47,7 +48,7 @@ test('onboarding: switch, steps, policy, completion', {
     // Policy validation
     await assert.rejects(writePolicy(db, adminA, '   '), err(400, 'invalid_policy'))
     await assert.rejects(writePolicy(db, adminA, 'a'.repeat(20001)), err(400, 'invalid_policy'))
-    assert.equal(await latestPolicy(db), null)
+    assert.equal(await latestPolicy(db, 'ELT'), null)
     await assert.rejects(startOnboarding(db, adminA, emp).then(() => acceptPolicy(db, empA, 1)), err(404, 'no_policy'))
 
     // Fresh status
@@ -83,7 +84,7 @@ test('onboarding: switch, steps, policy, completion', {
     const v1 = (await writePolicy(db, adminA, '  Be kind.  ')).version
     const v2 = (await writePolicy(db, adminA, 'Be kind and punctual.')).version
     assert.ok(v2 > v1)
-    assert.deepEqual(await latestPolicy(db), { version: v2, body: 'Be kind and punctual.' })
+    assert.deepEqual(await latestPolicy(db, 'ELT'), { version: v2, body: 'Be kind and punctual.' })
     await assert.rejects(acceptPolicy(db, empA, v1), err(409, 'policy_changed'))
     await assert.rejects(acceptPolicy(db, otherA, v2), err(404, 'onboarding_off'))
     await assert.rejects(completeOnboarding(db, adminA, emp), err(409, 'steps_incomplete'))
@@ -105,6 +106,28 @@ test('onboarding: switch, steps, policy, completion', {
     assert.equal(await ownOnboarding(db, empA), null)
     await assert.rejects(stopOnboarding(db, adminA, randomUUID()), err(404, 'unknown_employee'))
     assert.equal((await startOnboarding(db, adminA, emp)).completedAt, fin.completedAt)
+
+    // Company wall: GROWBRO has its own policy and people, and cannot touch ELT's
+    const [gbAdmin, gbEmp] = [randomUUID(), randomUUID()]
+    for (const [id, name] of [[gbAdmin, 'Gb Admin'], [gbEmp, 'Gb Person']]) {
+      await db.query('INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,$3)', [id, name, 'GROWBRO'])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', id, id])
+    }
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')", [gbAdmin])
+    const gbAdminA = await as(gbAdmin, 'aal2'), gbEmpA = await as(gbEmp)
+    assert.equal(await latestPolicy(db, 'GROWBRO'), null)
+    const g1 = (await writePolicy(db, gbAdminA, 'Grow together.')).version
+    assert.deepEqual(await latestPolicy(db, gbAdminA.company), { version: g1, body: 'Grow together.' })
+    assert.equal((await latestPolicy(db, 'ELT'))!.body, 'Be kind and punctual.')
+    await assert.rejects(startOnboarding(db, gbAdminA, emp), AccessDeniedError)
+    await assert.rejects(stopOnboarding(db, gbAdminA, emp), AccessDeniedError)
+    await assert.rejects(completeOnboarding(db, gbAdminA, emp), AccessDeniedError)
+    await assert.rejects(startOnboarding(db, adminA, gbEmp), AccessDeniedError)
+    await startOnboarding(db, gbAdminA, gbEmp)
+    assert.deepEqual((await onboardingPeople(db, gbAdminA)).map(p => p.employeeId), [gbEmp])
+    assert.deepEqual((await onboardingPeople(db, adminA)).map(p => p.employeeId), [])
+    assert.equal((await acceptPolicy(db, gbEmpA, g1)).doneCount, 1)
+    await assert.rejects(acceptPolicy(db, gbEmpA, v2), err(409, 'policy_changed'))
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
     await db.end()

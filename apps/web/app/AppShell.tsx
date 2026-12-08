@@ -4,6 +4,7 @@ import { createClient, type Session, type SupabaseClient } from '@supabase/supab
 import { ViewTransition, createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
+import { brand, brandNames } from './brand'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 import { PullToRefresh } from './PullToRefresh'
@@ -162,14 +163,14 @@ export function Icon({ name, size = 22 }: { name: keyof typeof icons, size?: num
   return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>
 }
 
-function SignIn({ auth }: { auth: SupabaseClient }) {
+function SignIn({ auth, notice = '' }: { auth: SupabaseClient; notice?: string }) {
   const [creating, setCreating] = useState(false)
   const [forgot, setForgot] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(notice)
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -187,7 +188,7 @@ function SignIn({ auth }: { auth: SupabaseClient }) {
     } catch { setMessage('Could not reach sign-in. Check your connection.') } finally { setBusy(false); setPassword('') }
   }
   return <div className="auth-screen"><div className="auth-card">
-    <img src="/elt.png" alt="ELT Corporate" />
+    <img src={brand.logo} alt={brand.name} />
     {forgot ? <ResetRequest initialEmail={email} onBack={() => { setForgot(false); setMessage('') }} /> : <>
     <h1>{creating ? 'Create your account' : 'Welcome back'}</h1>
     <p>{creating ? 'An admin approves new accounts before you can register your face.' : 'Sign in to see your attendance.'}</p>
@@ -224,7 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return <PortalShell path={path}>{children}</PortalShell>
 }
 
-type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null }
+type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null, company?: string }
 let supabase: SupabaseClient | undefined // one client per tab, even when React mounts the shell twice
 
 function PortalShell({ children, path }: { children: ReactNode; path: string }) {
@@ -232,6 +233,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [account, setAccount] = useState<'checking' | 'pending' | 'approved' | 'deactivated' | 'error'>('checking')
   const [operator, setOperator] = useState(false)
+  const [company, setCompany] = useState<string>(brand.company)
+  const [wrongApp, setWrongApp] = useState('')
   const [operatorRole, setOperatorRole] = useState<'HR' | 'ADMIN' | null>(null)
   const [mfa, setMfa] = useState(false)
   const [recheck, setRecheck] = useState(0)
@@ -261,8 +264,10 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
     const displayName = typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : (session.user.email ?? 'Employee').split('@')[0]
-    send<Account>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName }), signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) { setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) } })
+    send<Account>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName, company: brand.company }), signal: controller.signal })
+      .then(result => { if (controller.signal.aborted) return
+        if (result.company && result.company !== brand.company) { setWrongApp(`This account belongs to ${brandNames[result.company] ?? result.company}. Please use that company’s attendance app.`); void supabase?.auth.signOut(); return }
+        setWrongApp(''); setCompany(result.company ?? brand.company); setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) })
       .catch(() => { if (!controller.signal.aborted) setAccount('error') })
     return () => controller.abort()
   }, [userId, recheck])
@@ -272,15 +277,15 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   useEffect(() => {
     if (!auth || !approved || !token || !userId) return
     auth.realtime.setAuth(token)
-    const channels = [`user:${userId}`, ...(operator ? ['ops'] : [])].map(topic =>
+    const channels = [`user:${userId}`, ...(operator ? [`ops:${company}`] : [])].map(topic =>
       auth.channel(topic, { config: { private: true } }).on('broadcast', { event: 'changed' }, dispatchLive).subscribe())
     return () => { channels.forEach(channel => { void auth.removeChannel(channel) }) }
-  }, [auth, approved, userId, operator])
+  }, [auth, approved, userId, operator, company])
   useEffect(() => { if (auth && approved && token) auth.realtime.setAuth(token) }, [token])
 
   if (session === undefined) return <Centered><p>Loading…</p></Centered>
   if (!auth) return <Centered><h1>Not configured</h1><p>Sign-in has not been configured on this server. Contact HR.</p></Centered>
-  if (!session || !token) return <SignIn auth={auth} />
+  if (!session || !token) return <SignIn auth={auth} notice={wrongApp} />
   const signOut = () => { void auth.auth.signOut() }
   if (account === 'checking') return <Centered><p>Loading your account…</p></Centered>
   if (account === 'error') return <Centered><h1>Can’t reach attendance</h1><p>Check your connection and try again.</p><button onClick={() => setRecheck(n => n + 1)}>Try again</button><button className="link-button" onClick={signOut}>Sign out</button></Centered>
