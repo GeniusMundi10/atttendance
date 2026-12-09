@@ -3,7 +3,7 @@ import {
   createCipheriv, createDecipheriv, createHmac, createPublicKey, randomBytes, randomInt, randomUUID, verify,
 } from "node:crypto";
 import {
-  BiometricsError, FACE_MATCH_MIN, faceScore, faceVector, hash, object, openEmbedding, proof, signedIntegrityPayload, signedRequest, uuid,
+  BiometricsError, faceScore, faceVector, hash, object, openEmbedding, proof, signedIntegrityPayload, signedRequest, uuid,
 } from "./protocol.ts";
 import type { Frame, RequestProof } from "./protocol.ts";
 import { verifyPlayIntegrity } from "./integrity.ts";
@@ -423,8 +423,10 @@ function encryptEmbedding(embedding: number[], identity: string): string {
   return Buffer.concat([iv, cipher.update(JSON.stringify(embedding)), cipher.final(), cipher.getAuthTag()]).toString("base64url");
 }
 
-// ponytail: same score the kiosk accepts as a punch match, so any face the kiosk could confuse counts as a duplicate. Calibration knob.
-export const DUPLICATE_FACE_SIMILARITY = FACE_MATCH_MIN;
+// ponytail: calibration knob. Averaged templates of different people scored up to .48 (audit-faces, Dec 2026), so the old .50
+// refused new people as "already registered"; a real re-registration scores far higher. A duplicate that slips under this line
+// still cannot punch as the wrong person: its live face ties both templates and fails FACE_MATCH_MARGIN.
+export const DUPLICATE_FACE_SIMILARITY = 0.65;
 
 /**
  * First name of another active employee whose registered face matches [embedding] (unit vector scaled to 10000), else null.
@@ -439,7 +441,11 @@ export async function findRegisteredFace(tx: { query(sql: string, values?: unkno
   `, [employeeId]);
   for (const row of rows) {
     const other = openEmbedding(String(row.sealed_embedding), `${row.site_id}/${row.employee_id}/${row.template_id}`);
-    if (faceScore(embedding, other) >= DUPLICATE_FACE_SIMILARITY) return shortName(row.display_name) || "A colleague";
+    const score = faceScore(embedding, other);
+    if (score >= DUPLICATE_FACE_SIMILARITY) {
+      console.info(`biometrics.duplicate_face score=${score.toFixed(2)}`); // number only, for tuning the line
+      return shortName(row.display_name) || "A colleague";
+    }
   }
   return null;
 }

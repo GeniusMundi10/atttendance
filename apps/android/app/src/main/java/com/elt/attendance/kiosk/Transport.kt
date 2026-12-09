@@ -310,8 +310,10 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
             val limit = if (endpoint == "roster") 4 * 1024 * 1024 else 32768
             val response = connection.inputStream.use { readBounded(it, limit) }
             return JSONObject(response.toString(Charsets.UTF_8))
-        } finally {
+        } catch (failure: IOException) {
+            // Only a broken exchange drops its socket; fully read responses leave it pooled (keep-alive saves a TLS handshake per call).
             connection.disconnect()
+            throw failure
         }
     }
 

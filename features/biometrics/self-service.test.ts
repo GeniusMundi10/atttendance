@@ -7,6 +7,7 @@ import {
   issueFaceEnrollmentCode, resetFaceRegistration, siteScopedEnrollmentDigest,
 } from "./server.ts";
 import { hash, signedIntegrityPayload, signedRequest } from "./protocol.ts";
+import { findRegisteredFace } from "./self-service.ts";
 
 type QueryClient = Parameters<typeof getFaceEnrollmentStatus>[0];
 const key = "a1".repeat(32);
@@ -309,3 +310,20 @@ test("HR reset increments the global revision once and recovers only an identica
   assert.equal(recovered.recovered, true);
   await assert.rejects(resetFaceRegistration(client, { ...input, reason: "Changed payload" }, actor), failure("RESET_REQUEST_CONFLICT"));
 });
+
+test("only a clear lookalike counts as already registered", env({ KIOSK_TEMPLATE_KEY_HEX: key }, async () => {
+  // Unit vectors scaled to 10000 whose dot product with `live` is exactly `score`.
+  const live = [10000, ...Array(127).fill(0)];
+  const at = (score: number) => [Math.round(10000 * score), Math.round(10000 * Math.sqrt(1 - score * score)), ...Array(126).fill(0)];
+  const colleague = (embedding: number[]) => {
+    const row = { template_id: randomUUID(), site_id: randomUUID(), employee_id: randomUUID(), display_name: "Ravi Kumar" };
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", Buffer.from(key, "hex"), iv);
+    cipher.setAAD(Buffer.from(`${row.site_id}/${row.employee_id}/${row.template_id}`, "utf8"));
+    const sealed_embedding = Buffer.concat([iv, cipher.update(JSON.stringify(embedding)), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+    return { async query() { return { rows: [{ ...row, sealed_embedding }] }; } };
+  };
+  // Different people's averaged templates measured up to .48; .55 must not block a new person.
+  assert.equal(await findRegisteredFace(colleague(at(0.55)), live, randomUUID()), null);
+  assert.equal(await findRegisteredFace(colleague(at(0.70)), live, randomUUID()), "Ravi");
+}));
