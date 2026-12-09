@@ -158,13 +158,16 @@ export async function recordPunch(client: AttendanceTransaction, input: RecordPu
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('attendance:employee:' || $1, 0))", [input.employeeId]);
   const latest = await client.query(
     `SELECT action, to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS recorded_at,
-            EXTRACT(EPOCH FROM clock_timestamp() - recorded_at) AS age_seconds
+            EXTRACT(EPOCH FROM clock_timestamp() - recorded_at) AS age_seconds,
+            (recorded_at AT TIME ZONE 'Asia/Kolkata')::date = (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AS today
        FROM attendance_punches WHERE employee_id = $1 ORDER BY sequence DESC LIMIT 1`,
     [input.employeeId],
   );
-  const lastAction = latest.rows[0]?.action;
-  const expectedAction: PunchAction = lastAction === 'IN' ? 'OUT' : 'IN';
-  if (input.action !== expectedAction) throw new AttendanceActionOrderError(expectedAction, latest.rows[0] ? String(latest.rows[0].recorded_at) : null);
+  // Order resets each IST day: a forgotten check-out stays that day's missed punch instead of blocking the next check-in.
+  // ponytail: calendar-day reset; a shift crossing IST midnight needs the shift's own day boundary.
+  const last = latest.rows[0]?.today ? latest.rows[0] : undefined;
+  const expectedAction: PunchAction = last?.action === 'IN' ? 'OUT' : 'IN';
+  if (input.action !== expectedAction) throw new AttendanceActionOrderError(expectedAction, last ? String(last.recorded_at) : null);
   // Guard against false check-outs: same clock as recorded_at's default, so device time cannot shift it.
   if (input.action === 'OUT') {
     const age = Number(latest.rows[0]!.age_seconds);

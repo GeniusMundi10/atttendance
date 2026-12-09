@@ -101,6 +101,16 @@ internal class KioskActivity : ComponentActivity() {
     private var acceptedSamples = 0
     /** Live samples accepted in the running punch scan (of [PUNCH_SAMPLES]). */
     private var punchSamples = 0
+    /** Hint shown while a punch scan keeps skipping frames; cleared by the next accepted sample. */
+    private var punchHint: String? = null
+    private val retryRunnable = Runnable { retryPunch() }
+
+    /** One pending-punch retry at a time, however many times Retry is tapped. */
+    private fun scheduleRetry() {
+        main.removeCallbacks(retryRunnable)
+        main.postDelayed(retryRunnable, 10_000)
+    }
+
     private lateinit var status: TextView
     private lateinit var receiptBanner: TextView
     private lateinit var viewfinder: PreviewView
@@ -209,6 +219,8 @@ internal class KioskActivity : ComponentActivity() {
                     if (saved == null) startCamera()
                 } else if (saved != null) {
                     message("A punch is awaiting confirmation. Retry to read its receipt.")
+                    // Sync a punch left over from before the restart without waiting for a tap.
+                    retryPunch()
                 } else {
                     startCamera()
                 }
@@ -1453,11 +1465,22 @@ internal class KioskActivity : ComponentActivity() {
             return
         }
         punchSamples = 0
+        punchHint = null
         if (purpose is CapturePurpose.Punch) purpose.timing.captureStart = SystemClock.elapsedRealtime()
-        val capture = FaceCapture(purpose) { accepted ->
+        val onHint = { hint: String ->
+            onScreen {
+                if (flow != currentFlow) return@onScreen
+                // Mid-scan "try again" would mislead; the scan is still running.
+                if (purpose is CapturePurpose.Punch) punchHint = if (hint == NO_MATCH_MESSAGE) "Not recognised yet · keep looking at the camera" else hint
+                if (purpose is CapturePurpose.SelfServiceEnrollment) enrollmentInstruction.text = hint
+                render()
+            }
+        }
+        val capture = FaceCapture(purpose, onHint) { accepted ->
             if (purpose is CapturePurpose.Punch) onScreen {
                 if (flow != currentFlow) return@onScreen
                 punchSamples = accepted
+                punchHint = null
                 render()
             }
             if (purpose is CapturePurpose.SelfServiceEnrollment) onScreen {
@@ -1563,11 +1586,13 @@ internal class KioskActivity : ComponentActivity() {
                     pendingStore.write(saved)
                     // The face is verified and the signed punch is stored durably; tell the employee now, confirm below.
                     onScreen { message("✓ ${capturedLabel(saved, purpose.action)} captured · confirming…") }
+                    val t1 = SystemClock.elapsedRealtime()
                     deliver(saved, visit?.let { LivePunch(purpose.action, it) })
+                    val t2 = SystemClock.elapsedRealtime()
                     val timing = purpose.timing
-                    // Numbers only: no names, embeddings or nonces.
+                    // Numbers only: no names, embeddings or nonces. http is the punch POST alone.
                     Log.i("EltKioskTiming", "roster=${timing.rosterMs} challenge=${timing.challengeMs} capture=${timing.captureMs} " +
-                        "skipped=${timing.skipped} submit=${SystemClock.elapsedRealtime() - t0}")
+                        "skipped=${timing.skipped} submit=${t2 - t0} http=${t2 - t1}")
                 }
                 is CapturePurpose.Enrollment -> {
                     api.enroll(purpose.employeeId, purpose.code, checkNotNull(result.embedding), result.frames)
@@ -1625,7 +1650,7 @@ internal class KioskActivity : ComponentActivity() {
         val saved = pending ?: return
         if (saved.origin != config.origin || saved.deviceId != config.deviceId) return
         if (busy) {
-            main.postDelayed({ retryPunch() }, 10_000)
+            scheduleRetry()
             return
         }
         startFlow("Syncing your punch…")
@@ -1658,7 +1683,7 @@ internal class KioskActivity : ComponentActivity() {
                 pending = saved
                 finishFlow("✓ Punch captured on this kiosk${saved.displayName.takeIf { it.isNotBlank() }?.let { " for ${it.substringBefore(' ')}" }.orEmpty()}. Syncing automatically…")
                 // ponytail: one stored punch at a time, retried every 10 s; a multi-slot queue if offline spells get long.
-                main.postDelayed({ retryPunch() }, 10_000)
+                scheduleRetry()
             }
             return
         }
@@ -1717,6 +1742,8 @@ internal class KioskActivity : ComponentActivity() {
     }
 
     private fun finishFlow(value: String) {
+        // Ending a flow ends its scan, so a dead capture cannot hold the camera or its cap timer cancel the next punch.
+        activeCapture.set(null)
         busy = false
         flow += 1
         message(value)
@@ -1794,7 +1821,7 @@ internal class KioskActivity : ComponentActivity() {
             else -> Palette.orange
         }
         cameraTitle.text = when {
-            punchScan -> "Hold still · ${punchSamples * 100 / PUNCH_SAMPLES}%"
+            punchScan -> punchHint ?: "Hold still · ${punchSamples * 100 / PUNCH_SAMPLES}%"
             greetName != null -> "Hello, ${greetName.orEmpty().substringBefore(' ')}"
             trackingEnabled -> fitHint(trackFit)
             else -> "Position your face in the frame"

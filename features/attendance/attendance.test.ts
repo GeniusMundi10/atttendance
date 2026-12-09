@@ -124,6 +124,17 @@ test('attendance records, retries and serializes punches in an isolated PostgreS
       assert.equal((outbox.rows[0]?.payload as { recordedAt: string }).recordedAt, receipt.recordedAt);
     });
 
+    // A check-in left open on an earlier IST day does not block today's check-in, and an OUT first is refused as "check in first".
+    const forgetful = randomUUID();
+    const staleIn = await withTransaction(client => recordPunch(client, input(forgetful)));
+    await withTransaction(client => client.query(
+      `UPDATE attendance_punches SET recorded_at = recorded_at - interval '1 day' WHERE punch_id = $1`, [staleIn.punchId]));
+    await assert.rejects(
+      withTransaction(client => recordPunch(client, input(forgetful, 'OUT'))),
+      error => error instanceof AttendanceActionOrderError && error.expectedAction === 'IN' && error.lastRecordedAt === null,
+    );
+    assert.equal((await withTransaction(client => recordPunch(client, input(forgetful)))).action, 'IN');
+
     const raceEmployee = randomUUID();
     const left = input(raceEmployee);
     const right = input(raceEmployee);

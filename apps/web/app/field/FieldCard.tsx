@@ -11,7 +11,9 @@ export async function nextAction(token: string, signal: AbortSignal): Promise<'I
   const { employeeId } = await api<{ employeeId: string }>('/api/me/face-enrollment', token, { signal })
   const { punches } = await api<{ punches: { action: 'IN' | 'OUT', recordedAt: string }[] }>('/api/employees/' + encodeURIComponent(employeeId) + '/punches', token, { signal })
   const last = punches.reduce<typeof punches[number] | null>((a, p) => !a || p.recordedAt > a.recordedAt ? p : a, null)
-  return last?.action === 'IN' ? 'OUT' : 'IN'
+  // Same rule as the server: a check-in from an earlier IST day no longer needs a check-out.
+  const istDay = (at: string | Date) => new Date(at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  return last?.action === 'IN' && istDay(last.recordedAt) === istDay(new Date()) ? 'OUT' : 'IN'
 }
 
 export function FieldCard() {

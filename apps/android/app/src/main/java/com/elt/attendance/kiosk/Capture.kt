@@ -38,6 +38,8 @@ internal const val PUNCH_SAMPLES = 3
 internal object FaceMatch {
     const val MIN = .50
     const val MARGIN = .10
+    /** Registration "already registered" line; same knob as the server's DUPLICATE_FACE_SIMILARITY. */
+    const val DUPLICATE = .65
 
     data class Hit(val template: Template, val score: Double, val margin: Double)
 
@@ -92,7 +94,15 @@ internal fun captureWindow(total: Long, rel: Long, count: Int, firstRel: Long, l
     return if (third > 8500) Window.RESTART else Window.OPEN
 }
 
-internal class FaceCapture(val purpose: CapturePurpose, private val onSampleAccepted: (Int) -> Unit = {}) {
+/** Consecutive skipped frames before the reason is shown live, so one bad frame does not flicker a warning. */
+internal const val HINT_AFTER_SKIPS = 3
+
+/** [onHint] gets the skip reason once frames keep failing, so the employee learns why within about a second, not at the cap. */
+internal class FaceCapture(
+    val purpose: CapturePurpose,
+    private val onHint: (String) -> Unit = {},
+    private val onSampleAccepted: (Int) -> Unit = {},
+) {
     private val started = SystemClock.elapsedRealtimeNanos()
     private val frames = mutableListOf<JSONArray>()
     private val samples = mutableListOf<FloatArray>()
@@ -106,8 +116,12 @@ internal class FaceCapture(val purpose: CapturePurpose, private val onSampleAcce
     var skipped = 0
         private set
 
+    private var streak = 0
+
     private fun skip(reason: String): CaptureResult? {
         skipped += 1
+        streak += 1
+        if (streak >= HINT_AFTER_SKIPS && (streak == HINT_AFTER_SKIPS || reason != lastSkip)) onHint(reason)
         lastSkip = reason
         return null
     }
@@ -145,6 +159,7 @@ internal class FaceCapture(val purpose: CapturePurpose, private val onSampleAcce
         previous = rel
         frames += JSONArray(listOf(rel.toInt(), sample.liveness, score, margin))
         samples += sample.embedding
+        streak = 0
         onSampleAccepted(frames.size)
         if (frames.size < PUNCH_SAMPLES) return null
         val poses = (purpose as? CapturePurpose.SelfServiceEnrollment)?.poses.orEmpty()
@@ -227,7 +242,7 @@ internal class PoseSweep(val claim: EnrollmentClaim, val flow: Int, private val 
         if (!clear && !tilting) throw CaptureRejected("Keep the same person in view for the whole check.")
         if (step == 0) {
             val match = roster.maxByOrNull { similarity(embedding, it.feature) }
-            if (match != null && similarity(embedding, match.feature) >= FaceMatch.MIN) {
+            if (match != null && similarity(embedding, match.feature) >= FaceMatch.DUPLICATE) {
                 throw AlreadyRegistered(match.displayName.substringBefore(' ').ifBlank { "there" })
             }
         }

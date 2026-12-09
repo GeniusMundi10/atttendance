@@ -78,6 +78,15 @@ class PoseSweepTest {
     }
 
     @Test
+    fun lookalikeBelowTheDuplicateLineDoesNotBlock() {
+        // Scores .55 against [person]: above the punch line (.50) but below the registration duplicate line (.65).
+        val lookalike = normalized(FloatArray(128) { if (it < 99) 1f else -1f })
+        val sweep = PoseSweep(claim, 1, listOf(Template("e3", "t3", lookalike, "Ravi")))
+        sweep.hold(50f, 60f)
+        assertEquals(1, sweep.step)
+    }
+
+    @Test
     fun clearChinDownFrameIsKept() {
         val sweep = PoseSweep(claim, 1)
         sweep.hold(50f, 60f)
