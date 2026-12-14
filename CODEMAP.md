@@ -32,43 +32,58 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 | `onboarding` | `features/onboarding/http.ts` |
 | `reports` | `features/reports/http.ts` |
 | `schedule` | `features/schedule/http.ts` |
+| `internal/whatsapp` | `platform/whatsapp-http.ts`, through `apps/web/app/api/internal/` |
 
 ## Commands
 
 - `npm ci` then `npm run check`: codemap, typecheck, feature and integration tests, build, portal and password-reset tests.
 - `npm run test:features` · `npm run test:integration` · `npm run test:portal` · `npm run test:password-reset`
 - `npm run dev` (portal) · `npm run migrate` · `npm run whatsapp` · `npm run mobile:sync`
-- `npm run dev` reads the root `.env.local` first. Check which database it names before using it.
+- `npm run walk`: the portal on a temporary database with a fake sign-in, at http://localhost:3005.
 - Tests sit beside the code as `*.test.ts`; cross-feature and portal tests are in `tests/`.
 - Android kiosk unit tests, from `apps/android/`: `.\gradlew.bat :app:testDebugUnitTest`
 
 ## Change X, open Y
 
+Each row lists the layers to check, in order: database, logic, HTTP route, screen, test.
+
 | To change | Open |
 | --- | --- |
-| Punch rules (order, check-out guard) | `features/attendance/attendance.ts`, `contracts/kiosk.md` |
+| Punch rules (order, check-out guard) | `features/attendance/attendance.ts`, `contracts/kiosk.md`, `tests/kiosk.test.ts` |
 | Face matching and punch evidence | `features/biometrics/server.ts`, `features/biometrics/protocol.ts`, `apps/android/app/src/main/java/com/elt/attendance/kiosk/Capture.kt` |
 | Face registration | `features/biometrics/self-service.ts`, `contracts/face-enrollment.md` |
 | Kiosk screens and messages | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` |
 | Sign-in, roles, companies | `features/access/access.ts`, `apps/web/app/AppShell.tsx` |
-| Employee records, reporting manager | `features/access/employees.ts`, `features/access/profile.ts`, `apps/web/app/admin/employee/page.tsx` |
+| Employee records, reporting manager | `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
 | Home screen | `apps/web/app/Home.tsx` |
 | Attendance history | `apps/web/app/history/page.tsx`, `apps/web/app/history/DayRow.tsx` |
-| Corrections | `features/corrections/corrections.ts`, `apps/web/app/corrections/page.tsx` |
+| Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
 | Password reset | `apps/web/app/reset-password/page.tsx`, `apps/web/app/reset-password/recovery.ts` |
-| Leave rules | `features/leave/leave.ts`, `features/leave/PAYROLL-DECISIONS.md` |
-| Shifts, holidays, grace | `features/schedule/schedule.ts`, `features/schedule/manage.ts` |
-| Monthly report and deductions | `features/reports/report.ts` |
-| Employee documents | `features/documents/documents.ts`, `apps/web/app/profile/Documents.tsx`, `apps/web/app/admin/DocumentsReview.tsx` |
-| Onboarding | `features/onboarding/onboarding.ts`, `apps/web/app/onboarding/page.tsx`, `apps/web/app/admin/OnboardingRow.tsx`, `apps/web/app/admin/PolicyEditor.tsx` |
-| Work from home and field work | `features/attendance/field.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java` |
-| WhatsApp messages | `platform/whatsapp.ts`, `scripts/schedule-whatsapp.sql` |
-| Live screen updates | `features/live/migrations/`, `apps/web/app/AppShell.tsx` |
-| Admin home | `apps/web/app/admin/page.tsx`, `apps/web/app/admin/digest.ts` |
+| Leave rules | `features/leave/leave.ts`, `features/leave/http.ts`, `apps/web/app/leave/LeavePortal.tsx`, `features/leave/PAYROLL-DECISIONS.md`, `features/leave/leave.test.ts` |
+| Shifts, holidays, grace | `features/schedule/schedule.ts`, `features/schedule/manage.ts`, `features/schedule/http.ts`, `features/schedule/schedule.test.ts` |
+| Monthly report and deductions | `features/reports/report.ts`, `features/reports/http.ts`, `apps/web/app/report/page.tsx`, `features/reports/report.test.ts` |
+| Employee documents | `features/documents/documents.ts`, `features/documents/http.ts`, `apps/web/app/profile/Documents.tsx`, `apps/web/app/admin/DocumentsReview.tsx`, `features/documents/documents.test.ts` |
+| Onboarding | `features/onboarding/onboarding.ts`, `features/onboarding/http.ts`, `apps/web/app/onboarding/page.tsx`, `apps/web/app/admin/OnboardingRow.tsx`, `apps/web/app/admin/PolicyEditor.tsx` |
+| Work from home and field work | `features/attendance/migrations/`, `features/attendance/field.ts`, `features/attendance/http.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java`, `features/attendance/field.test.ts`, `tests/portal-api.test.ts` |
+| WhatsApp messages | `platform/whatsapp.ts`, `scripts/schedule-whatsapp.sql`, `tests/whatsapp.test.ts` |
+| Live screen updates | `features/live/migrations/`, `apps/web/app/AppShell.tsx`, `features/live/live.test.ts` |
+| Admin home | `apps/web/app/admin/page.tsx`, `apps/web/app/admin/digest.ts`, `tests/digest.test.ts` |
 | API routing | `platform/api.ts` |
 | Database schema | the feature's migrations folder, then `scripts/migrate.ts` |
 | Brand name, logo, colours | `apps/web/app/brand.ts`, `apps/web/app/styles.css` |
+| Trying a screen locally | `scripts/walk.ts` |
 | Deployment and secrets | `DEPLOYMENT.md` |
+
+## Traps
+
+Each of these has cost time. Add a line when something new does; delete a line once a test or check catches it.
+
+- An HTTP module passes body fields by name. A new field left out there is dropped without an error; cover it in `tests/portal-api.test.ts`.
+- `npm run dev` reads the root `.env.local`, which may name the hosted database. Use `npm run walk` to try screens.
+- Open the local portal as `localhost`, not `127.0.0.1`, or the page stays on "Loading…".
+- A new table must also go in the row-security list in `scripts/migrate.ts`.
+- Do not `SELECT … FOR UPDATE` a signed-in employee's `access_employees` row: sign-in holds it `FOR SHARE`, so two requests can deadlock. Use an advisory lock.
+- A test that backdates a punch can cross into yesterday just after midnight IST; query both days.
 
 ## Rules that must not break
 
@@ -142,7 +157,7 @@ Shifts, assignments, holiday calendars, late grace. Unassigned employees get the
 
 ### scripts
 
-`migrate.ts` · `test-features.ts` · `check-codemap.mjs` · `dev-web.mjs` · `dev-db.mjs` · `schedule-whatsapp.sql`
+`migrate.ts` · `test-features.ts` · `check-codemap.mjs` · `dev-web.mjs` · `dev-db.mjs` · `walk.ts` · `schedule-whatsapp.sql`
 
 ## Apps
 
