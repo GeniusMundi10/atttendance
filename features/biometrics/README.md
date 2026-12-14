@@ -36,7 +36,7 @@ The Android client evidence trust model remains the registered-device P-256 sign
 
 ## Server face re-check (punch evidence v2)
 
-Kiosk 0.1.2 sends evidence version 2: the signed punch also carries the live face `embedding` (`elt-punch-v2` payload). Before the challenge is consumed, the server scores that embedding (dot/1e8) against every active template at the device's site. The claimed `templateId` must be the best match, at least `FACE_MATCH_MIN` (0.5), and lead the runner-up by at least `FACE_MATCH_MARGIN` (0.1); otherwise the punch fails with `403 BIOMETRIC_VERIFICATION_FAILED`. Version 1 evidence still works until `KIOSK_REQUIRE_FACE_RECHECK=1`, after which it is refused with `426 KIOSK_UPDATE_REQUIRED`. The enrollment duplicate check uses the same 0.5 threshold.
+Kiosk 0.1.2 sends evidence version 2: the signed punch also carries the live face `embedding` (`elt-punch-v2` payload). Before the challenge is consumed, the server scores that embedding (dot/1e8) against every active template at the device's site. The claimed `templateId` must be the best match, at least `FACE_MATCH_MIN` (0.5), and lead the runner-up by at least `FACE_MATCH_MARGIN` (0.1); otherwise the punch fails with `403 BIOMETRIC_VERIFICATION_FAILED`. Version 1 evidence still works until `KIOSK_REQUIRE_FACE_RECHECK=1`, after which it is refused with `426 KIOSK_UPDATE_REQUIRED`. The enrollment duplicate check uses a higher line, 0.65 (see below).
 
 ### Lookalike audit
 
@@ -69,3 +69,10 @@ node --experimental-strip-types --test --experimental-test-isolation=none featur
 ```
 
 The biometrics tests use synthetic identities and in-memory SQL fakes for code formatting/digest scope, portal readiness, employee-bound issuance/recovery, same-kiosk claim recovery, signed completion, encrypted first-template-only insertion, no attendance side effects, and HR reset idempotency, in addition to the original evidence tests. Access database tests require `ACCESS_TEST_DATABASE_URL`; the overall feature runner uses a disposable database.
+
+## Registration gates
+
+- Code issuance needs HR approval (`approved_at`).
+- A face that matches another active employee's template is refused (`findRegisteredFace`; the kiosk greets them by first name). The line is `DUPLICATE_FACE_SIMILARITY` (0.65) in `self-service.ts` and `FaceMatch.DUPLICATE` in the kiosk's `Capture.kt`; change both together. It sits above the 0.5 punch line because the audit showed different people's templates scoring up to 0.48. A duplicate under the line still cannot punch as someone else, because it fails the 0.10 margin. The server logs `biometrics.duplicate_face score=` (a number only) for tuning.
+- Employees can ask to register again; an HR reset resolves the request.
+- Face requests carry the company (`migrations/005_company.sql`), and a claim is refused if the employee's company changed. `findRegisteredFace` and the kiosk roster are not split by company.

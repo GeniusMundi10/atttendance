@@ -65,8 +65,17 @@ identities. Without that variable, the database test is reported as skipped.
 
 ## Employee management
 
-`006_employee_admin.sql` adds `access_employees.work_type` (OFFICE, FIELD, WFH) and `access_employee_audit`. `employees.ts` lets operators search, read, edit, change a sign-in email (through `platform/supabase-admin.ts`, needs `SUPABASE_SECRET_KEY`), and deactivate or reactivate employees, each change audited; `http.ts` exports `employeesAdminApi` for `/api/employees-admin/`. Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/employees.test.ts` with `ACCESS_TEST_DATABASE_URL` set. The real Supabase email change is not covered (stubbed `fetch`).
+An employee's reporting manager is set on their Admin page (`managerId`); that manager approves their leave, corrections and work from home / field work. `006_employee_admin.sql` adds `access_employees.work_type` (OFFICE, FIELD, WFH) and `access_employee_audit`. `employees.ts` lets operators search, read, edit, change a sign-in email (through `platform/supabase-admin.ts`, needs `SUPABASE_SECRET_KEY`), and deactivate or reactivate employees, each change audited; `http.ts` exports `employeesAdminApi` for `/api/employees-admin/`. Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/employees.test.ts` with `ACCESS_TEST_DATABASE_URL` set. The real Supabase email change is not covered (stubbed `fetch`).
 
 ## Companies
 
 `009_company.sql` adds `access_companies` (ELT, GROWBRO), `company` on employees and sign-up requests, per-company employee codes (ELT00001, GB00001) and `access_company_of`. An HR/ADMIN operator only sees and acts on their own company (`assertSameCompany`, receipt reads, employee lists, sign-up queue, face reset, admin promotion). Sign-up sends an optional `company` (default ELT); approval creates the employee in the request's company at its `company-site` default site (else the first active site by name). Test: `node --experimental-strip-types --test --experimental-test-isolation=none features/access/company.test.ts` with `ACCESS_TEST_DATABASE_URL` set. Any suite that calls `resolveAuthenticatedSubject` must run `009_company.sql` in its migration list.
+
+Details:
+
+- `resolveAuthenticatedSubject` puts `company` on the Actor. HR/ADMIN reads and actions are filtered by it: employees, profile, documents, onboarding, leave, corrections, field, schedule assignments, face queue, sign-up queue and admin promotion.
+- Shared by both companies on purpose: shifts, holidays, grace, sites, document types, leave rules. Onboarding policy is per company.
+- `009_company.sql` numbers GB codes with a BEFORE INSERT trigger; ELT keeps its sequence. Employees have an optional `whatsapp_number`.
+- The web build picks its brand from `NEXT_PUBLIC_BRAND`; see [Growbro.ai](../../DEPLOYMENT.md#growbroai).
+- Profile: department (the eight SMOHAAT and Founders Office codes), role (`job_title`, free text up to 80, HR-set; `005_job_title.sql`), birth date, photo. Photo links go only to operators or the person. `profileFacts` is the no-auth read for onboarding.
+- Employee management: search and list 50 a page, one person's detail and history. A sign-in email change updates Supabase first, then the sign-up row. Deactivated people are refused by `resolveAuthenticatedSubject`, and `requestSignup` answers `deactivated`.

@@ -66,3 +66,12 @@ $env:FFMPEG_PATH = (python -c "import sys; sys.path.insert(0, r'apps/android/bui
 - Redistribution terms ship in the app’s [license assets](app/src/main/assets/licenses). The feature server’s synthetic tests are documented in the [biometric service README](../../features/biometrics/README.md).
 
 Before rollout, verify on the managed front camera that an enrolled employee can record both actions and read the same receipt in the portal. Measure capture and commit latency at the site. Try an unenrolled person, two people in the frame, a photograph, a screen replay, low light, and an interrupted network connection with an unresolved punch. Calibrate the biometric thresholds from observed results before broader deployment.
+
+## Kiosk behaviour (0.1.3)
+
+- `PoseSweep` stops an already-registered face at its first, straight step by matching the roster (`AlreadyRegistered`, `FaceMatch.DUPLICATE` .65, the server's line; punches still match at .50). A tilted frame that reads poorly still completes its step and is left out of the template.
+- During a punch scan the oval turns yellow with a ring and "Hold still · N%" that fill per accepted live sample (`PUNCH_SAMPLES`). `onHint` shows why a frame was skipped after `HINT_AFTER_SKIPS` (3) bad frames.
+- Receipts and notices appear in a solid banner (`showBanner`: green receipt, orange notice). `ATTENDANCE_ACTION_ORDER` becomes plain text using `lastRecordedAt`.
+- `PunchWindow.kt` starts IN by itself before noon IST for a recognised face; check-out never starts on its own.
+- `Transport.kt` keeps HTTP connections alive and disconnects only on I/O failure. Pending-punch retries go through one `scheduleRetry` runnable, and a punch left pending at startup syncs automatically. `EltKioskTiming` also logs `http=`.
+- Voice cues live in `tools/generate-kiosk-voice.mjs`: Hindi, plain wording with no greetings or religious phrases; tilt cues say "चिन".
