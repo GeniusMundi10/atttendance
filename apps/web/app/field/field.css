@@ -1,5 +1,19 @@
 /* PURPOSE: The few rules the field attendance screens and Admin field panels need beyond the shared styles. */
-.field-big{width:100%;min-height:96px;font-size:22px;margin:8px 0}
+.field-today{text-align:center}
+.field-today.on{border-color:var(--green);background:linear-gradient(180deg,var(--green-soft),var(--surface) 55%)}
+.field-today-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+.field-time{margin:18px 0 0;font-size:44px;font-weight:700;letter-spacing:-.045em;line-height:1.1;font-variant-numeric:tabular-nums}
+.field-state{margin:4px 0 16px;color:var(--muted);font-weight:600}
+.field-today.on .field-state{color:var(--green)}
+.field-times{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;text-align:left}
+.field-times>span{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.field-times>span>span{display:grid;line-height:1.3}
+.field-times small{color:var(--muted);font-size:12px}
+.field-times b{font-size:17px;font-variant-numeric:tabular-nums}
+.field-big{width:100%;min-height:60px;font-size:18px;display:flex;align-items:center;justify-content:center;gap:10px}
+button.field-big.out{background:var(--ink);border-color:var(--ink)}
+@media(hover:hover){button.field-big.out:hover:not(:disabled){background:var(--accent-deep);border-color:var(--accent-deep)}}
+.field-note{display:flex;align-items:center;justify-content:center;gap:5px;margin:10px 0 0;font-size:13px}
 .field-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .field-row>div{flex:1;min-width:0;display:grid}
 .field-tag,.field-chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--orange-soft);color:var(--muted)}
@@ -7,3 +21,5 @@
 .field-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
 .field-form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px}
 .field-form label{display:grid;gap:4px;font-size:14px;color:var(--muted)}
+.field-apply{display:grid;gap:10px}
+.field-apply label{display:grid;gap:4px;font-size:14px;color:var(--muted)}

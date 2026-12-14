@@ -37,7 +37,7 @@ export async function migrate(pool: Pool, root = resolve('features')) {
           'access_employee_sites','access_subject_links','access_signup_requests','access_operator_roles','access_manager_reports',
           'kiosk_biometric_devices','kiosk_biometric_requests','kiosk_biometric_challenges',
           'kiosk_face_templates','kiosk_face_enrollment_codes','kiosk_face_registrations','kiosk_face_enrollment_requests',
-          'kiosk_face_enrollment_limits','kiosk_face_registration_resets','kiosk_face_reregistration_requests','attendance_punches','attendance_audit','attendance_outbox','attendance_field_grants','attendance_field_punches',
+          'kiosk_face_enrollment_limits','kiosk_face_registration_resets','kiosk_face_reregistration_requests','attendance_punches','attendance_audit','attendance_outbox','attendance_field_grants','attendance_field_punches','attendance_field_credits','attendance_field_requests',
           'correction_requests','correction_days','leave_work_dates','leave_balances','leave_requests','leave_decisions',
           'schedule_shifts','schedule_holidays','schedule_assignments','schedule_audit',
           'document_types','employee_documents','document_audit','onboarding_policies','onboarding_employees','access_employee_audit']

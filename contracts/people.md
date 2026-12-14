@@ -123,25 +123,41 @@ export type OnboardingStatus = { employeeId: string, displayName: string, starte
 | POST `:employeeId/start` · `:employeeId/stop` | `{}` | `OnboardingStatus` / `{ok}` (Admin) |
 | POST `:employeeId/complete` | `{}` | `OnboardingStatus`; `409 steps_incomplete` until steps 1–5 are done (Admin) |
 
-## 6. Field attendance: `features/attendance` + `apps/mobile`
-Migration `003_field.sql`:
-- `attendance_field_grants(id uuid PK, employee_id → access_employees, starts_on date, ends_on date CHECK ends_on >= starts_on, granted_by uuid, created_at, revoked_at timestamptz NULL)`.
-- `attendance_field_punches(punch_id uuid PK → attendance_punches(punch_id), latitude double precision CHECK -90..90, longitude double precision CHECK -180..180, accuracy_m real CHECK >= 0, fix_at timestamptz, flags text[] default '{}', reviewed_by uuid NULL, reviewed_at timestamptz NULL, review_note text NULL)`.
+## 6. Work from home and field work: `features/attendance` + `apps/mobile`
+Process: Management approves by email → an ADMIN switches the option on and allocates day credits → the employee applies → the reporting manager approves → on that day the employee checks in and out from the phone with location.
 
-A field punch goes through the existing `recordPunch` (ordering, 120 s check-out guard, audit, outbox, WhatsApp stay the same) with `deviceId = FIELD_DEVICE_ID = '0f1e1d00-0000-4000-8000-00000000f1e1'`, `challengeId = requestId`, `proofDigest = digestPunchEvidence({latitude, longitude, accuracyM, fixAt})`, `siteId` = the employee's first active site, then inserts its `attendance_field_punches` row. Needs an unrevoked grant covering today (IST). Flags, never rejections: `STALE_FIX` (fix older than 120 s or more than 30 s in the future), `IMPOSSIBLE_JUMP` (over 50 m/s from the previous field punch), `REPEATED_FIX` (same 6-decimal coordinates as one of the last 5 field punches), `LOW_ACCURACY` (over 200 m). `mock: true` → `422 mock_location`.
+Migration `004_wfh.sql`:
+- `access_employees.wfh_enabled`, `field_enabled` (default false).
+- `attendance_field_credits(id, employee_id, kind WFH|FIELD, amount <> 0, reference 1..500, granted_by, created_at)`: a ledger; negative takes credits back.
+- `attendance_field_requests(id, employee_id, kind, work_date, note, status PENDING|APPROVED|REJECTED|CANCELLED, reason, decided_by, decided_at, created_at)`; one pending or approved per employee and date.
 
-`features/attendance/http.ts` → `fieldApi`, under `/api/field/`:
+Rules:
+- 1 credit = 1 day, no expiry. Balance = ledger sum − approved requests − pending requests dated today or later.
+- Apply for tomorrow up to 60 days ahead, working days, not on a full-day leave.
+- The reporting manager (`access_manager_reports`) decides. HR/Admin of the company may too, with a reason, and may reject an approved day nobody has attended. No self-decision.
+- Switching an option off rejects its pending and future requests.
+- Only an approved request for today allows a punch. `work_type` and `attendance_field_grants` are no longer read.
+
+Migration `003_field.sql`: `attendance_field_punches(punch_id → attendance_punches, latitude, longitude, accuracy_m, fix_at, flags text[], reviewed_by, reviewed_at, review_note)`.
+
+A field punch goes through the existing `recordPunch` (ordering, 120 s check-out guard, audit, outbox, WhatsApp stay the same) with `deviceId = FIELD_DEVICE_ID = '0f1e1d00-0000-4000-8000-00000000f1e1'`, `challengeId = requestId`, `proofDigest = digestPunchEvidence({latitude, longitude, accuracyM, fixAt})`, `siteId` = the employee's first active site, then inserts its `attendance_field_punches` row. Location is captured at check-in and check-out only. Flags, never rejections: `STALE_FIX` (fix older than 120 s or more than 30 s in the future), `IMPOSSIBLE_JUMP` (over 50 m/s from the previous field punch), `REPEATED_FIX` (same 6-decimal coordinates as one of the last 5 field punches), `LOW_ACCURACY` (over 200 m), `BROWSER_LOCATION` (no app plugin). `mock: true` → `422 mock_location`.
+
+`features/attendance/http.ts` → `fieldApi`, under `/api/field/` (shapes are the exported types in `field.ts`):
 | Method path | Body | Response |
 |---|---|---|
-| GET `me` | | `{grant: {id, startsOn, endsOn} \| null}` |
+| GET `me` | | `FieldMe` `{access, options: [{kind, balance}], toDecide}` |
+| GET `requests` | | `{requests: FieldRequest[]}` own, direct reports, or the company for HR/Admin |
+| POST `requests` | `{kind, workDate, note}` | `{id}` |
+| POST `requests/:id/decision` | `{decision: 'APPROVE'\|'REJECT', reason?}` | `{ok}` |
+| POST `requests/:id/cancel` | `{}` | `{ok}` (own, pending) |
+| GET `employees/:id` | | `FieldSettings` (Admin) |
+| POST `employees/:id/enabled` | `{kind, enabled}` | `FieldSettings` (Admin) |
+| POST `employees/:id/credits` | `{kind, amount, reference}` | `FieldSettings` (Admin) |
 | POST `punches` | `{requestId, action, latitude, longitude, accuracyM, fixAt, mock}` | `{receipt, flags}` |
 | GET `punches?from&to` | | `{punches: FieldPunch[]}` own, or all for Admin |
 | POST `punches/:punchId/review` | `{note}` | `{ok}` (Admin) |
-| GET `grants` | | `{grants: (Grant & {displayName})[]}` active (Admin) |
-| POST `grants` | `{employeeId, startsOn, endsOn}` | `Grant` (Admin) |
-| POST `grants/:id/revoke` | `{}` | `{ok}` (Admin) |
 
-`FieldPunch = {punchId, employeeId, displayName, action, recordedAt, latitude, longitude, accuracyM, flags, reviewedAt}`.
+Errors: `403 not_enabled`, `409 no_credits`, `409 balance_below_zero`, `400 date_out_of_window`, `400 not_working_day`, `409 on_leave`, `409 date_already_requested`, `409 already_decided`, `409 already_attended`, `409 date_passed`, `403 field_not_allowed`.
 
 Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Android `LocationManager`, no extra dependency): `Capacitor.Plugins.EltLocation.current()` → `{latitude, longitude, accuracyM, fixAt, mock}`; it asks for fine-location permission and rejects with `'permission_denied'` or `'location_off'`. The web page treats a missing plugin as "open the ELT app".
 
@@ -155,8 +171,9 @@ Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Andro
 | `apps/web/app/admin/DocumentsReview.tsx` | `DocumentsReview()` |
 | `apps/web/app/admin/ExpiringDocs.tsx` | `ExpiringDocs()`: nothing when empty |
 | `apps/web/app/field/page.tsx` | `/field` page |
-| `apps/web/app/field/FieldCard.tsx` | `FieldCard()`: Home card, nothing without a grant |
-| `apps/web/app/admin/FieldPunches.tsx` | `FieldPunches()` grants and flagged review |
+| `apps/web/app/field/FieldCard.tsx` | `FieldCard()`: Home card, nothing without an enabled option or a team request |
+| `apps/web/app/admin/FieldPunches.tsx` | `FieldPunches()` requests link and flagged review |
+| `apps/web/app/admin/FieldSettings.tsx` | `FieldSettings({employeeId})` Admin switches and credits on a person's page |
 | `apps/web/app/onboarding/OnboardingProgress.tsx` | `OnboardingProgress()`: Home bar "N of 6 done", nothing when off |
 | `apps/web/app/onboarding/page.tsx` | `/onboarding` checklist and policy accept |
 | `apps/web/app/admin/OnboardingRow.tsx` | `OnboardingRow()` for the requests strip |
@@ -194,13 +211,13 @@ Deactivated = `access_employees.active = false`. Existing checks already refuse 
 
 Routes in `profileApi`'s module, new prefix `employees-admin` (`/api/employees-admin/`): GET `` (query `q,status,department,offset`) → `{employees,total}`; GET `:id` → `EmployeeDetail`; POST `:id` → update; POST `:id/email` `{email}`; POST `:id/active` `{active, reason}`.
 
-Work type and field attendance: `recordFieldPunch` is allowed when the employee's `work_type` is `FIELD` or `WFH`, or they hold an active dated grant (existing). `GET /api/field/me` adds `workType` and returns a non-null `access` (`'FIELD'|'WFH'`, from work type, else `'FIELD'` for a dated grant) only when allowed; the employee sees the check-in, labelled "Field" or "Work from home", only then.
+`EmployeeDetail.managerId` and `updateEmployee({managerId})` set the one active reporting manager (same company, not self, null clears; `400 invalid_manager`; audit `employee.manager`). That manager also approves the person's leave and corrections. `workType` is retired: stored and accepted, but it no longer allows any punch.
 
 ## 9. Live updates: `features/live`
 
 Data never travels over Realtime. The database sends a signal `{kind}` after commit; the browser re-reads that section through the normal API, so authorization stays in our API.
 
-**Kinds**: `punch`, `leave`, `correction`, `signup`, `face`, `document`, `onboarding`.
+**Kinds**: `punch`, `leave`, `correction`, `signup`, `face`, `document`, `onboarding`, `field`.
 
 **Topics** (Supabase Realtime broadcast, private channels, event name `changed`):
 - `ops`: every signal. Joinable by an auth user whose active subject link points at an active employee with an active `access_operator_roles` row (HR or ADMIN; no aal check, signals carry no data).

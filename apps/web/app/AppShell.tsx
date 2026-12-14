@@ -48,7 +48,7 @@ export function cached<T>(path: string): T | undefined {
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cache.clear() })
 
 // Live updates: the database sends only a signal {kind}; the section that cares re-reads its own data through the API.
-export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding'
+export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding' | 'field'
 const liveListeners = new Set<(kind: LiveKind) => void>()
 // Which remembered answers each kind of change can affect; everything else stays.
 const LIVE_PATHS: Record<LiveKind, string[]> = {
@@ -59,6 +59,7 @@ const LIVE_PATHS: Record<LiveKind, string[]> = {
   face: ['/api/me/face-enrollment', '/api/hr/face-enrollment', '/api/employees-admin', '/api/onboarding/'],
   document: ['/api/documents/', '/api/onboarding/'],
   onboarding: ['/api/onboarding/'],
+  field: ['/api/field/'],
 }
 // A hidden tab ignores signals: coming back clears the cache and every screen reloads itself.
 const dispatchLive = (message: { payload?: { kind?: unknown } }) => {

@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Icon, api, cached, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
-import { WORK_LABELS, type EmployeeRow } from './people-types'
+import { type EmployeeRow } from './people-types'
 import './people.css'
 
 const STATUSES = [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']] as const
@@ -55,7 +55,6 @@ export function PeopleList() {
       <Link href={'/admin/employee?id=' + encodeURIComponent(p.employeeId)}>
         <Avatar name={p.displayName} photoUrl={p.photoUrl} />
         <span className="who"><b>{p.displayName}</b><small>{p.employeeCode}{(p.department || p.jobTitle) && ' · ' + [p.department && DEPARTMENT_LABELS[p.department], p.jobTitle].filter(Boolean).join(' · ')}</small></span>
-        {p.workType !== 'OFFICE' && <span className="chip">{WORK_LABELS[p.workType]}</span>}
         {!p.active && <span className="chip warn">Inactive</span>}
       </Link></li>)}</ul> : <p className="muted empty">No one matches.</p>)}
     {rows && rows.length < total && <button type="button" className="secondary pl-more" onClick={() => void more()}>Show more</button>}
