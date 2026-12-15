@@ -8,7 +8,9 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 
 - **Kiosk punch:** the kiosk app → `/api/kiosk/*` (`platform/api.ts`) → `features/biometrics/server.ts` checks the device and face → `features/attendance/attendance.ts` commits punch, audit and outbox row → `platform/whatsapp.ts` sends the message.
 - **Portal and phone app:** `apps/web/app/*` → `api()` in `apps/web/app/AppShell.tsx` → `/api/*` → the feature's HTTP module → its module → PostgreSQL. `apps/mobile` is a shell around the same portal that adds location.
-- **Work from home / field work:** Admin records management's approval and adds day credits → employee applies for one or more days → Admin approves day by day (a manager screen comes later) → check in and out on those days only.
+- **Work from home / field work:** Admin records management's approval and adds day credits (only there, never at approval) → employee applies for one or more days on a calendar (today included; a pending day holds a credit) → Admin approves from the WFH/Field tab, skipping single days with a message, or rejects all (a manager screen comes later) → on an approved day Home shows one work from home card (check in, on duty, check out) in place of the kiosk card; the phone saves its location. Pending and upcoming requests show by default, decided ones behind History.
+- **Work from home markers:** `GET /api/field/marks` → `useFieldMarks` (`apps/web/app/field/marks.tsx`) → a house/pin icon in the hours pill of attendance rows (`apps/web/app/history/DayRow.tsx`, Admin records) and a superscript `WFH`/`FIELD` tag on names (People, person page, leave requests). A work from home person with no punch yet today reads "Not in", not "Absent".
+- **Short leave:** employee picks 1, 1.5, 2, 3 h or a custom half-hour length (0.5 to 3 h, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx` → `features/leave/leave.ts` checks step, shift and month limit (`features/leave/migrations/005_short_leave_halves.sql`) → approved like other leave; the report counts it in minutes.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
 ## Contracts
@@ -94,7 +96,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - HR and Admin see and change only their own company.
 - Original punches are never edited; corrections sit on top. Suspicious field punches are flagged, not deleted.
 - Employees never see late grace.
-- Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. Requests list pending first; decided ones sit behind History.
+- Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. Requests list pending first; decided ones sit behind History. Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
 - An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
 - Never log credentials or biometric data. Keep the template encryption key.
 
@@ -127,7 +129,7 @@ Employee documents in private storage, with review.
 
 ### features/leave
 
-Paid, unpaid, half-day, short and optional-holiday leave.
+Paid, unpaid, half-day, short (half-hour steps, up to 3 h) and optional-holiday leave.
 `leave.ts` · `http.ts` · `provision-work-date.ts`
 
 ### features/live
