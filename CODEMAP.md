@@ -1,39 +1,198 @@
 # ELT Attendance code map
 
-- `contracts/kiosk.md` defines the first online kiosk punch.
-- `contracts/people.md` fixes shared names for profile/photos, grace, documents, onboarding and field attendance (tables, endpoints, exports, web components).
-- `contracts/face-enrollment.md` defines employee self-service issuance, kiosk claim/consent/capture, recovery, account-wide registration, and HR reset.
-- `apps/android` owns the kiosk client. `KioskActivity.kt` handles punch, setup, first-time self-service and supervised enrollment, recovery, local camera self-test and receipts; `EnrollmentPolicy.kt` validates six-digit strings; `EnrollmentRecovery.kt` stores only claim/session references; `Capture.kt` owns multi-frame liveness capture. `LocalDeviceSetup.kt` and `SetupPolicy.kt` own unmanaged setup storage and validation.
-- `features/attendance` belongs to the attendance agent. It owns the authoritative PostgreSQL punch transaction, including the false check-out guard: an OUT within `MIN_SECONDS_BEFORE_OUT` (120 s, measured on the database clock) of the IN is refused as `ATTENDANCE_OUT_TOO_SOON` with `lastRecordedAt` and `waitSeconds`; the kiosk says when check-out will be allowed. The IN/OUT order resets each IST day, so a forgotten check-out stays that day's missed punch and the next day starts with IN (`FieldCard` `nextAction` follows the same rule).
-- `features/access` belongs to the people agent. It owns employees, account linkage and reader/site authorization.
-- `features/biometrics` owns device evidence, encrypted face templates, employee-wide registration, self-service enrollment lifecycle, durable limits, HR reset audit, and supervised provisioning; `features/access` publishes active site assignments and HR/MFA reset authorization.
-- Companies (Dec 2026): ELT and GROWBRO (Growbro.ai) share one backend, database, Supabase project and kiosk APK. `features/access/migrations/009_company.sql` adds `access_companies` (code, name, code_prefix, next_code, default_site_id), `company` on employees and sign-up requests, a BEFORE INSERT trigger for GB codes (ELT keeps its sequence) and `access_company_of`; `access.ts` puts `company` on the Actor (`resolveAuthenticatedSubject`), `assertSameCompany` and company filters on HR/ADMIN reads and actions (employees, profile, documents, onboarding, leave, corrections, field, schedule assignments, face queue, sign-up queue, admin promotion). `provision.ts` takes `employee ... --company CODE` and `company-site COMPANY SITE_UUID`. Shared on purpose: shifts, holidays, grace, sites, document types, leave rules; onboarding policy is per company (`onboarding/migrations/002_company.sql`). Face requests carry company (`biometrics/migrations/005_company.sql`) and a claim is refused if the employee's company changed; `findRegisteredFace` and the kiosk roster stay site/global. `apps/web/app/brand.ts` picks the build brand from `NEXT_PUBLIC_BRAND=elt|growbro` (name, logo, theme colour, `<html data-brand>`, CSS tokens in `styles.css`). `apps/mobile` builds `elt` and `growbro` flavors (`build.gradle`, `BRAND=` on `mobile:sync`). Launch config `dev-growbro` runs on port 3001. See DEPLOYMENT.md "Growbro.ai".
-- `features/schedule` owns shifts, effective-dated employee/site assignments, holiday calendars, schedule reads and its audit trail. `schedule.ts` publishes `scheduleDays`, `scheduleDay`, `isWorkingDay`, `readSchedule` and holiday/shift lookups for other features; `manage.ts` owns HR mutations.
-- `features/leave` calls the schedule interface when checking work dates and registers the accepted date for its existing request constraints. Requests are `PAID` (uses the one monthly paid day) or `UNPAID` (no balance effect; `002_leave_type.sql`), always need a note, allow one non-rejected request per date, and return the latest decision reason so employees see rejections.
-- `features/schedule` defaults employees with no assignment to the seeded General Shift (`STANDARD_SHIFT_ID`: 9:30 start, 540 minutes (9 h, half day 270) after `005_policy_day.sql`, Sunday off, its holiday calendar), so leave works without per-employee shift setup.
-- `platform/api.ts` dispatches signed kiosk enrollment/status/cancel/complete calls, authenticated employee issuance/status and HR reset, alongside existing receipt routes. `kiosk.ts` composes the single punch transaction, `auth.ts` verifies the portal token, `http.ts` bounds input and `db.ts` owns the pool.
-- `apps/web/app` is the employee app. `AppShell.tsx` owns the one Supabase session (password sign-in/sign-up sending `company: brand.company`, approval wait, a wrong-company account is signed out with a notice, admin authenticator), the shared outline `Icon` set, the top bar (menu with Admin and Sign out) and the five-tab bar (`next/link` client navigation, sliding pill). Pages: Home (`Home.tsx`: Today card with a device-time `AnalogClock` and, while checked in, the `DutyStreams.tsx` canvas animation; face-registration steps with the six-digit code; recent days), `history`, `leave`, `corrections`, `settings` and `admin` (home = a requests strip and a today strip that fold open in place: leave, corrections, face and account decisions, and who is not in / late / on time / on leave from `admin/digest.ts`; sub-views for People and access and Attendance records with employee search). `history/DayRow.tsx` is the one attendance-day row (full, or `slim` for Admin) shared by Home, History and Admin; `leave/LeavePortal.tsx` exports `LeaveRequests`, reused by Admin. Home exports `clock`, `dayLabel` and `duration` formatters. `PullToRefresh.tsx` wraps the page content in `AppShell`: pulling any screen down runs the reloads that screens register with `useOnRefresh(reload)` (touch only, no remount). `tests/digest.test.ts` checks the Admin digest rules (each person's shift start and grace from `GET /api/schedule/today`, holidays and weekly offs left out, leave); run it with `npm run test:portal`. The API route delegates to the platform. `DEPLOYMENT.md` says what runs where.
-- Local dev: `scripts/dev-web.mjs` runs `next dev apps/web` with the root `.env.local` (gitignored; current Supabase `DATABASE_URL`) and then `.env` loaded, since Next otherwise reads env files from `apps/web`; `scripts/dev-db.mjs` runs a persistent loopback embedded Postgres for `.env`'s local `DATABASE_URL`. `.claude/launch.json` holds `db` and `dev`. Phones reach the dev server over USB with `adb reverse tcp:3000 tcp:3000`; debug kiosk builds accept `http://localhost`.
-- `scripts/migrate.ts` applies versioned feature SQL with checksums, enables RLS and revokes Data API grants on sensitive tables. `scripts/test-features.ts` runs feature suites on a disposable database.
-- `features/biometrics/self-service.test.ts` covers synthetic enrollment codes, employee-bound issuance, same-kiosk claim recovery, signed completion, encrypted first-template-only storage, no attendance side effects and reset idempotency; `tests/kiosk.test.ts` exercises signed device flows, authorization and committed receipts using `tests/database.ts`.
-- Follow `README.md` for configuration, acceptance and commands. Each agent's feature README covers its operator steps and checks.
-- `features/biometrics/self-service.ts` also gates code issuance on HR approval (`approved_at`), refuses a face that matches another active employee's template (`findRegisteredFace`, kiosk greets them by first name), and stores employee re-registration requests that an HR reset resolves. `features/access` numbers every employee with a unique `employee_code` per company (ELT00001…, GB00001… for GROWBRO; `009_company.sql`) and an optional `whatsapp_number`.
-- Kiosk feedback: `Capture.kt` `PoseSweep` stops an already-registered face at its first (straight) step by matching the kiosk roster (`AlreadyRegistered`, ≥ `FaceMatch.DUPLICATE` .65, the same line as the server's `DUPLICATE_FACE_SIMILARITY`; punches still match at .50) and lets tilt steps complete when a tilted frame reads poorly (that frame is left out of the template). During a punch scan the oval turns yellow (`Palette.scanYellow`) with a ring and "Hold still · N%" that fill per accepted live sample (`PUNCH_SAMPLES`), so the scan never looks like an error. `KioskActivity.kt` shows punch receipts and notices in a solid banner (`showBanner`: green receipt, orange notice), greets duplicates with `greetAlreadyRegistered`, and turns `ATTENDANCE_ACTION_ORDER` into plain text ("you already checked in at 7:56 PM") using `lastRecordedAt`, which `features/attendance` now returns with that error.
-- `platform/whatsapp.ts` drains due attendance outbox rows into WhatsApp Cloud API template messages. On Vercel, Supabase Cron calls `POST /api/internal/whatsapp` for a bounded pass; `scripts/schedule-whatsapp.sql` configures the schedule. The standalone sender remains available via `npm run whatsapp`. `apps/android` `PunchWindow.kt` auto-starts IN before noon IST for a recognised face; check-out never starts on its own, the employee taps **Check out**. Hindi voice cues live in `apps/android/tools/generate-kiosk-voice.mjs` (tilt cues say "चिन"; plain wording with no greetings or religious phrases). `apps/web/app/settings` holds Biometric issues. `apps/mobile` is the Capacitor Android shell that loads the deployed portal (`ELT_PORTAL_URL`, `npm run mobile:sync`).
-- `features/schedule` also owns per-shift late grace (`003_grace.sql`, default 10 min; `listShiftGrace`/`setShiftGrace` in `manage.ts`, audited as `shift.grace`; `teamToday` in `schedule.ts`, operator-only). Grace is never in `Shift` or `ScheduleDay`, so employees never see it. Admin's People and access view has the "Late grace" card.
-- `features/access/profile.ts` owns department (the eight SMOHAAT + Founders Office codes), role (`job_title`, free text up to 80, HR-set; `005_job_title.sql`), birth date and photo (`004_profile.sql`); `features/access/http.ts` exports `profileApi` for `/api/profile/`. The directory gives `MM-DD` birthdays only; photo links go to operators or the person themselves. `profileFacts` is the no-auth read for onboarding.
-- `features/access/employees.ts` is HR/Admin employee management (`006_employee_admin.sql`: `work_type` OFFICE/FIELD/WFH, `access_employee_audit`): search/list 50 a page, one person's detail and history, edit details, change the sign-in email (Supabase first via `platform/supabase-admin.ts`, then the signup row), deactivate/reactivate with a reason. `employeesAdminApi` serves `/api/employees-admin/`. Deactivated people are refused by `resolveAuthenticatedSubject` and `requestSignup` answers `deactivated`.
-- `features/live` sends data-free Realtime signals (`001_live.sql`): row triggers on punches, leave, corrections, signups, face enrollment, documents and onboarding call `elt_live.signal(kind, employee, company?)`, which broadcasts `{kind}` to private topics `ops:<COMPANY>` (that company's active HR/Admin; `002_company.sql`) and `user:<auth uid>` (that person); `elt_live.can_join` is the join rule on `realtime.messages`. No-op on plain PostgreSQL. In the browser, `AppShell` joins the channels and `useLive(kinds, reload)` reloads only the sections that read that kind (throttled; Admin attendance at most every 15 s).
-- `platform/storage.ts` wraps private Supabase Storage (signed upload/download links, `confirmUpload` checks magic bytes and size and deletes bad objects). Needs server-only `SUPABASE_SECRET_KEY`; `platform/storage.test.ts` stubs `fetch`. Paths are always made by the server.
-- `apps/mobile` holds the custom Capacitor plugin `EltLocation` (`EltLocationPlugin.java`, registered in `MainActivity`): `current()` returns a fresh `{latitude, longitude, accuracyM, fixAt, mock}`. `apps/mobile/README.md` covers release signing (`ELT_PORTAL_KEYSTORE_FILE`, `ELT_PORTAL_KEYSTORE_PASSWORD`, `ELT_PORTAL_KEY_ALIAS`, `ELT_PORTAL_KEY_PASSWORD`) and the key backup rule.
-- `features/documents` owns employee documents (`001_documents.sql`: `document_types` with the required set Aadhaar, PAN, bank passbook, address proof; `employee_documents`; `document_audit`), `documents.ts` and `http.ts` (`documentsApi`, `/api/documents/`). Files sit in the private `employee-documents` bucket. Employees upload non-HR types for themselves and see their own files (including HR letters); operators upload, review, verify/reject. A trigger refuses leaving VERIFIED without a reason; an operator viewing someone else's file is audited as `VIEW` before the link is issued. `requiredDocumentsStatus` is the no-auth read for onboarding.
-- `features/attendance/field.ts` records field punches through the same `recordPunch` (device `FIELD_DEVICE_ID`, `challengeId = requestId`) plus `attendance_field_punches` (location and flags `STALE_FIX`, `LOW_ACCURACY`, `IMPOSSIBLE_JUMP`, `REPEATED_FIX`; flagged, never deleted) and Admin grants/review (`003_field.sql`); `http.ts` exports `fieldApi` for `/api/field/`.
-- `apps/web/app/Avatar.tsx` is the photo-or-initials circle and holds the client copy of the department labels. `profile/page.tsx` is `/profile` (this month's attendance, paid/unpaid leave, corrections used of 3). Settings uploads the photo (canvas → 400 px JPEG → signed PUT → confirm) and the birth date. `admin/Birthdays.tsx` lists this IST week's birthdays on Admin home; Admin shows photos, department labels and a department filter.
-- `features/onboarding` owns `onboarding_policies` and `onboarding_employees` (`001_onboarding.sql`, after access, biometrics and documents). Admin switches it on per employee and writes the policy text; steps details/documents/photo/face are derived on read from `profileFacts`, `requiredDocumentsStatus` and `kiosk_face_registrations`; only policy acceptance and completion are stored. `http.ts` exports `onboardingApi` for `/api/onboarding/`.
-- `apps/web/app/profile/Documents.tsx` is the per-person document list (upload, replace, view in a detached tab), used on `/profile` and on the employee page; `admin/DocumentsReview.tsx` is the review queue and required-type toggles; `admin/ExpiringDocs.tsx` is the "Expiring soon" card.
-- `apps/web/app/field/` is the `/field` screen and Home's `FieldCard` (location from `window.Capacitor.Plugins.EltLocation`, else the browser's geolocation, which the server flags `BROWSER_LOCATION` since it cannot detect fake GPS; next action from the latest punch of any source); `admin/FieldPunches.tsx` holds Admin grants and flag review.
-- `apps/web/app/admin/polish.css` holds Admin motion (row rise-in, count pop, approve collapse, all behind `prefers-reduced-motion: no-preference`) and the amber dot for requests waiting over 2 days; `LeaveRequests` uses the same `rq` card markup as Admin's other requests.
-- `apps/web/app/onboarding/` is `/onboarding` (six steps, policy accept) and Home's `OnboardingProgress` card ("N of 6 done", hidden when off or complete). Admin's requests strip has an Onboarding category (`admin/OnboardingRow.tsx`: who is stuck on which step, Mark complete, Stop); People and access holds `PeopleList` (search, status and department filters, links to `/admin/employee?id=`), Late grace, `PolicyEditor`, `DocumentsReview` and folded Admin access. `/admin/employee` (`admin/employee/page.tsx`) is one person: details form, status, onboarding Start/Stop, documents, face reset (`&reset=1` opens it), history; Admin home shows `Birthdays` and `ExpiringDocs`; Attendance records holds `FieldPunches`.
-- `features/reports` builds the monthly attendance report card (`report.ts` `buildMonth`: present / short hours / half day / missed punch / leave per day, late and short-hours counts with 0.25-day deductions after three each, payable days) for `/api/reports/month` and `/api/reports/team`; `apps/web/app/report/` is `/report` with Excel (CSV) downloads, linked from Profile and Admin. `features/leave/migrations/003_policy.sql` adds half-day paid/unpaid leave, short leave (`short_hours`, 8 h a month) and the optional holiday (restricted holidays, once a year, three months after `access_employees.joined_on` from `access/migrations/008_joined_on.sql`); unpaid leave needs the month's paid day used first. The correction limit is `CORRECTION_MONTHLY_LIMIT` (default 3), returned with `GET /api/corrections/requests`.
-- Leave and kiosk round (Dec 2026, `features/leave/migrations/004_leave_more.sql`): leave can be requested from tomorrow up to 60 days ahead, and the paid balance follows the work date's month. Leave without pay can cover a range (`toDate`, at most 31 days): one row per working day sharing `batch_id`, decided as one, and each month in it needs that month's paid day used first. Short leave stores `short_start`, which must fall inside the shift; `features/reports` lets it move the late cut-off only when it starts at shift start (`PAYROLL-DECISIONS.md` item 3). An optional attachment (pdf/jpeg/png, 5 MB) goes to the private `leave-attachments` bucket via `/api/leave/requests/:id/attachment` (sign, then `/confirm`; GET gives a 60 s link to the owner or a decider). `LeavePortal.tsx` uses a leave-type dropdown and shows a batch as one card. The kiosk (0.1.2) skips bad frames instead of failing (`judgeFrame`/`captureWindow` in `Capture.kt`, 12 s cap), keeps the roster warm (5 min), fetches the challenge while scanning, and logs `EltKioskTiming`. It sends punch evidence v2 with the live `embedding`, and `features/biometrics/server.ts` re-matches it against every face at the site (`FACE_MATCH_MIN` .50 / `FACE_MATCH_MARGIN` .10 in `protocol.ts`, `FaceMatch` in `Capture.kt`). v1 punches are refused only when `KIOSK_REQUIRE_FACE_RECHECK=1`. `features/biometrics/audit-faces.ts` lists registered faces of different employees that look alike (codes, names, scores only) for HR reset.
-- Kiosk 0.1.3 (Dec 2026): registration's "already registered" line moved from .50 to .65 (`DUPLICATE_FACE_SIMILARITY` in `self-service.ts`, `FaceMatch.DUPLICATE` in `Capture.kt`). The audit had shown different people's templates scoring up to .48, so new people were refused. A duplicate under the line still cannot punch as someone else, because it fails the .10 margin. The server logs `biometrics.duplicate_face score=` (a number only) for tuning. `Transport.kt` keeps HTTP connections alive (it disconnects only on I/O failure). `finishFlow` clears `activeCapture`. Pending-punch retries go through one `scheduleRetry` runnable, and a punch left pending at startup syncs automatically. `FaceCapture` `onHint` shows the skip reason live after `HINT_AFTER_SKIPS` (3) bad frames. `EltKioskTiming` adds `http=`.
+An index: find the file here, read the detail in that folder's `README.md`, and the rules between parts in `contracts/`. `npm run check:codemap` fails when a file named here is gone or a source file is not named. File names are relative to the heading they sit under.
+
+One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbro.ai).
+
+## How it fits together
+
+- **Kiosk punch:** the kiosk app → `/api/kiosk/*` (`platform/api.ts`) → `features/biometrics/server.ts` checks the device and face → `features/attendance/attendance.ts` commits punch, audit and outbox row → `platform/whatsapp.ts` sends the message.
+- **Portal and phone app:** `apps/web/app/*` → `api()` in `apps/web/app/AppShell.tsx` → `/api/*` → the feature's HTTP module → its module → PostgreSQL. `apps/mobile` is a shell around the same portal that adds location.
+- **Work from home / field work:** Admin records management's approval and adds day credits → employee applies → reporting manager approves → check in and out on that day only.
+- **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
+
+## Contracts
+
+| Contract | Covers |
+| --- | --- |
+| `contracts/kiosk.md` | Punches, receipts, signed kiosk requests |
+| `contracts/face-enrollment.md` | Face registration and HR reset |
+| `contracts/people.md` | Profile, documents, onboarding, work from home / field work, grace, live updates, employee management |
+
+## API prefixes
+
+| `/api/…` | Served by |
+| --- | --- |
+| `kiosk`, `me/face-enrollment`, `hr`, `signup`, `admin`, `employees` | `platform/api.ts` |
+| `profile`, `employees-admin` | `features/access/http.ts` |
+| `field` | `features/attendance/http.ts` |
+| `leave` | `features/leave/http.ts`, through `apps/web/app/api/leave/` |
+| `corrections` | `features/corrections/http.ts` |
+| `documents` | `features/documents/http.ts` |
+| `onboarding` | `features/onboarding/http.ts` |
+| `reports` | `features/reports/http.ts` |
+| `schedule` | `features/schedule/http.ts` |
+| `internal/whatsapp` | `platform/whatsapp-http.ts`, through `apps/web/app/api/internal/` |
+
+## Commands
+
+- `npm ci` then `npm run check`: codemap, typecheck, feature and integration tests, build, portal and password-reset tests.
+- `npm run test:features` · `npm run test:integration` · `npm run test:portal` · `npm run test:password-reset`
+- `npm run dev` (portal) · `npm run migrate` · `npm run whatsapp` · `npm run mobile:sync`
+- `npm run walk`: the portal on a temporary database with a fake sign-in, at http://localhost:3005.
+- Tests sit beside the code as `*.test.ts`; cross-feature and portal tests are in `tests/`.
+- Android kiosk unit tests, from `apps/android/`: `.\gradlew.bat :app:testDebugUnitTest`
+
+## Change X, open Y
+
+Each row lists the layers to check, in order: database, logic, HTTP route, screen, test.
+
+| To change | Open |
+| --- | --- |
+| Punch rules (order, check-out guard) | `features/attendance/attendance.ts`, `contracts/kiosk.md`, `tests/kiosk.test.ts` |
+| Face matching and punch evidence | `features/biometrics/server.ts`, `features/biometrics/protocol.ts`, `apps/android/app/src/main/java/com/elt/attendance/kiosk/Capture.kt` |
+| Face registration | `features/biometrics/self-service.ts`, `contracts/face-enrollment.md` |
+| Kiosk screens and messages | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` |
+| Sign-in, roles, companies | `features/access/access.ts`, `apps/web/app/AppShell.tsx` |
+| Employee records, reporting manager | `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
+| Home screen | `apps/web/app/Home.tsx` |
+| Attendance history | `apps/web/app/history/page.tsx`, `apps/web/app/history/DayRow.tsx` |
+| Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
+| Password reset | `apps/web/app/reset-password/page.tsx`, `apps/web/app/reset-password/recovery.ts` |
+| Leave rules | `features/leave/leave.ts`, `features/leave/http.ts`, `apps/web/app/leave/LeavePortal.tsx`, `features/leave/PAYROLL-DECISIONS.md`, `features/leave/leave.test.ts` |
+| Shifts, holidays, grace | `features/schedule/schedule.ts`, `features/schedule/manage.ts`, `features/schedule/http.ts`, `features/schedule/schedule.test.ts` |
+| Monthly report and deductions | `features/reports/report.ts`, `features/reports/http.ts`, `apps/web/app/report/page.tsx`, `features/reports/report.test.ts` |
+| Employee documents | `features/documents/documents.ts`, `features/documents/http.ts`, `apps/web/app/profile/Documents.tsx`, `apps/web/app/admin/DocumentsReview.tsx`, `features/documents/documents.test.ts` |
+| Onboarding | `features/onboarding/onboarding.ts`, `features/onboarding/http.ts`, `apps/web/app/onboarding/page.tsx`, `apps/web/app/admin/OnboardingRow.tsx`, `apps/web/app/admin/PolicyEditor.tsx` |
+| Work from home and field work | `features/attendance/migrations/`, `features/attendance/field.ts`, `features/attendance/http.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java`, `features/attendance/field.test.ts`, `tests/portal-api.test.ts` |
+| WhatsApp messages | `platform/whatsapp.ts`, `scripts/schedule-whatsapp.sql`, `tests/whatsapp.test.ts` |
+| Live screen updates | `features/live/migrations/`, `apps/web/app/AppShell.tsx`, `features/live/live.test.ts` |
+| Admin home | `apps/web/app/admin/page.tsx`, `apps/web/app/admin/digest.ts`, `tests/digest.test.ts` |
+| API routing | `platform/api.ts` |
+| Database schema | the feature's migrations folder, then `scripts/migrate.ts` |
+| Brand name, logo, colours | `apps/web/app/brand.ts`, `apps/web/app/styles.css` |
+| Trying a screen locally | `scripts/walk.ts` |
+| Deployment and secrets | `DEPLOYMENT.md` |
+
+## Traps
+
+Each of these has cost time. Add a line when something new does; delete a line once a test or check catches it.
+
+- An HTTP module passes body fields by name. A new field left out there is dropped without an error; cover it in `tests/portal-api.test.ts`.
+- `npm run dev` reads the root `.env.local`, which may name the hosted database. Use `npm run walk` to try screens.
+- Open the local portal as `localhost`, not `127.0.0.1`, or the page stays on "Loading…".
+- A new table must also go in the row-security list in `scripts/migrate.ts`.
+- Do not `SELECT … FOR UPDATE` a signed-in employee's `access_employees` row: sign-in holds it `FOR SHARE`, so two requests can deadlock. Use an advisory lock.
+- A test that backdates a punch can cross into yesterday just after midnight IST; query both days.
+
+## Rules that must not break
+
+- A check-out within 120 s of check-in is refused, on the database clock. IN/OUT order resets each IST day.
+- A punch face match needs at least 0.50 and a 0.10 lead over the runner-up. Registration calls a face a duplicate at 0.65. Server and kiosk values change together.
+- Punch times are the server's. The kiosk shows success only after reading a committed receipt.
+- Each employee has one encrypted face template. Only an HR reset retires it. Registration never creates a punch.
+- HR and Admin see and change only their own company.
+- Original punches are never edited; corrections sit on top. Suspicious field punches are flagged, not deleted.
+- Employees never see late grace.
+- Only an ADMIN adds work from home / field work credits, against a management approval. A punch from the phone needs an approved request for that day.
+- An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
+- Never log credentials or biometric data. Keep the template encryption key.
+
+## Features
+
+### features/access
+
+Employees, sign-up, companies, roles, site assignments, profiles.
+`access.ts` · `employees.ts` · `profile.ts` · `http.ts` · `provision.ts`
+
+### features/attendance
+
+The authoritative punch transaction, receipts, and work from home / field work (credits, approval, punches).
+`attendance.ts` · `field.ts` · `http.ts` · `run-tests.mjs`. Credit and request tables: `migrations/004_wfh.sql`.
+
+### features/biometrics
+
+Device evidence, encrypted templates, self-service registration, HR reset.
+`server.ts` · `self-service.ts` · `protocol.ts` · `integrity.ts` · `provision.ts` · `audit-faces.ts` · `face-enrollment-preview.js` (storyboard only)
+
+### features/corrections
+
+Employee corrections to a day, with a monthly limit.
+`corrections.ts` · `http.ts`
+
+### features/documents
+
+Employee documents in private storage, with review.
+`documents.ts` · `http.ts`
+
+### features/leave
+
+Paid, unpaid, half-day, short and optional-holiday leave.
+`leave.ts` · `http.ts` · `provision-work-date.ts`
+
+### features/live
+
+Data-free Realtime signals so open screens reload. SQL only: `migrations/`.
+
+### features/onboarding
+
+Per-employee onboarding checklist and policy acceptance.
+`onboarding.ts` · `http.ts`
+
+### features/reports
+
+Monthly attendance report card and payable days.
+`report.ts` · `http.ts`
+
+### features/schedule
+
+Shifts, assignments, holiday calendars, late grace. Unassigned employees get the General Shift.
+`schedule.ts` · `manage.ts` · `http.ts` · `import-calendar.ts` · `provision-assignment.ts`
+
+## Shared code
+
+### platform
+
+`api.ts` · `kiosk.ts` · `auth.ts` · `http.ts` · `db.ts` · `storage.ts` · `supabase-admin.ts` · `whatsapp.ts` · `whatsapp-http.ts` · `whatsapp-cli.ts`
+
+### scripts
+
+`migrate.ts` · `test-features.ts` · `check-codemap.mjs` · `dev-web.mjs` · `dev-db.mjs` · `walk.ts` · `schedule-whatsapp.sql`
+
+## Apps
+
+### apps/web
+
+Next.js employee and admin portal. `next.config.mjs`
+
+### apps/web/app
+
+- Shell: `layout.tsx` · `page.tsx` · `AppShell.tsx` · `Home.tsx` · `brand.ts` · `dates.ts`
+- Parts: `Avatar.tsx` · `DutyStreams.tsx` · `PullHint.tsx` · `PullToRefresh.tsx` · `ResetRequest.tsx` · `SecondFactor.tsx` · `Toast.tsx`
+- Pages: `corrections/page.tsx` · `history/page.tsx` · `history/DayRow.tsx` · `leave/page.tsx` · `leave/LeavePortal.tsx` · `profile/page.tsx` · `profile/Documents.tsx` · `report/page.tsx` · `schedule/page.tsx` · `schedule/SchedulePortal.tsx` · `settings/page.tsx`
+- Field and onboarding: `field/page.tsx` · `field/FieldCard.tsx` · `onboarding/page.tsx` · `onboarding/OnboardingProgress.tsx`
+- Password reset: `reset-password/page.tsx` · `reset-password/recovery.ts`
+- Admin: `admin/page.tsx` · `admin/employee/page.tsx` · `admin/digest.ts` · `admin/people-types.ts` · `admin/Birthdays.tsx` · `admin/DocumentsReview.tsx` · `admin/ExpiringDocs.tsx` · `admin/FieldPunches.tsx` · `admin/FieldSettings.tsx` · `admin/OnboardingRow.tsx` · `admin/PeopleList.tsx` · `admin/PolicyEditor.tsx`
+- API: `api/[...path]/route.ts` · `api/internal/whatsapp/route.ts` · `api/leave/balance/route.ts` · `api/leave/requests/route.ts` · `api/leave/requests/[id]/decision/route.ts` · `api/leave/requests/[id]/attachment/route.ts` · `api/leave/requests/[id]/attachment/confirm/route.ts`
+
+### apps/android/app/src/main/java/com/elt/attendance/kiosk
+
+The Android kiosk.
+
+- Screens: `KioskActivity.kt` · `KioskUi.kt`
+- Camera and face: `Capture.kt` · `FaceEngine.kt`
+- Punch: `PunchWindow.kt` · `PendingPunch.kt` · `Transport.kt`
+- Setup and registration: `LocalDeviceSetup.kt` · `SetupPolicy.kt` · `EnrollmentPolicy.kt` · `EnrollmentRecovery.kt`
+- Voice: `KioskVoicePlayer.kt` · `PunchVoice.kt` · `VoiceGuidance.kt`
+
+### apps/android/tools
+
+`generate-kiosk-voice.mjs` builds the Hindi voice clips.
+
+### apps/mobile
+
+Capacitor shell that loads the deployed portal. `capacitor.config.ts`
+
+### apps/mobile/android/app/src/main/java/com/elt/attendance/portal
+
+`MainActivity.java` · `EltLocationPlugin.java`

@@ -7,9 +7,13 @@ import { ApiError, Icon, api, useAuth } from '../../AppShell'
 import { useOnRefresh } from '../../PullToRefresh'
 import { Avatar, DEPARTMENT_LABELS } from '../../Avatar'
 import Documents from '../../profile/Documents'
-import { WORK_LABELS, WORK_TYPES, type EmployeeDetail } from '../people-types'
+import { FieldSettings } from '../FieldSettings'
+import '../../field/field.css'
+import { WORK_LABELS, type EmployeeDetail } from '../people-types'
+import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
 import type { OnboardingStatus } from '../../../../../features/onboarding/onboarding.ts'
 import '../people.css'
+import { KIND_LABELS } from '../../field/FieldCard'
 import { toast } from '../../Toast'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -39,7 +43,7 @@ const ERRORS: Record<string, string> = {
   invalid_department: 'Choose a department from the list.',
   invalid_birth_date: 'Check the birth date.',
   invalid_joined_on: 'Check the joining date. It cannot be in the future.',
-  invalid_work_type: 'Choose Office, Field or Work from home.',
+  invalid_manager: 'Choose a reporting manager from the list.',
   reason_required: 'Add a reason.',
   invalid_job_title: 'Keep the role under 80 characters.',
   no_sign_in_account: "This person hasn't signed up yet, so there is no sign-in email to change.",
@@ -69,20 +73,23 @@ function sentence(h: EmployeeDetail['history'][number]) {
     what = keys.length ? keys.map(k => `changed ${FIELDS[k] ?? k} from ${show(k, changed[k]?.from)} to ${show(k, changed[k]?.to)}`).join(', ') : 'updated details'
   } else if (h.action === 'employee.email') what = 'changed the sign-in email'
   else if (h.action === 'employee.deactivate') what = 'deactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
+  else if (h.action === 'employee.manager') what = `changed the reporting manager from ${show('manager', d.from)} to ${show('manager', d.to)}`
+  else if (h.action === 'field.enable' || h.action === 'field.disable') what = `switched ${KIND_LABELS[d.kind as keyof typeof KIND_LABELS] ?? 'field work'} ${h.action === 'field.enable' ? 'on' : 'off'}`
   else if (h.action === 'employee.reactivate') what = 'reactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
   else what = h.action
   return `${who} ${what} · ${when.format(new Date(h.at))}`
 }
 
 function Employee() {
-  const { token, operator } = useAuth()
+  const { token, operator, operatorRole } = useAuth()
   const params = useSearchParams()
   const id = params.get('id') ?? ''
   const [emp, setEmp] = useState<EmployeeDetail | null>(null)
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null)
+  const [people, setPeople] = useState<DirectoryEntry[]>([])
   const [denied, setDenied] = useState(false)
   const [loadError, setLoadError] = useState('')
-  const [form, setForm] = useState({ displayName: '', email: '', whatsappNumber: '', department: '', jobTitle: '', workType: 'OFFICE', birthDate: '', joinedOn: '' })
+  const [form, setForm] = useState({ displayName: '', email: '', whatsappNumber: '', department: '', jobTitle: '', managerId: '', birthDate: '', joinedOn: '' })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -98,7 +105,7 @@ function Employee() {
 
   const fill = useCallback((e: EmployeeDetail) => {
     setEmp(e)
-    setForm({ displayName: e.displayName, email: e.email ?? '', whatsappNumber: e.whatsappNumber ?? '', department: e.department ?? '', jobTitle: e.jobTitle ?? '', workType: e.workType, birthDate: e.birthDate ?? '', joinedOn: e.joinedOn ?? '' })
+    setForm({ displayName: e.displayName, email: e.email ?? '', whatsappNumber: e.whatsappNumber ?? '', department: e.department ?? '', jobTitle: e.jobTitle ?? '', managerId: e.managerId ?? '', birthDate: e.birthDate ?? '', joinedOn: e.joinedOn ?? '' })
   }, [])
   useEffect(() => {
     if (!operator || !id) return
@@ -106,7 +113,8 @@ function Employee() {
     Promise.all([
       api<EmployeeDetail>('/api/employees-admin/' + encodeURIComponent(id), token, { signal: c.signal }),
       api<{ people: OnboardingStatus[] }>('/api/onboarding/people', token, { signal: c.signal }).catch(() => ({ people: [] as OnboardingStatus[] })),
-    ]).then(([e, o]) => { fill(e); setOnboarding(o.people.find(p => p.employeeId === id) ?? null); setLoadError('') })
+      api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal: c.signal }),
+    ]).then(([e, o, d]) => { fill(e); setPeople(d.people); setOnboarding(o.people.find(p => p.employeeId === id) ?? null); setLoadError('') })
       .catch(e => {
         if (c.signal.aborted) return
         if (e instanceof ApiError && (e.code === 'access_denied' || e.code === 'forbidden')) setDenied(true)
@@ -132,7 +140,7 @@ function Employee() {
     if (form.whatsappNumber.trim() !== (emp.whatsappNumber ?? '')) body.whatsappNumber = form.whatsappNumber.trim() || null
     if (form.department !== (emp.department ?? '')) body.department = form.department || null
     if (form.jobTitle.trim() !== (emp.jobTitle ?? '')) body.jobTitle = form.jobTitle.trim() || null
-    if (form.workType !== emp.workType) body.workType = form.workType
+    if (form.managerId !== (emp.managerId ?? '')) body.managerId = form.managerId || null
     if (form.birthDate !== (emp.birthDate ?? '')) body.birthDate = form.birthDate || null
     if (form.joinedOn !== (emp.joinedOn ?? '')) body.joinedOn = form.joinedOn || null
     const emailChanged = form.email.trim() !== (emp.email ?? '')
@@ -189,13 +197,16 @@ function Employee() {
           {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
         </select></label>
         <label>Role<input maxLength={80} placeholder="e.g. Sales Executive" value={form.jobTitle} onChange={set('jobTitle')} /></label>
-        <label>Work type<select value={form.workType} onChange={set('workType')}>
-          {WORK_TYPES.map(w => <option key={w} value={w}>{WORK_LABELS[w]}</option>)}
+        <label>Reporting manager<select value={form.managerId} onChange={set('managerId')}>
+          <option value="">Not set</option>
+          {people.filter(p => p.employeeId !== id).map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}
         </select></label>
         <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
         <label>Joining date<input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></label>
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
+
+      {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={id} employeeId={id} />}
 
       <div className="card">
         <h2>Status</h2>

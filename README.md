@@ -19,3 +19,9 @@ Use Node 22.19 or newer and npm. From the repository root run `npm ci` and `npm 
 ## Physical acceptance
 
 Record the device model, app/model versions, site roster size, camera position, lighting, network and date. Have a supervised participant check in and check out, compare the kiosk timestamps and receipt IDs with the employee and HR screens, and confirm that one punch produces one event. Repeat after a full shift with the app open. Measure tap-to-server-confirmed receipt p50/p95/p99, retries, genuine rejections, wrong identities and rejected photo/replay presentations. Keep raw images out of test logs. ELT's target is p95 below two seconds and zero accepted photo/replay trials in the agreed test set.
+
+## Local development
+
+`scripts/dev-web.mjs` runs the portal with the root `.env.local` (gitignored) and then `.env` loaded, since Next otherwise reads env files from `apps/web`. `scripts/dev-db.mjs` runs a persistent loopback embedded PostgreSQL for the local `DATABASE_URL` in `.env`. `.claude/launch.json` holds `db`, `dev` and `dev-growbro` (port 3001). A phone reaches the dev server over USB with `adb reverse tcp:3000 tcp:3000`; debug kiosk builds accept `http://localhost`.
+
+`scripts/migrate.ts` applies each feature's SQL with checksums, enables row security and revokes Data API grants on sensitive tables. `scripts/test-features.ts` runs the feature suites on a disposable database; `tests/kiosk.test.ts` exercises signed device flows and committed receipts with `tests/database.ts`.

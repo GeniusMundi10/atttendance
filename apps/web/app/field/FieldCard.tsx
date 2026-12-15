@@ -1,41 +1,48 @@
 'use client'
-// PURPOSE: Home card that links to field attendance, shown only to employees with field or work-from-home access.
+// PURPOSE: Home card for work from home and field work: today's check-in, applying, or requests waiting for this manager.
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Icon, api, useAuth } from '../AppShell'
+import { Icon, api, useAuth, useLive } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import './field.css'
+import type { FieldMe } from '../../../../features/attendance/field.ts'
 
-/** Next action from the employee's latest punch of any source (kiosk or field), read the way Home reads it. */
-export async function nextAction(token: string, signal: AbortSignal): Promise<'IN' | 'OUT'> {
+export const KIND_LABELS = { WFH: 'Work from home', FIELD: 'Field work' }
+
+export type DayPunch = { action: 'IN' | 'OUT', recordedAt: string }
+
+/** Today's punches (IST) from any source (kiosk or app), oldest first. */
+export async function todayPunches(token: string, signal: AbortSignal): Promise<DayPunch[]> {
   const { employeeId } = await api<{ employeeId: string }>('/api/me/face-enrollment', token, { signal })
-  const { punches } = await api<{ punches: { action: 'IN' | 'OUT', recordedAt: string }[] }>('/api/employees/' + encodeURIComponent(employeeId) + '/punches', token, { signal })
-  const last = punches.reduce<typeof punches[number] | null>((a, p) => !a || p.recordedAt > a.recordedAt ? p : a, null)
-  // Same rule as the server: a check-in from an earlier IST day no longer needs a check-out.
+  const { punches } = await api<{ punches: DayPunch[] }>('/api/employees/' + encodeURIComponent(employeeId) + '/punches', token, { signal })
   const istDay = (at: string | Date) => new Date(at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  return last?.action === 'IN' && istDay(last.recordedAt) === istDay(new Date()) ? 'OUT' : 'IN'
+  const today = istDay(new Date())
+  return punches.filter(p => istDay(p.recordedAt) === today).sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))
 }
+/** Same rule as the server: a check-in from an earlier IST day no longer needs a check-out. */
+export const nextAction = (punches: DayPunch[]): 'IN' | 'OUT' => punches.at(-1)?.action === 'IN' ? 'OUT' : 'IN'
 
 export function FieldCard() {
   const { token } = useAuth()
-  const [next, setNext] = useState<'IN' | 'OUT' | null>(null)
-  const [label, setLabel] = useState('Field')
+  const [card, setCard] = useState<{ title: string, line: string } | null>(null)
   const [n, setN] = useState(0)
   useOnRefresh(() => setN(v => v + 1))
+  useLive(['field'], () => setN(v => v + 1))
   useEffect(() => {
     const c = new AbortController()
     ;(async () => {
-      const me = await api<{ access: 'FIELD' | 'WFH' | null }>('/api/field/me', token, { signal: c.signal })
-      if (!me.access) return setNext(null)
-      setLabel(me.access === 'WFH' ? 'Work from home' : 'Field')
-      setNext(await nextAction(token, c.signal))
-    })().catch(() => { if (!c.signal.aborted) setNext(null) })
+      const me = await api<FieldMe>('/api/field/me', token, { signal: c.signal })
+      const team = me.toDecide ? `${me.toDecide} team ${me.toDecide === 1 ? 'request' : 'requests'} to decide` : ''
+      if (me.access) return setCard({ title: `${KIND_LABELS[me.access]} today`, line: nextAction(await todayPunches(token, c.signal)) === 'IN' ? 'Check in here' : 'Check out here' })
+      if (team) return setCard({ title: 'Work from home & field work', line: team })
+      setCard(me.options.length ? { title: me.options.map(o => KIND_LABELS[o.kind]).join(' & '), line: me.options.map(o => `${o.balance} ${o.balance === 1 ? 'credit' : 'credits'}`).join(' · ') + ' · Apply' } : null)
+    })().catch(() => { if (!c.signal.aborted) setCard(null) })
     return () => c.abort()
   }, [token, n])
-  if (!next) return null
+  if (!card) return null
   return <Link href="/field" className="card quick-link">
     <Icon name="pin" size={24} />
-    <span><strong>{label} attendance today</strong><br />{next === 'IN' ? 'Check in here' : 'Check out here'}</span>
+    <span><strong>{card.title}</strong><br />{card.line}</span>
     <Icon name="chevron" size={18} />
   </Link>
 }

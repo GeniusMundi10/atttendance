@@ -11,7 +11,7 @@ export const WORK_TYPES = ['OFFICE', 'FIELD', 'WFH'] as const
 export type WorkType = typeof WORK_TYPES[number]
 export type EmployeeRow = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
   jobTitle: string | null, workType: WorkType, active: boolean, photoUrl: string | null }
-export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null, joinedOn: string | null,
+export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null, joinedOn: string | null, managerId: string | null,
   operatorRole: 'HR' | 'ADMIN' | null, faceRegistered: boolean, createdAt: string | null,
   history: { action: string, actorName: string | null, at: string, detail: Record<string, unknown> }[] }
 
@@ -66,10 +66,11 @@ export async function readEmployee(client: QueryClient, actor: Actor, employeeId
 
 async function detailOf(client: QueryClient, employeeId: string): Promise<EmployeeDetail> {
   const row = (await client.query<Row & { whatsapp_number: string | null, birth_date: string | null, joined_on: string | null, email: string | null,
-    created_at: Date | null, operator_role: 'HR' | 'ADMIN' | null, face_registered: boolean }>(
+    created_at: Date | null, operator_role: 'HR' | 'ADMIN' | null, face_registered: boolean, manager_id: string | null }>(
     `SELECT ${COLUMNS}, e.whatsapp_number, to_char(e.birth_date, 'YYYY-MM-DD') AS birth_date, to_char(e.joined_on, 'YYYY-MM-DD') AS joined_on,
             sr.email, sr.created_at,
             (SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active) AS operator_role,
+            (SELECT m.manager_id FROM access_manager_reports m WHERE m.report_id = e.id AND m.active ORDER BY m.manager_id LIMIT 1) AS manager_id,
             EXISTS (SELECT 1 FROM kiosk_face_registrations f WHERE f.employee_id = e.id AND f.registered_at IS NOT NULL) AS face_registered
        FROM access_employees e
        LEFT JOIN LATERAL (SELECT s.email, s.created_at FROM access_subject_links l
@@ -82,7 +83,7 @@ async function detailOf(client: QueryClient, employeeId: string): Promise<Employ
        FROM access_employee_audit h LEFT JOIN access_employees a ON a.id = h.actor_employee_id
       WHERE h.employee_id = $1 ORDER BY h.id DESC LIMIT 20`, [employeeId])).rows
   const photo = row.photo_path ? (await signDownloads('profile-photos', [row.photo_path], 3600)).get(row.photo_path) ?? null : null
-  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date, joinedOn: row.joined_on,
+  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date, joinedOn: row.joined_on, managerId: row.manager_id,
     operatorRole: row.operator_role, faceRegistered: row.face_registered, createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
     history: history.map(h => ({ action: h.action, actorName: h.actor_name, at: new Date(h.created_at).toISOString(), detail: h.detail })) }
 }
@@ -103,7 +104,7 @@ function whatsappOf(value: unknown): string | null {
 }
 
 export async function updateEmployee(client: QueryClient, actor: Actor, employeeId: string,
-  input: { displayName?: unknown, whatsappNumber?: unknown, workType?: unknown, department?: unknown, jobTitle?: unknown, birthDate?: unknown, joinedOn?: unknown }): Promise<EmployeeDetail> {
+  input: { displayName?: unknown, whatsappNumber?: unknown, workType?: unknown, department?: unknown, jobTitle?: unknown, birthDate?: unknown, joinedOn?: unknown, managerId?: unknown }): Promise<EmployeeDetail> {
   const op = await operator(client, actor)
   await inCompany(client, op, employeeId)
   const next: Record<string, string | null> = {}   // column -> new value
@@ -147,7 +148,24 @@ export async function updateEmployee(client: QueryClient, actor: Actor, employee
     await audit(client, employeeId, op, 'employee.update',
       { changed: Object.fromEntries(cols.map(c => [camel(c), { from: cur[c], to: next[c] }])) })
   }
+  if (input.managerId !== undefined) await setReportingManager(client, op, employeeId, input.managerId)
   return detailOf(client, employeeId)
+}
+
+/** One reporting manager per person (null clears). The manager also approves this person's leave and corrections. */
+async function setReportingManager(client: QueryClient, op: ResolvedActor, employeeId: string, value: unknown): Promise<void> {
+  if (value !== null && (typeof value !== 'string' || value === employeeId
+    || !(await client.query('SELECT 1 FROM access_employees WHERE id::text = $1 AND active AND company = $2', [value, op.company])).rows.length))
+    throw new HttpError(400, 'invalid_manager')
+  const before = (await client.query<{ id: string, name: string }>(
+    `SELECT e.id, e.display_name AS name FROM access_manager_reports m JOIN access_employees e ON e.id = m.manager_id
+      WHERE m.report_id = $1 AND m.active ORDER BY e.id`, [employeeId])).rows
+  if (before.length === (value ? 1 : 0) && (before[0]?.id ?? null) === value) return
+  await client.query('UPDATE access_manager_reports SET active = false WHERE report_id = $1 AND active', [employeeId])
+  if (value) await client.query(`INSERT INTO access_manager_reports (manager_id, report_id) VALUES ($1, $2)
+    ON CONFLICT (manager_id, report_id) DO UPDATE SET active = true`, [value, employeeId])
+  const to = value ? (await client.query<{ name: string }>('SELECT display_name AS name FROM access_employees WHERE id = $1', [value])).rows[0]!.name : null
+  await audit(client, employeeId, op, 'employee.manager', { from: before.map(b => b.name).join(', ') || null, to })
 }
 
 export async function changeEmployeeEmail(client: QueryClient, actor: Actor, employeeId: string, email: unknown): Promise<EmployeeDetail> {

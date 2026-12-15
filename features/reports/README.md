@@ -20,3 +20,5 @@ Excel (CSV) downloads for one person and for everyone.
 
 Test: `node --experimental-strip-types --test features/reports/report.test.ts` (rules without a database; the query test
 needs `REPORTS_TEST_DATABASE_URL`, which `npm run test:features` supplies).
+
+`/report` is linked from Profile and Admin.

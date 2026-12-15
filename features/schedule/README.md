@@ -25,3 +25,5 @@ No employee roster/shift assignments were supplied, so the calendar is site-read
 Late grace (`003_grace.sql`): `schedule_shifts.grace_minutes` (0-120, default 10) is set by HR/admin through `GET /api/schedule/grace` and `POST /api/schedule/shifts/:shiftId/grace` (audited as `shift.grace`) and read by the Admin digest through `GET /api/schedule/today?date=` (`teamToday`, operators only). Grace is never part of `Shift` or `ScheduleDay`, so employees cannot read it.
 
 Feature tests: `node --experimental-strip-types --test features/schedule/schedule.test.ts` with `SCHEDULE_TEST_DATABASE_URL` set to a disposable PostgreSQL database. Repository tests: `npm run check`.
+
+`schedule.ts` publishes `scheduleDays`, `scheduleDay`, `isWorkingDay`, `readSchedule` and the shift and holiday lookups other features use; `manage.ts` owns HR changes, including `listShiftGrace` and `setShiftGrace`.

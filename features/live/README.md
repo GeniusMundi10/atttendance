@@ -7,3 +7,5 @@
 - Without a `realtime` schema (plain PostgreSQL) signals are a no-op; the policy is created only where `realtime.messages`, `auth.uid()` and role `authenticated` exist. A failed signal never fails the write.
 
 Test: `npm run test:features` (`live.test.ts`, stubbed `realtime.send`). Not covered locally: the real Realtime policy and delivery to a browser; check on the hosted project after migrating.
+
+Browser half: `apps/web/app/AppShell.tsx` joins the channels, and `useLive(kinds, reload)` reloads only the sections that read that kind (throttled; Admin attendance at most every 15 s).

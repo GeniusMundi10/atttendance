@@ -1,16 +1,17 @@
-// PURPOSE: Verify field punches, flags, grants and review rules on PostgreSQL with synthetic people and coordinates.
+// PURPOSE: Verify WFH/field credits, approval, punches, flags and review rules on PostgreSQL with synthetic people and coordinates.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { AccessDeniedError, resolveAuthenticatedSubject } from '../access/access.ts'
-import { FIELD_DEVICE_ID, createGrant, fieldAccess, listFieldPunches, listGrants, recordFieldPunch, reviewFieldPunch, revokeGrant } from './field.ts'
+import { isWorkingDay } from '../schedule/schedule.ts'
+import { FIELD_DEVICE_ID, allocateCredits, applyFieldRequest, cancelFieldRequest, decideFieldRequest, fieldMe, listFieldPunches, listFieldRequests, readFieldSettings, recordFieldPunch, reviewFieldPunch, setFieldEnabled } from './field.ts'
 
 const read = (path: string) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const status = (s: number, code: string) => (e: unknown) => (e as { status?: number }).status === s && (e as { code?: string }).code === code
 
-test('field attendance: grants, punches, flags and review', {
+test('WFH and field work: credits, approval, punches, flags and review', {
   skip: !process.env.ATTENDANCE_TEST_DATABASE_URL && 'Set ATTENDANCE_TEST_DATABASE_URL for PostgreSQL test',
 }, async () => {
   const pg = await import('pg')
@@ -20,8 +21,10 @@ test('field attendance: grants, punches, flags and review', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin', '009_company']) await db.query(await read(`../access/migrations/${f}.sql`))
-    for (const f of ['001_punches', '002_whatsapp_retry', '003_field']) await db.query(await read(`./migrations/${f}.sql`))
+    for (const feature of ['access', 'leave', 'schedule', 'attendance']) {
+      const dir = fileURLToPath(new URL(`../${feature}/migrations/`, import.meta.url))
+      for (const f of (await readdir(dir)).filter(f => f.endsWith('.sql')).sort()) await db.query(await readFile(dir + f, 'utf8'))
+    }
     const [emp, other, admin, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Site'])
     for (const [id, name] of [[emp, 'Field One'], [other, 'Field Two'], [admin, 'Admin']]) {
@@ -44,13 +47,87 @@ test('field attendance: grants, punches, flags and review', {
     await assert.rejects(recordFieldPunch(db, empA, fix({ mock: true })), status(422, 'mock_location'))
     await assert.rejects(recordFieldPunch(db, empA, fix()), status(403, 'field_not_allowed'))
 
-    // Only admins manage grants
-    await assert.rejects(createGrant(db, empA, { employeeId: emp, startsOn: day(0), endsOn: day(1) }), AccessDeniedError)
-    await assert.rejects(createGrant(db, adminA, { employeeId: emp, startsOn: day(1), endsOn: day(0) }), status(400, 'invalid_request'))
-    await assert.rejects(createGrant(db, adminA, { employeeId: emp, startsOn: day(0), endsOn: day(400) }), status(400, 'invalid_request'))
-    const grant = await createGrant(db, adminA, { employeeId: emp, startsOn: day(0), endsOn: day(1) })
-    assert.equal((await listGrants(db, adminA)).length, 1)
-    await assert.rejects(listGrants(db, empA), AccessDeniedError)
+    // Only an Admin enables and allocates, and only against a management approval reference
+    const boss = randomUUID()
+    await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)', [boss, 'Boss'])
+    await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', boss, boss])
+    await db.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)', [boss, emp])
+    const bossA = await as(boss)
+    const give = (amount: unknown, over: Record<string, unknown> = {}) => ({ kind: 'WFH', amount, reference: 'Email from Director', ...over })
+    const workdays: string[] = []
+    for (let i = 1; workdays.length < 5; i++) if (await isWorkingDay(db, emp, day(i))) workdays.push(day(i))
+    const [d1, d2, d3, d4, d5] = workdays as [string, string, string, string, string]
+    const ask = (workDate: string, over: Record<string, unknown> = {}) => ({ kind: 'WFH', workDate, note: 'Plumber visit', ...over })
+
+    await assert.rejects(applyFieldRequest(db, empA, ask(d1)), status(403, 'not_enabled'))
+    await assert.rejects(setFieldEnabled(db, empA, emp, { kind: 'WFH', enabled: true }), AccessDeniedError)
+    await assert.rejects(allocateCredits(db, adminA, emp, give(2)), status(403, 'not_enabled'))
+    await setFieldEnabled(db, adminA, emp, { kind: 'WFH', enabled: true })
+    await assert.rejects(allocateCredits(db, bossA, emp, give(2)), AccessDeniedError)
+    await assert.rejects(allocateCredits(db, adminA, emp, give(2, { reference: ' ' })), status(400, 'reference_required'))
+    await assert.rejects(allocateCredits(db, adminA, emp, give(1.5)), status(400, 'invalid_amount'))
+    await assert.rejects(allocateCredits(db, adminA, emp, give(-1)), status(409, 'balance_below_zero'))
+    await assert.rejects(applyFieldRequest(db, empA, ask(d1)), status(409, 'no_credits'))
+    await allocateCredits(db, adminA, emp, give(2))
+    assert.deepEqual((await fieldMe(db, empA)).options, [{ kind: 'WFH', balance: 2 }])
+
+    // Tomorrow onwards, working days, with a reason, only for an enabled option, not on a day of leave
+    await assert.rejects(applyFieldRequest(db, empA, ask(day(0))), status(400, 'date_out_of_window'))
+    await assert.rejects(applyFieldRequest(db, empA, ask(day(61))), status(400, 'date_out_of_window'))
+    await assert.rejects(applyFieldRequest(db, empA, ask(d1, { note: '' })), status(400, 'note_required'))
+    await assert.rejects(applyFieldRequest(db, empA, ask(d1, { kind: 'FIELD' })), status(403, 'not_enabled'))
+    await db.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)', [emp, d5])
+    await db.query("INSERT INTO leave_balances(employee_id,month_start) VALUES ($1,date_trunc('month',$2::date))", [emp, d5])
+    await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note) VALUES ($1,$2,date_trunc('month',$3::date),$3::date,'PENDING','x')`, [randomUUID(), emp, d5])
+    await assert.rejects(applyFieldRequest(db, empA, ask(d5)), status(409, 'on_leave'))
+
+    // A pending request holds a credit; the manager decides, a stranger and the employee cannot
+    const q1 = (await applyFieldRequest(db, empA, ask(d1))).id
+    await assert.rejects(applyFieldRequest(db, empA, ask(d1)), status(409, 'date_already_requested'))
+    const q2 = (await applyFieldRequest(db, empA, ask(d2))).id
+    await assert.rejects(applyFieldRequest(db, empA, ask(d3)), status(409, 'no_credits'))
+    assert.equal((await listFieldRequests(db, otherA)).length, 0)
+    assert.equal((await fieldMe(db, bossA)).toDecide, 2)
+    assert.ok((await listFieldRequests(db, bossA)).every(r => r.canDecide && !r.mine))
+    await assert.rejects(decideFieldRequest(db, otherA, q1, { decision: 'APPROVE' }), AccessDeniedError)
+    await assert.rejects(decideFieldRequest(db, empA, q1, { decision: 'APPROVE' }), status(403, 'self_decision_forbidden'))
+    await assert.rejects(decideFieldRequest(db, bossA, q1, { decision: 'REJECT' }), status(400, 'reason_required'))
+    await assert.rejects(decideFieldRequest(db, adminA, q1, { decision: 'APPROVE' }), status(400, 'reason_required'))
+    await decideFieldRequest(db, bossA, q1, { decision: 'APPROVE' })
+    await assert.rejects(decideFieldRequest(db, bossA, q1, { decision: 'REJECT', reason: 'No' }), status(409, 'already_decided'))
+
+    // Reject, cancel and an Admin rejection of an approved day each give the credit back
+    const balance = async () => (await readFieldSettings(db, adminA, emp)).balances.WFH
+    assert.equal(await balance(), 0)
+    await decideFieldRequest(db, bossA, q2, { decision: 'REJECT', reason: 'Needed in office' })
+    assert.equal(await balance(), 1)
+    const q3 = (await applyFieldRequest(db, empA, ask(d3))).id
+    await assert.rejects(cancelFieldRequest(db, otherA, q3), status(404, 'request_not_found'))
+    await cancelFieldRequest(db, empA, q3)
+    assert.equal(await balance(), 1)
+    await decideFieldRequest(db, adminA, q1, { decision: 'REJECT', reason: 'Plan changed' })
+    assert.equal(await balance(), 2)
+
+    // A pending request whose day has gone by frees its credit and cannot be approved
+    const q4 = (await applyFieldRequest(db, empA, ask(d4))).id
+    await db.query('UPDATE attendance_field_requests SET work_date=$2 WHERE id=$1', [q4, day(-1)])
+    assert.equal(await balance(), 2)
+    await assert.rejects(decideFieldRequest(db, bossA, q4, { decision: 'APPROVE' }), status(409, 'date_passed'))
+
+    // Switching the option off rejects what is still ahead and returns the credits
+    await decideFieldRequest(db, bossA, (await applyFieldRequest(db, empA, ask(d1))).id, { decision: 'APPROVE' })
+    await applyFieldRequest(db, empA, ask(d2))
+    await setFieldEnabled(db, adminA, emp, { kind: 'WFH', enabled: false })
+    assert.equal(await balance(), 2)
+    assert.deepEqual((await fieldMe(db, empA)).options, [])
+
+    // Check-in opens only on an approved day
+    await setFieldEnabled(db, adminA, emp, { kind: 'WFH', enabled: true })
+    const q5 = (await applyFieldRequest(db, empA, ask(d1))).id
+    await db.query('UPDATE attendance_field_requests SET work_date=$2 WHERE id=$1', [q5, day(0)])
+    await assert.rejects(recordFieldPunch(db, empA, fix()), status(403, 'field_not_allowed'))
+    await decideFieldRequest(db, bossA, q5, { decision: 'APPROVE' })
+    assert.equal((await fieldMe(db, empA)).access, 'WFH')
 
     // Granted IN is recorded with the field device and an outbox row; retry returns the same receipt
     const first = fix()
@@ -76,18 +153,21 @@ test('field attendance: grants, punches, flags and review', {
     const future = await recordFieldPunch(db, empA, fix({ action: 'OUT', latitude: 13.9, longitude: 70, fixAt: new Date(Date.now() + 60000).toISOString() }))
     assert.ok(future.flags.includes('STALE_FIX'))
 
-    // Visibility: employee sees own, admin sees all
-    await db.query('UPDATE attendance_field_grants SET revoked_at = NULL')
-    await createGrant(db, adminA, { employeeId: other, startsOn: day(0), endsOn: day(0) })
+    // Visibility: employee sees own, admin sees all. Two days, since backdated punches cross IST midnight.
+    const recent = { from: day(-1), to: day(0) }
+    // An attended day cannot be refunded
+    await assert.rejects(decideFieldRequest(db, adminA, q5, { decision: 'REJECT', reason: 'x' }), status(409, 'already_attended'))
+    const allow = (id: string) => db.query(`INSERT INTO attendance_field_requests(id,employee_id,kind,work_date,note,status) VALUES ($1,$2,'FIELD',$3,'x','APPROVED')`, [randomUUID(), id, day(0)])
+    await allow(other)
     await recordFieldPunch(db, otherA, fix({ latitude: 20 }))
-    const mine = await listFieldPunches(db, empA, {})
+    const mine = await listFieldPunches(db, empA, recent)
     assert.equal(mine.length, 4)
     assert.ok(mine.every(p => p.employeeId === emp && p.displayName === 'Field One'))
-    assert.equal((await listFieldPunches(db, otherA, {})).length, 1)
-    assert.equal((await listFieldPunches(db, adminA, {})).length, 5)
+    assert.equal((await listFieldPunches(db, otherA, recent)).length, 1)
+    assert.equal((await listFieldPunches(db, adminA, recent)).length, 5)
     await assert.rejects(listFieldPunches(db, adminA, { from: day(-70), to: day(0) }), status(400, 'invalid_request'))
 
-    // Companies: a GROWBRO admin neither sees nor reviews nor grants ELT field work, and the reverse
+    // Companies: a GROWBRO admin neither sees nor reviews nor changes ELT field work, and the reverse
     const [gbEmp, gbAdmin] = [randomUUID(), randomUUID()]
     for (const [id, name] of [[gbEmp, 'Gb Field'], [gbAdmin, 'Gb Admin']]) {
       await db.query("INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,'GROWBRO')", [id, name])
@@ -96,18 +176,16 @@ test('field attendance: grants, punches, flags and review', {
     }
     await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')", [gbAdmin])
     const gbEmpA = await as(gbEmp), gbAdminA = await as(gbAdmin)
-    await assert.rejects(createGrant(db, adminA, { employeeId: gbEmp, startsOn: day(0), endsOn: day(0) }), status(404, 'unknown_employee'))
-    await assert.rejects(createGrant(db, gbAdminA, { employeeId: emp, startsOn: day(0), endsOn: day(0) }), status(404, 'unknown_employee'))
-    const gbGrant = await createGrant(db, gbAdminA, { employeeId: gbEmp, startsOn: day(0), endsOn: day(0) })
+    await assert.rejects(setFieldEnabled(db, adminA, gbEmp, { kind: 'FIELD', enabled: true }), status(404, 'unknown_employee'))
+    await assert.rejects(readFieldSettings(db, gbAdminA, emp), status(404, 'unknown_employee'))
+    await allow(gbEmp)
     const gbPunch = (await recordFieldPunch(db, gbEmpA, fix())).receipt.punchId
-    assert.equal((await listFieldPunches(db, adminA, {})).length, 5)
-    assert.deepEqual((await listFieldPunches(db, gbAdminA, {})).map(p => p.employeeId), [gbEmp])
-    assert.deepEqual((await listGrants(db, gbAdminA)).map(g => g.employeeId), [gbEmp])
-    assert.ok((await listGrants(db, adminA)).every(g => g.employeeId !== gbEmp))
+    assert.equal((await listFieldPunches(db, adminA, recent)).length, 5)
+    assert.deepEqual((await listFieldPunches(db, gbAdminA, recent)).map(p => p.employeeId), [gbEmp])
+    assert.ok((await listFieldRequests(db, gbAdminA)).every(r => r.employeeId === gbEmp))
+    await assert.rejects(decideFieldRequest(db, gbAdminA, q5, { decision: 'REJECT', reason: 'cross' }), AccessDeniedError)
     await assert.rejects(reviewFieldPunch(db, adminA, gbPunch, 'cross'), status(404, 'unknown_punch'))
     await assert.rejects(reviewFieldPunch(db, gbAdminA, mine[0]!.punchId, 'cross'), status(404, 'unknown_punch'))
-    await assert.rejects(revokeGrant(db, adminA, gbGrant.id), status(404, 'unknown_grant'))
-    assert.deepEqual(await revokeGrant(db, gbAdminA, gbGrant.id), { ok: true })
 
     // Review: admin only, note required
     const id = mine[0]!.punchId
@@ -115,28 +193,35 @@ test('field attendance: grants, punches, flags and review', {
     await assert.rejects(reviewFieldPunch(db, adminA, id, ''), status(400, 'invalid_request'))
     await assert.rejects(reviewFieldPunch(db, adminA, id, 'x'.repeat(501)), status(400, 'invalid_request'))
     assert.deepEqual(await reviewFieldPunch(db, adminA, id, 'Checked with manager'), { ok: true })
-    assert.ok((await listFieldPunches(db, empA, {})).find(p => p.punchId === id)!.reviewedAt)
+    assert.ok((await listFieldPunches(db, empA, recent)).find(p => p.punchId === id)!.reviewedAt)
 
-    // Revoked grant blocks punching
-    await assert.rejects(revokeGrant(db, empA, grant.id), AccessDeniedError)
-    await revokeGrant(db, adminA, grant.id)
-    await assert.rejects(recordFieldPunch(db, empA, fix({ action: 'IN' })), status(403, 'field_not_allowed'))
-
-    // Work type: WFH and FIELD need no grant; OFFICE without one is refused; field/me access values
-    assert.deepEqual(await fieldAccess(db, empA.employeeId), { grant: null, workType: 'OFFICE', access: null })
-    await db.query('UPDATE attendance_field_grants SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL')
-    await assert.rejects(recordFieldPunch(db, otherA, fix({ action: 'OUT' })), status(403, 'field_not_allowed'))
+    // Without an approval for today, no punch; the old work type no longer opens it
+    await db.query("UPDATE attendance_field_requests SET status = 'CANCELLED' WHERE employee_id = $1", [other])
     await db.query("UPDATE access_employees SET work_type = 'WFH' WHERE id = $1", [other])
-    assert.equal((await fieldAccess(db, otherA.employeeId)).access, 'WFH')
+    await assert.rejects(recordFieldPunch(db, otherA, fix({ action: 'OUT' })), status(403, 'field_not_allowed'))
+    await allow(other)
     await db.query("UPDATE attendance_punches SET recorded_at = recorded_at - interval '10 minutes'")
     assert.equal((await recordFieldPunch(db, otherA, fix({ action: 'OUT' }))).receipt.action, 'OUT')
-    await db.query("UPDATE access_employees SET work_type = 'FIELD' WHERE id = $1", [other])
-    assert.equal((await fieldAccess(db, otherA.employeeId)).access, 'FIELD')
-    const dated = await createGrant(db, adminA, { employeeId: emp, startsOn: day(0), endsOn: day(1) })
-    assert.deepEqual(await fieldAccess(db, empA.employeeId), { grant: { id: dated.id, startsOn: day(0), endsOn: day(1) }, workType: 'OFFICE', access: 'FIELD' })
     // Browser location is flagged for review; a non-boolean is refused
     await assert.rejects(recordFieldPunch(db, otherA, fix({ browser: 'yes' })), status(400, 'invalid_request'))
     assert.ok((await recordFieldPunch(db, otherA, fix({ action: 'IN', browser: true }))).flags.includes('BROWSER_LOCATION'))
+
+    // Two sessions cannot spend the same last credit
+    await db.query("UPDATE attendance_field_requests SET status = 'CANCELLED' WHERE employee_id = $1 AND work_date > $2", [emp, day(0)])
+    const extra = 1 - await balance()
+    if (extra) await allocateCredits(db, adminA, emp, give(extra))
+    assert.equal(await balance(), 1)
+    const second = new pg.default.Client({ connectionString: process.env.ATTENDANCE_TEST_DATABASE_URL })
+    await second.connect()
+    try {
+      await second.query(`SET search_path TO "${schema}"`)
+      const inTx = async (client: typeof db, workDate: string) => {
+        await client.query('BEGIN')
+        try { await applyFieldRequest(client, empA, ask(workDate)); await client.query('COMMIT'); return 'ok' }
+        catch (e) { await client.query('ROLLBACK'); return (e as { code?: string }).code }
+      }
+      assert.deepEqual((await Promise.all([inTx(db, d2), inTx(second, d3)])).sort(), ['no_credits', 'ok'])
+    } finally { await second.end() }
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()

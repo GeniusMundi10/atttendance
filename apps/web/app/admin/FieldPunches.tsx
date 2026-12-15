@@ -1,14 +1,14 @@
 'use client'
-// PURPOSE: Admin panels for field attendance: grant or revoke access, and review field punches with their location flags.
+// PURPOSE: Admin home panels for work from home and field work: a link to the requests, and (Admin) review of
+// location-stamped punches with their flags.
 import { useEffect, useState, type FormEvent } from 'react'
-import { ApiError, Icon, api, cached, useAuth } from '../AppShell'
+import Link from 'next/link'
+import { Icon, api, cached, useAuth } from '../AppShell'
 import { Avatar } from '../Avatar'
-import { dayRange } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
 import type { DirectoryEntry } from '../../../../features/access/profile.ts'
 import '../field/field.css'
 
-type Grant = { id: string, employeeId: string, displayName: string, startsOn: string, endsOn: string }
 type Punch = { punchId: string, employeeId: string, displayName: string, action: 'IN' | 'OUT', recordedAt: string, latitude: number, longitude: number, accuracyM: number, flags: string[], reviewedAt: string | null }
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
@@ -16,12 +16,11 @@ const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', 
 const FLAGS: Record<string, string> = { STALE_FIX: 'Old location', LOW_ACCURACY: 'Low accuracy', IMPOSSIBLE_JUMP: 'Impossible jump', REPEATED_FIX: 'Same spot repeated', BROWSER_LOCATION: 'Browser location (no fake-GPS check)' }
 
 export function FieldPunches() {
-  const { token } = useAuth()
-  const [grants, setGrants] = useState<Grant[] | null>(() => cached<{ grants: Grant[] }>('/api/field/grants')?.grants ?? null)
+  const { token, operatorRole } = useAuth()
+  const admin = operatorRole === 'ADMIN'
   const [people, setPeople] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
   const [punches, setPunches] = useState<Punch[]>(() => cached<{ punches: Punch[] }>(`/api/field/punches?from=${today}&to=${today}`)?.punches ?? [])
   const [from, setFrom] = useState(today), [to, setTo] = useState(today)
-  const [who, setWho] = useState(''), [starts, setStarts] = useState(today), [ends, setEnds] = useState(today)
   const [reviewing, setReviewing] = useState(''), [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [n, setN] = useState(0)
@@ -29,41 +28,31 @@ export function FieldPunches() {
   useOnRefresh(reload)
 
   useEffect(() => {
+    if (!admin) return
     const c = new AbortController()
-    api<{ grants: Grant[] }>('/api/field/grants', token, { signal: c.signal }).then(g => {
-      setGrants(g.grants)
-      return Promise.all([api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal: c.signal }),
-        api<{ punches: Punch[] }>(`/api/field/punches?from=${from}&to=${to}`, token, { signal: c.signal })])
-    }).then(([d, p]) => { setPeople(d.people); setPunches(p.punches) })
-      .catch(e => { if (!c.signal.aborted && !(e instanceof ApiError && e.code === 'access_denied')) setError('Could not load field attendance.') })
+    Promise.all([api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal: c.signal }),
+      api<{ punches: Punch[] }>(`/api/field/punches?from=${from}&to=${to}`, token, { signal: c.signal })])
+      .then(([d, p]) => { setPeople(d.people); setPunches(p.punches) })
+      .catch(() => { if (!c.signal.aborted) setError('Could not load field attendance.') })
     return () => c.abort()
-  }, [token, from, to, n])
+  }, [token, admin, from, to, n])
 
   async function post(path: string, body: object) {
     setError('')
     try { await api(path, token, { method: 'POST', body: JSON.stringify(body) }); reload(); return true }
     catch { setError('That did not save. Check the details and try again.'); return false }
   }
-  const grant = (e: FormEvent) => { e.preventDefault(); if (who) void post('/api/field/grants', { employeeId: who, startsOn: starts, endsOn: ends }) }
   const review = async (e: FormEvent) => { e.preventDefault(); if (await post(`/api/field/punches/${reviewing}/review`, { note })) { setReviewing(''); setNote('') } }
 
-  if (grants === null) return null // non-admin (403) or still loading: nothing to show
+  const requests = <Link href="/field" className="card quick-link">
+    <Icon name="pin" size={24} />
+    <span><strong>Work from home &amp; field work</strong><br />Requests and approvals</span>
+    <Icon name="chevron" size={18} />
+  </Link>
+  if (!admin) return requests
   return <>
-    <div className="card">
-      <h2><Icon name="pin" size={20} /> Field access</h2>
-      {grants.length ? grants.map(g => <div key={g.id} className="field-row">
-        <div><strong>{g.displayName}</strong><span className="muted">{dayRange(g.startsOn, g.endsOn)}</span></div>
-        <button type="button" className="secondary" onClick={() => void post(`/api/field/grants/${g.id}/revoke`, {})}>Revoke</button>
-      </div>) : <p className="muted">No active field access.</p>}
-      <form className="field-form" onSubmit={grant}>
-        <label>Employee<select value={who} onChange={e => setWho(e.target.value)} required><option value="">Choose</option>
-          {people.map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}</select></label>
-        <label>From<input type="date" value={starts} onChange={e => setStarts(e.target.value)} required /></label>
-        <label>To<input type="date" value={ends} min={starts} onChange={e => setEnds(e.target.value)} required /></label>
-        <button type="submit">Grant</button>
-      </form>
-      {error && <p className="form-error" role="alert">{error}</p>}
-    </div>
+    {requests}
+    {error && <p className="form-error" role="alert">{error}</p>}
     <div className="card">
       <h2><Icon name="pin" size={20} /> Field punches</h2>
       <div className="field-form">
