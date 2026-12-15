@@ -65,7 +65,7 @@ function AttendanceLookup({ roster, attendance, dir }: { roster: Employee[], att
   const [month, setMonth] = useState(() => istToday().slice(0, 7))
   const [day, setDay] = useState(istToday)
   const [selected, setSelected] = useState('')
-  const marks = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month))
+  const marks = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month), mode !== 'month')
   const employee = selected || roster[0]?.employeeId || ''
   const inMonth = (id: string) => (attendance?.[id]?.days ?? []).filter(d => d.date.startsWith(month))
   // Months that have any attendance, plus the current one, newest first.

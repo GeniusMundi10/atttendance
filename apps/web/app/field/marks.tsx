@@ -12,18 +12,20 @@ export const monthEnd = (month: string) => { const [y, m] = month.split('-').map
 /** Last ~two months up to today, for lists that span days. */
 export const recent = (today: string) => [addDays(today, -60), today] as const
 
-export function useFieldMarks(from: string, to = from): Marks {
+const NONE: Marks = {}
+export function useFieldMarks(from: string, to = from, enabled = true): Marks {
   const { token } = useAuth()
   const path = `/api/field/marks?from=${from}&to=${to}`
   const [marks, setMarks] = useState<Marks>(() => cached<{ marks: Marks }>(path)?.marks ?? {})
   const [n, setN] = useState(0)
   useLive(['field'], () => setN(v => v + 1))
   useEffect(() => {
+    if (!enabled) return
     const c = new AbortController()
     api<{ marks: Marks }>(path, token, { signal: c.signal }).then(d => setMarks(d.marks)).catch(() => {})
     return () => c.abort()
-  }, [token, path, n])
-  return marks
+  }, [token, path, n, enabled])
+  return enabled ? marks : NONE
 }
 
 export const MARK_TEXT: Record<Kind, string> = { WFH: 'Work from home', FIELD: 'Field work' }

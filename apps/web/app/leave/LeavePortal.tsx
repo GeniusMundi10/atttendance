@@ -69,7 +69,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
   const {token}=useAuth()
   const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
-  const marks=useFieldMarks(ist(0),mine?ist(0):ist(60))
+  const marks=useFieldMarks(ist(0),ist(60),!mine)
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)

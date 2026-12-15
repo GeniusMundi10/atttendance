@@ -26,13 +26,13 @@ export async function todayPunches(token: string, signal: AbortSignal): Promise<
 export function useFieldToday(): boolean {
   const { token } = useAuth()
   const [on, setOn] = useState(() => (cached<FieldMe>('/api/field/me')?.access ?? null) !== null)
+  const [n, setN] = useState(0)
+  useLive(['field'], () => setN(v => v + 1)) // an approval flips the card without polling
   useEffect(() => {
     const c = new AbortController()
     api<FieldMe>('/api/field/me', token, { signal: c.signal }).then(m => { if (!c.signal.aborted) setOn(m.access !== null) }).catch(() => {})
-    const t = setInterval(() => api<FieldMe>('/api/field/me', token).then(m => setOn(m.access !== null)).catch(() => {}), 60000)
-    c.signal.addEventListener('abort', () => clearInterval(t))
     return () => c.abort()
-  }, [token])
+  }, [token, n])
   return on
 }
 
@@ -50,7 +50,8 @@ export function FieldCard() {
     const c = new AbortController()
     ;(async () => {
       const me = await api<FieldMe>('/api/field/me', token, { signal: c.signal })
-      const requests = (await api<{ requests: FieldRequest[] }>('/api/field/requests?scope=open', token, { signal: c.signal })).requests.filter(r => r.mine)
+      // People with no work from home option have nothing to show: one request, not three.
+      const requests = me.access || me.options.length ? (await api<{ requests: FieldRequest[] }>('/api/field/requests?scope=open', token, { signal: c.signal })).requests.filter(r => r.mine) : []
       setData({ me, requests, punches: me.access ? await todayPunches(token, c.signal) : [] })
     })().catch(() => { if (!c.signal.aborted) setData(null) })
     return () => c.abort()
