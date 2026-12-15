@@ -25,7 +25,7 @@ note (`note_required`), a date can hold only one non-rejected request
 (`date_already_requested`), and the latest decision reason is returned with each
 request so employees see why a request was rejected.
 `migrations/003_policy.sql` adds the rest of the policy: `portion` (FULL, FIRST_HALF, SECOND_HALF) for paid and
-unpaid leave (a half paid day reserves 0.5), `SHORT` leave of 1–2 hours with 8 hours a month (`short_leave_limit`),
+unpaid leave (a half paid day reserves 0.5), `SHORT` leave of 0.5–3 hours in half-hour steps with 8 hours a month (`short_leave_limit`),
 and `OPTIONAL` holiday on a restricted holiday once a calendar year, from three months after `joined_on`
 (`not_restricted_holiday`, `optional_holiday_not_yet`, `optional_holiday_used`). Unpaid leave is refused while any paid
 leave is left this month (`paid_leave_available`). The balance also returns `shortHoursLeft`, `optionalHolidayLeft` and

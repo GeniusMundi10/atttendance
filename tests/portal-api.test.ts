@@ -49,9 +49,24 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   let workDate = '', ahead = 1
   do workDate = new Date(Date.now() + 330 * 60000 + ahead++ * 86400000).toISOString().slice(0, 10)
   while ([0, 6].includes(new Date(workDate + 'T00:00:00Z').getUTCDay()))
-  const { id } = await call(employee, 'field/requests', { kind: 'WFH', workDate, note: 'Home' })
+  const { id } = await call(employee, 'field/requests', { kind: 'WFH', workDates: [workDate], note: 'Home' })
   await call(manager, `field/requests/${id}/decision`, { decision: 'APPROVE' })
   const [request] = (await call(employee, 'field/requests')).requests
-  assert.deepEqual([request.status, request.workDate], ['APPROVED', workDate])
+  assert.deepEqual([request.status, request.days], ['APPROVED', [{ date: workDate, status: 'APPROVED' }]])
+  // Several days in one application: the Admin sees it as one pending item and skips a day by name.
+  const more: string[] = []
+  for (let n = 1; more.length < 3; n++) {
+    const d = new Date(Date.now() + 330 * 60000 + (ahead + 8 + n) * 86400000).toISOString().slice(0, 10)
+    if (![0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay())) more.push(d)
+  }
+  await call(admin, `field/employees/${employee}/credits`, { kind: 'WFH', amount: 2, reference: 'Email' })
+  const batch = (await call(employee, 'field/requests', { kind: 'WFH', workDates: more, note: 'Exams' })).id
+  const queue = (await call(admin, 'field/requests?scope=pending')).requests
+  assert.deepEqual(queue.map((r: any) => [r.id, r.days.length]), [[batch, 3]])
+  assert.equal((await call(admin, 'field/days')).days.length, 61)
+  await call(admin, `field/requests/${batch}/decision`, { decision: 'APPROVE', skip: [more[1]], reason: 'Demo day' })
+  const [partly] = (await call(employee, 'field/requests?scope=open')).requests.filter((r: any) => r.id === batch)
+  assert.deepEqual([partly.status, partly.reason, partly.days.map((d: any) => d.status)], ['PARTIAL', 'Demo day', ['APPROVED', 'REJECTED', 'APPROVED']])
+  assert.deepEqual((await call(admin, 'field/requests?scope=pending')).requests, [])
   assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 2 }])
 })

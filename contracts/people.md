@@ -124,17 +124,20 @@ export type OnboardingStatus = { employeeId: string, displayName: string, starte
 | POST `:employeeId/complete` | `{}` | `OnboardingStatus`; `409 steps_incomplete` until steps 1–5 are done (Admin) |
 
 ## 6. Work from home and field work: `features/attendance` + `apps/mobile`
-Process: Management approves by email → an ADMIN switches the option on and allocates day credits → the employee applies → the reporting manager approves → on that day the employee checks in and out from the phone with location.
+Process: Management approves by email → an ADMIN switches the option on and allocates day credits → the employee applies for one or more days (today included) → the Admin approves, day by day (the reporting manager's screen comes later; the server already lets a manager decide) → on an approved day the employee checks in and out from the phone with location.
 
 Migration `004_wfh.sql`:
 - `access_employees.wfh_enabled`, `field_enabled` (default false).
 - `attendance_field_credits(id, employee_id, kind WFH|FIELD, amount <> 0, reference 1..500, granted_by, created_at)`: a ledger; negative takes credits back.
-- `attendance_field_requests(id, employee_id, kind, work_date, note, status PENDING|APPROVED|REJECTED|CANCELLED, reason, decided_by, decided_at, created_at)`; one pending or approved per employee and date.
+- `attendance_field_requests(id, employee_id, kind, work_date, note, status PENDING|APPROVED|REJECTED|CANCELLED, reason, decided_by, decided_at, created_at)`; one pending or approved per employee and date. One row per day.
+
+Migration `005_wfh_batches.sql`: `batch_id` groups the days applied for together (a single day's `batch_id` is its own `id`). Decision and cancel take the batch id.
 
 Rules:
 - 1 credit = 1 day, no expiry. Balance = ledger sum − approved requests − pending requests dated today or later.
-- Apply for tomorrow up to 60 days ahead, working days, not on a full-day leave.
-- The reporting manager (`access_manager_reports`) decides. HR/Admin of the company may too, with a reason, and may reject an approved day nobody has attended. No self-decision.
+- Apply for today up to 60 days ahead (at most 31 days in one application), working days only, not on a full-day leave. All days are accepted or none.
+- Decide by batch: APPROVE approves every pending day except those in `skip`, which are rejected; REJECT rejects every pending day. A message (`reason`) is required whenever any day is rejected, never to approve. The reporting manager (`access_manager_reports`) may decide, and HR (with MFA) or Admin of the company. They may also reject approved days nobody has attended (all, or those in `dates`). No self-decision. A rejected day returns its credit.
+- Lists: `scope=pending` (has a pending day: the Admin queue), `open` (pending, approved days still ahead, or decided in the last 48 h: the employee's list), `history` (the rest, last 90 days).
 - Switching an option off rejects its pending and future requests.
 - Only an approved request for today allows a punch. `work_type` and `attendance_field_grants` are no longer read.
 
@@ -146,10 +149,12 @@ A field punch goes through the existing `recordPunch` (ordering, 120 s check-out
 | Method path | Body | Response |
 |---|---|---|
 | GET `me` | | `FieldMe` `{access, options: [{kind, balance}], toDecide}` |
-| GET `requests` | | `{requests: FieldRequest[]}` own, direct reports, or the company for HR/Admin |
-| POST `requests` | `{kind, workDate, note}` | `{id}` |
-| POST `requests/:id/decision` | `{decision: 'APPROVE'\|'REJECT', reason?}` | `{ok}` |
-| POST `requests/:id/cancel` | `{}` | `{ok}` (own, pending) |
+| GET `marks?from=&to=` | | `{marks: {employeeId: {date: 'WFH'\|'FIELD'}}}` approved days only (max 62 days), for the house icon / WFH tag next to names; same visibility as `requests` (operator: company, manager: reports, else self) |
+| GET `days` | | `{days: DayInfo[]}` the next 60 days for the apply calendar: `open`, `off`, `holiday`, `leave` or `requested` |
+| GET `requests?scope=pending\|open\|history` | | `{requests: FieldRequest[]}` one per application (`id` = batch id, `days: [{date, status}]`, `status` incl. `PARTIAL`); own, direct reports, or the company for HR/Admin |
+| POST `requests` | `{kind, workDates: string[], note}` (`workDate` for one day also works) | `{id}` |
+| POST `requests/:id/decision` | `{decision: 'APPROVE'\|'REJECT', skip?: string[], dates?: string[], reason?}` | `{ok}` |
+| POST `requests/:id/cancel` | `{}` | `{ok}` (own; cancels the days still pending) |
 | GET `employees/:id` | | `FieldSettings` (Admin) |
 | POST `employees/:id/enabled` | `{kind, enabled}` | `FieldSettings` (Admin) |
 | POST `employees/:id/credits` | `{kind, amount, reference}` | `FieldSettings` (Admin) |
@@ -170,13 +175,16 @@ Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Andro
 | `apps/web/app/profile/Documents.tsx` | `Documents({employeeId, operator})` |
 | `apps/web/app/admin/DocumentsReview.tsx` | `DocumentsReview()` |
 | `apps/web/app/admin/ExpiringDocs.tsx` | `ExpiringDocs()`: nothing when empty |
-| `apps/web/app/field/page.tsx` | `/field` page |
-| `apps/web/app/field/FieldCard.tsx` | `FieldCard()`: Home card, nothing without an enabled option or a team request |
+| `apps/web/app/field/page.tsx` | `/field` page: check in/out, calendar apply, pending and upcoming, History |
+| `apps/web/app/field/FieldCard.tsx` | `FieldCard()`: Home card, the shared `TodayCard` on an approved day, else an apply link; nothing without an enabled option |
+| `apps/web/app/field/marks.tsx` | `useFieldMarks(from, to)`, `FieldMark` (house/pin icon on attendance record rows), `FieldTag` (superscript WFH/FIELD in People, profile, request names) |
+| `apps/web/app/field/TodayCard.tsx` | `TodayCard`: clock, state, check-in/out times and the one big button; used by Home and the field page |
+| `apps/web/app/admin/FieldQueue.tsx` | `FieldQueue({requests, onChanged})` Admin per-day decisions; `FieldHistory()` |
 | `apps/web/app/admin/FieldPunches.tsx` | `FieldPunches()` requests link and flagged review |
 | `apps/web/app/admin/FieldSettings.tsx` | `FieldSettings({employeeId})` Admin switches and credits on a person's page |
 | `apps/web/app/onboarding/OnboardingProgress.tsx` | `OnboardingProgress()`: Home bar "N of 6 done", nothing when off |
 | `apps/web/app/onboarding/page.tsx` | `/onboarding` checklist and policy accept |
-| `apps/web/app/admin/OnboardingRow.tsx` | `OnboardingRow()` for the requests strip |
+| `apps/web/app/admin/OnboardingRow.tsx` | `OnboardingRow()` on the People and access screen |
 | `apps/web/app/admin/PolicyEditor.tsx` | `PolicyEditor()` |
 
 ## 8. Employee management: `features/access`

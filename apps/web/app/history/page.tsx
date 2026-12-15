@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
-import { DayRow, corrected, worked, type EffectiveDay, type Receipt } from './DayRow'
+import { recent, useFieldMarks } from '../field/marks'
+import { DayRow, corrected, istDate, worked, type EffectiveDay, type Receipt } from './DayRow'
 
 type Filter = 'all' | 'corrected' | 'incomplete'
 
@@ -22,6 +23,7 @@ const filters: Record<Filter, (day: EffectiveDay) => boolean> = {
 export default function HistoryPage() {
   const { token, requireMfa } = useAuth()
   const [days, setDays] = useState<EffectiveDay[] | null>(null)
+  const own = Object.values(useFieldMarks(...recent(istDate(new Date().toISOString()))))[0] ?? {}
   const [punches, setPunches] = useState<Receipt[]>([])
   const [message, setMessage] = useState('')
   const [chosenMonth, setChosenMonth] = useState('')
@@ -81,7 +83,7 @@ export default function HistoryPage() {
             <span><strong>{monthLong.format(ist(key + '-15'))}</strong> ({list.length} {list.length === 1 ? 'Record' : 'Records'})</span>
             <Icon name="down" size={20} />
           </summary>
-          {shown.length === 0 ? <p className="muted empty">No matching records.</p> : shown.map(day => <DayRow key={day.date} day={day} punches={punches} />)}
+          {shown.length === 0 ? <p className="muted empty">No matching records.</p> : shown.map(day => <DayRow key={day.date} day={day} punches={punches} kind={own[day.date]} />)}
         </details>
       })}
     </>}

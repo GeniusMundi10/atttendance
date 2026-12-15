@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { AccessDeniedError, resolveAuthenticatedSubject } from '../access/access.ts'
 import { isWorkingDay } from '../schedule/schedule.ts'
-import { FIELD_DEVICE_ID, allocateCredits, applyFieldRequest, cancelFieldRequest, decideFieldRequest, fieldMe, listFieldPunches, listFieldRequests, readFieldSettings, recordFieldPunch, reviewFieldPunch, setFieldEnabled } from './field.ts'
+import { FIELD_DEVICE_ID, allocateCredits, applyFieldRequest, cancelFieldRequest, decideFieldRequest, fieldDays, fieldMarks, fieldMe, listFieldPunches, listFieldRequests, readFieldSettings, recordFieldPunch, reviewFieldPunch, setFieldEnabled } from './field.ts'
 
 const read = (path: string) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const status = (s: number, code: string) => (e: unknown) => (e as { status?: number }).status === s && (e as { code?: string }).code === code
@@ -71,8 +71,8 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     await allocateCredits(db, adminA, emp, give(2))
     assert.deepEqual((await fieldMe(db, empA)).options, [{ kind: 'WFH', balance: 2 }])
 
-    // Tomorrow onwards, working days, with a reason, only for an enabled option, not on a day of leave
-    await assert.rejects(applyFieldRequest(db, empA, ask(day(0))), status(400, 'date_out_of_window'))
+    // Today onwards, working days, with a reason, only for an enabled option, not on a day of leave
+    await assert.rejects(applyFieldRequest(db, empA, ask(day(-1))), status(400, 'date_out_of_window'))
     await assert.rejects(applyFieldRequest(db, empA, ask(day(61))), status(400, 'date_out_of_window'))
     await assert.rejects(applyFieldRequest(db, empA, ask(d1, { note: '' })), status(400, 'note_required'))
     await assert.rejects(applyFieldRequest(db, empA, ask(d1, { kind: 'FIELD' })), status(403, 'not_enabled'))
@@ -92,7 +92,6 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     await assert.rejects(decideFieldRequest(db, otherA, q1, { decision: 'APPROVE' }), AccessDeniedError)
     await assert.rejects(decideFieldRequest(db, empA, q1, { decision: 'APPROVE' }), status(403, 'self_decision_forbidden'))
     await assert.rejects(decideFieldRequest(db, bossA, q1, { decision: 'REJECT' }), status(400, 'reason_required'))
-    await assert.rejects(decideFieldRequest(db, adminA, q1, { decision: 'APPROVE' }), status(400, 'reason_required'))
     await decideFieldRequest(db, bossA, q1, { decision: 'APPROVE' })
     await assert.rejects(decideFieldRequest(db, bossA, q1, { decision: 'REJECT', reason: 'No' }), status(409, 'already_decided'))
 
@@ -157,7 +156,7 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     const recent = { from: day(-1), to: day(0) }
     // An attended day cannot be refunded
     await assert.rejects(decideFieldRequest(db, adminA, q5, { decision: 'REJECT', reason: 'x' }), status(409, 'already_attended'))
-    const allow = (id: string) => db.query(`INSERT INTO attendance_field_requests(id,employee_id,kind,work_date,note,status) VALUES ($1,$2,'FIELD',$3,'x','APPROVED')`, [randomUUID(), id, day(0)])
+    const allow = (id: string) => db.query(`INSERT INTO attendance_field_requests(id,batch_id,employee_id,kind,work_date,note,status) VALUES ($1,$1,$2,'FIELD',$3,'x','APPROVED')`, [randomUUID(), id, day(0)])
     await allow(other)
     await recordFieldPunch(db, otherA, fix({ latitude: 20 }))
     const mine = await listFieldPunches(db, empA, recent)
@@ -222,6 +221,66 @@ test('WFH and field work: credits, approval, punches, flags and review', {
       }
       assert.deepEqual((await Promise.all([inTx(db, d2), inTx(second, d3)])).sort(), ['no_credits', 'ok'])
     } finally { await second.end() }
+
+    // Several days in one application; the Admin decides day by day and approving needs no words
+    await allocateCredits(db, adminA, emp, give(8))
+    const ahead = async (from: number, n: number) => { const out: string[] = []; for (let i = from; out.length < n; i++) if (await isWorkingDay(db, emp, day(i))) out.push(day(i)); return out }
+    const [m1, m2, m3, m4, n1, n2] = await ahead(12, 6) as [string, string, string, string, string, string]
+    let sunday = ''
+    for (let i = 12; !sunday; i++) if (new Date(day(i) + 'T00:00:00Z').getUTCDay() === 0) sunday = day(i)
+    const dates = (r: { days: { date: string }[] }) => r.days.map(d => d.date)
+    const calendar = await fieldDays(db, empA)
+    assert.equal(calendar.length, 61)
+    assert.equal(calendar.find(d => d.date === sunday)?.state, 'off')
+    assert.equal(calendar.find(d => d.date === m1)?.state, 'open')
+    const credits = await balance()
+    await assert.rejects(applyFieldRequest(db, empA, { kind: 'WFH', workDates: [], note: 'x' }), status(400, 'invalid_request'))
+    await assert.rejects(applyFieldRequest(db, empA, { kind: 'WFH', workDates: [m1, sunday], note: 'x' }), status(400, 'not_working_day'))
+    await assert.rejects(applyFieldRequest(db, empA, { kind: 'WFH', workDates: [m1, day(61)], note: 'x' }), status(400, 'date_out_of_window'))
+    assert.equal(await balance(), credits)
+    const batch = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [m4, m1, m2, m3, m2], note: 'Exams' })).id
+    assert.equal(await balance(), credits - 4)
+    assert.equal((await fieldDays(db, empA)).find(d => d.date === m1)?.state, 'requested')
+    await assert.rejects(applyFieldRequest(db, empA, { kind: 'WFH', workDates: [m3, n1], note: 'x' }), status(409, 'date_already_requested'))
+    const waiting = (await listFieldRequests(db, empA)).find(r => r.id === batch)!
+    assert.deepEqual([waiting.status, dates(waiting)], ['PENDING', [m1, m2, m3, m4]])
+    assert.equal((await listFieldRequests(db, adminA, 'pending')).find(r => r.id === batch)?.canDecide, true)
+    assert.equal((await listFieldRequests(db, empA, 'history')).some(r => r.id === batch), false)
+    await assert.rejects(listFieldRequests(db, empA, 'all' as 'open'), status(400, 'invalid_request'))
+    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [m3] }), status(400, 'reason_required'))
+    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [n1] }), status(400, 'invalid_request'))
+    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [m1, m2, m3, m4] }), status(400, 'invalid_request'))
+    await decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [m3], reason: 'Team demo that day' })
+    const decided = (await listFieldRequests(db, empA)).find(r => r.id === batch)!
+    assert.deepEqual([decided.status, decided.reason, decided.days.map(d => d.status)], ['PARTIAL', 'Team demo that day', ['APPROVED', 'APPROVED', 'REJECTED', 'APPROVED']])
+    assert.equal(await balance(), credits - 3)
+    assert.equal((await listFieldRequests(db, adminA, 'pending')).some(r => r.id === batch), false)
+    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE' }), status(409, 'already_decided'))
+    // The Admin may take back one approved day; the rest stay
+    await decideFieldRequest(db, adminA, batch, { decision: 'REJECT', dates: [m4], reason: 'Plans changed' })
+    assert.deepEqual((await listFieldRequests(db, empA)).find(r => r.id === batch)!.days.map(d => d.status), ['APPROVED', 'APPROVED', 'REJECTED', 'REJECTED'])
+    assert.equal(await balance(), credits - 2)
+    // Once its days and decision are old, it moves to History
+    await db.query("UPDATE attendance_field_requests SET work_date = work_date - 40, decided_at = now() - interval '5 days' WHERE batch_id = $1", [batch])
+    assert.equal((await listFieldRequests(db, empA)).some(r => r.id === batch), false)
+    assert.equal((await listFieldRequests(db, empA, 'history')).some(r => r.id === batch), true)
+    // Reject all, and cancel all
+    const two = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [n1, n2], note: 'Trip' })).id
+    await assert.rejects(decideFieldRequest(db, adminA, two, { decision: 'REJECT' }), status(400, 'reason_required'))
+    await decideFieldRequest(db, adminA, two, { decision: 'REJECT', reason: 'Busy week' })
+    assert.equal((await listFieldRequests(db, empA)).find(r => r.id === two)!.status, 'REJECTED')
+    assert.equal(await balance(), credits - 2)
+    const three = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [n1, n2], note: 'Trip' })).id
+    await cancelFieldRequest(db, empA, three)
+    assert.equal((await listFieldRequests(db, empA)).some(r => r.id === three), false)
+    assert.equal(await balance(), credits - 2)
+
+    // Badge data: approved days only, an operator sees the company, an employee only themselves.
+    const four = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [n1], note: 'Marks' })).id
+    assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), {})
+    await decideFieldRequest(db, adminA, four, { decision: 'APPROVE' })
+    assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), { [empA.employeeId]: { [n1]: 'WFH' } })
+    assert.deepEqual(await fieldMarks(db, empA, { from: n1 }), { [empA.employeeId]: { [n1]: 'WFH' } })
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()

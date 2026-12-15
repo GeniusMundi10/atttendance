@@ -1,15 +1,17 @@
 'use client'
-// PURPOSE: Home card for work from home and field work: today's check-in, applying, or requests waiting for this manager.
+// PURPOSE: Home card for work from home and field work: on an approved day the check-in or check-out itself, otherwise a link to apply.
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Icon, api, useAuth, useLive } from '../AppShell'
+import { Icon, api, cached, useAuth, useLive } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
+import { KINDS_TEXT, istToday } from './requests'
+import { useFieldPunch } from './usePunch'
+import { TodayCard, nextAction, type DayPunch } from './TodayCard'
 import './field.css'
-import type { FieldMe } from '../../../../features/attendance/field.ts'
+import type { FieldMe, FieldRequest } from '../../../../features/attendance/field.ts'
 
-export const KIND_LABELS = { WFH: 'Work from home', FIELD: 'Field work' }
-
-export type DayPunch = { action: 'IN' | 'OUT', recordedAt: string }
+export const KIND_LABELS = KINDS_TEXT
+export { nextAction, type DayPunch }
 
 /** Today's punches (IST) from any source (kiosk or app), oldest first. */
 export async function todayPunches(token: string, signal: AbortSignal): Promise<DayPunch[]> {
@@ -19,29 +21,54 @@ export async function todayPunches(token: string, signal: AbortSignal): Promise<
   const today = istDay(new Date())
   return punches.filter(p => istDay(p.recordedAt) === today).sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))
 }
-/** Same rule as the server: a check-in from an earlier IST day no longer needs a check-out. */
-export const nextAction = (punches: DayPunch[]): 'IN' | 'OUT' => punches.at(-1)?.action === 'IN' ? 'OUT' : 'IN'
+
+/** True when today is an approved work from home / field day, so Home can leave out the kiosk line. */
+export function useFieldToday(): boolean {
+  const { token } = useAuth()
+  const [on, setOn] = useState(() => (cached<FieldMe>('/api/field/me')?.access ?? null) !== null)
+  useEffect(() => {
+    const c = new AbortController()
+    api<FieldMe>('/api/field/me', token, { signal: c.signal }).then(m => { if (!c.signal.aborted) setOn(m.access !== null) }).catch(() => {})
+    const t = setInterval(() => api<FieldMe>('/api/field/me', token).then(m => setOn(m.access !== null)).catch(() => {}), 60000)
+    c.signal.addEventListener('abort', () => clearInterval(t))
+    return () => c.abort()
+  }, [token])
+  return on
+}
+
+type Loaded = { me: FieldMe, requests: FieldRequest[], punches: DayPunch[] }
 
 export function FieldCard() {
   const { token } = useAuth()
-  const [card, setCard] = useState<{ title: string, line: string } | null>(null)
+  const [data, setData] = useState<Loaded | null>(null)
   const [n, setN] = useState(0)
-  useOnRefresh(() => setN(v => v + 1))
-  useLive(['field'], () => setN(v => v + 1))
+  const reload = () => setN(v => v + 1)
+  const check = useFieldPunch(reload)
+  useOnRefresh(reload)
+  useLive(['field', 'punch'], reload)
   useEffect(() => {
     const c = new AbortController()
     ;(async () => {
       const me = await api<FieldMe>('/api/field/me', token, { signal: c.signal })
-      const team = me.toDecide ? `${me.toDecide} team ${me.toDecide === 1 ? 'request' : 'requests'} to decide` : ''
-      if (me.access) return setCard({ title: `${KIND_LABELS[me.access]} today`, line: nextAction(await todayPunches(token, c.signal)) === 'IN' ? 'Check in here' : 'Check out here' })
-      if (team) return setCard({ title: 'Work from home & field work', line: team })
-      setCard(me.options.length ? { title: me.options.map(o => KIND_LABELS[o.kind]).join(' & '), line: me.options.map(o => `${o.balance} ${o.balance === 1 ? 'credit' : 'credits'}`).join(' · ') + ' · Apply' } : null)
-    })().catch(() => { if (!c.signal.aborted) setCard(null) })
+      const requests = (await api<{ requests: FieldRequest[] }>('/api/field/requests?scope=open', token, { signal: c.signal })).requests.filter(r => r.mine)
+      setData({ me, requests, punches: me.access ? await todayPunches(token, c.signal) : [] })
+    })().catch(() => { if (!c.signal.aborted) setData(null) })
     return () => c.abort()
   }, [token, n])
+  if (!data) return null
+  const { me, requests, punches } = data
+  const today = istToday()
+
+  if (me.access) {
+    const approver = requests.find(r => r.days.some(d => d.date === today && d.status === 'APPROVED'))?.decidedBy ?? ''
+    return <TodayCard kind={me.access} punches={punches} approvedBy={approver} check={check} />
+  }
+  const waiting = requests.some(r => r.days.some(d => d.date === today && d.status === 'PENDING'))
+  const card = waiting ? { title: 'Work from home & field work', line: 'Waiting for admin approval' }
+    : me.options.length ? { title: me.options.map(o => KIND_LABELS[o.kind]).join(' & '), line: me.options.map(o => `${o.balance} ${o.balance === 1 ? 'day' : 'days'} left`).join(' · ') + ' · Apply' } : null
   if (!card) return null
   return <Link href="/field" className="card quick-link">
-    <Icon name="pin" size={24} />
+    <Icon name="home" size={24} />
     <span><strong>{card.title}</strong><br />{card.line}</span>
     <Icon name="chevron" size={18} />
   </Link>

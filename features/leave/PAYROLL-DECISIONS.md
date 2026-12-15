@@ -8,7 +8,7 @@
    corrected times. Late means check-in after 9:30 plus the shift's 10-minute grace.
 2. **Full and half day:** 9 h full, 4.5 h half. A day with 4.5–9 h is present and counts as a short-hours day; under
    4.5 h is a half day (0.5 absent). A day with only one punch is absent until a correction is approved.
-3. **Short leave:** 8 hours a month (four 2-hour short leaves), at most 2 hours at a time; resets monthly, no carry
+3. **Short leave:** 8 hours a month, in half-hour steps from 0.5 up to 3 hours at a time (employees pick 1, 1.5, 2, 3 or a custom length; `005_short_leave_halves.sql`); resets monthly, no carry
    forward. It always adds to worked time. It moves the late threshold only when it starts at or before the shift start;
    a mid-day or evening short leave does not (older requests with no start time keep the old behaviour). No pay deduction of its own.
 4. **Optional holiday:** one a calendar year, on a restricted holiday, available after three months of service

@@ -6,7 +6,7 @@ import { ApiError, Icon, api, cached, useAuth, useLive } from './AppShell'
 import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
 import { useOnRefresh } from './PullToRefresh'
-import { FieldCard } from './field/FieldCard'
+import { FieldCard, useFieldToday } from './field/FieldCard'
 import { OnboardingProgress } from './onboarding/OnboardingProgress'
 
 type Receipt = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
@@ -191,6 +191,8 @@ export function Home() {
   const last = todays.at(-1)
   const onDuty = last?.action === 'IN'
   const firstName = faceStatus?.displayName.split(' ')[0] ?? ''
+  // The day's card follows the work type: a work from home day shows only the work from home card (check in, on duty, checked out).
+  const fieldToday = useFieldToday()
 
   return <section className="home">
     <header className="hello">
@@ -204,7 +206,7 @@ export function Home() {
     {(message || historyError) && <p className="form-error" role="alert">{message || historyError}</p>}
 
     <OnboardingProgress />
-    <div className={'card today-card' + (onDuty ? ' on' : '')} aria-live="polite">
+    {!fieldToday && <div className={'card today-card' + (onDuty ? ' on' : '')} aria-live="polite">
       {onDuty && <><DutyStreams /><span className="duty-shade" aria-hidden="true" /></>}
       <span className="icon-tile clock-tile"><AnalogClock /></span>
       <div>
@@ -214,7 +216,7 @@ export function Home() {
           : onDuty ? <><strong className="duty-title">On Duty<span className="sr-only">, checked in at {clock.format(new Date(last.recordedAt))}</span></strong><p>Worked {duration(now - Date.parse((firstIn ?? last).recordedAt))} today</p></>
           : <><strong><span className="check" aria-hidden="true" />Checked out at {clock.format(new Date(last.recordedAt))}</strong><p>Total worked today: {duration(Date.parse(last.recordedAt) - Date.parse((firstIn ?? last).recordedAt))}</p></>}
       </div>
-    </div>
+    </div>}
     <FieldCard />
 
     {faceStatus && !faceStatus.registered && <div className="card setup">

@@ -1,6 +1,8 @@
 'use client'
 // PURPOSE: One attendance day as an expandable row (check-in, check-out, worked, original kiosk punches); shared by History and Admin.
 import { Icon } from '../AppShell'
+import { FieldIcon, FieldMark, MARK_TEXT } from '../field/marks'
+import type { Kind } from '../../../../features/attendance/field.ts'
 import { clock, duration } from '../Home'
 
 export type EffectiveTime = { recordedAt: string, source: 'PUNCH' | 'APPROVED_CORRECTION' }
@@ -19,7 +21,8 @@ const time = (value: EffectiveTime | null) => value ? clock.format(new Date(valu
  * `name` swaps the date tile for the employee (Admin's one-day view). `punches` may span many days; only this day's are shown.
  * `slim` puts the day on one line (Admin lists); labels stay for screen readers.
  */
-export function DayRow({ day, punches, name, slim = false }: { day: EffectiveDay, punches: Receipt[], name?: string, slim?: boolean }) {
+export function DayRow({ day, punches, name, slim = false, kind }: { day: EffectiveDay, punches: Receipt[], name?: string, slim?: boolean, kind?: Kind }) {
+  const mark = <FieldMark kind={kind} />
   const dayPunches = punches.filter(p => istDate(p.recordedAt) === day.date).sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))
   const hours = day.in && day.out ? duration(worked(day)) : '—'
   return <details className={'day-row' + (slim ? ' slim' : '')}>
@@ -30,10 +33,10 @@ export function DayRow({ day, punches, name, slim = false }: { day: EffectiveDay
         <i className="punch-icon in"><Icon name="checkin" size={13} /></i><span className="sr-only">Check-in</span>{time(day.in)}
         <i className="punch-icon out"><Icon name="logout" size={13} /></i><span className="sr-only">Check-out</span>{time(day.out)}
       </span>
-      <b className={'slim-hours' + (corrected(day) ? ' corrected' : '')} title={corrected(day) ? 'Corrected' : undefined}>{hours}</b>
+      <b className={'slim-hours' + (corrected(day) ? ' corrected' : '') + (kind ? ' wf' + (kind === 'FIELD' ? ' fd' : '') : '')} title={corrected(day) ? 'Corrected' : kind ? MARK_TEXT[kind] : undefined}>{kind && <FieldIcon kind={kind} />}{hours}</b>
     </summary> : <summary>
       {name ? <span className="date-tile name-tile"><strong>{name[0]!.toUpperCase()}</strong><span>{name.split(' ')[0]}</span></span>
-        : <span className="date-tile"><span>{weekday.format(ist(day.date))}</span><strong>{dayNum.format(ist(day.date))}</strong><span>{monthOnly.format(ist(day.date))}</span></span>}
+        : <span className="date-tile"><span>{weekday.format(ist(day.date))}</span><strong>{dayNum.format(ist(day.date))}</strong><span>{monthOnly.format(ist(day.date))}</span>{mark}</span>}
       <span className="times">
         <span><i className="punch-icon in"><Icon name="checkin" size={16} /></i><span><b>Check-in</b>{time(day.in)}</span></span>
         <span><i className="punch-icon out"><Icon name="logout" size={16} /></i><span><b>Check-out</b>{time(day.out)}</span></span>
@@ -42,10 +45,10 @@ export function DayRow({ day, punches, name, slim = false }: { day: EffectiveDay
       <Icon name="down" size={18} />
     </summary>}
     <div className="kiosk-punches">
-      <p><Icon name="kiosk" size={18} />Original kiosk punches ({dayPunches.length})</p>
-      {dayPunches.length === 0 ? <p className="muted">No kiosk punches this day.</p> : <ul>{dayPunches.map(p => <li key={p.punchId}>
+      <p><Icon name={kind ? 'home' : 'kiosk'} size={18} />{kind ? `Original punches · ${MARK_TEXT[kind]}` : 'Original kiosk punches'} ({dayPunches.length})</p>
+      {dayPunches.length === 0 ? <p className="muted">{kind ? 'No punches this day.' : 'No kiosk punches this day.'}</p> : <ul>{dayPunches.map(p => <li key={p.punchId}>
         <i className={'punch-icon ' + (p.action === 'IN' ? 'in' : 'out')}><Icon name={p.action === 'IN' ? 'checkin' : 'logout'} size={14} /></i>
-        <span><b>{p.action === 'IN' ? 'Check-in' : 'Check-out'}</b> · Kiosk</span>
+        <span><b>{p.action === 'IN' ? 'Check-in' : 'Check-out'}</b>{kind ? '' : ' · Kiosk'}</span>
         <span>{clock.format(new Date(p.recordedAt))}</span>
       </li>)}</ul>}
     </div>

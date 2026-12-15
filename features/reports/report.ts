@@ -100,7 +100,7 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
   const ids = people.map(p => p.id)
   const effective = await listEffectiveDaysByEmployee(client, ids, { from, to })
   const leave = (await client.query<{ employee_id: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
-    `SELECT employee_id, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
+    `SELECT employee_id, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours::float8 AS short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
       WHERE status = 'APPROVED' AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
   const out: MonthReport[] = []
   for (const p of people) {

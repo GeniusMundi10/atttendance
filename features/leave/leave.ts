@@ -1,5 +1,5 @@
 // PURPOSE: Apply for and decide leave under the Attendance & Leave Policy: one paid day a month (full or half),
-// unpaid leave only once it is used, short leave (8 h a month, 2 h at a time) and one optional holiday a year.
+// unpaid leave only once it is used, short leave (8 h a month, half-hour steps up to 3 h at a time) and one optional holiday a year.
 import { randomUUID } from 'node:crypto'
 import { AccessDeniedError, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts'
 import { confirmUpload, signDownload, signUpload } from '../../platform/storage.ts'
@@ -17,7 +17,7 @@ export type LeavePortion = 'FULL'|'FIRST_HALF'|'SECOND_HALF'
 export type LeaveBalance = {month:string,credit:number,available:number,reserved:number,used:number,
   shortHoursLeft:number,optionalHolidayLeft:number,optionalHolidayFrom:string|null}
 /** Short leave allowance per calendar month and the most one request may take. */
-export const SHORT_LEAVE_MONTH_HOURS=8, SHORT_LEAVE_MAX_HOURS=2
+export const SHORT_LEAVE_MONTH_HOURS=8, SHORT_LEAVE_MAX_HOURS=3
 export type LeaveRequest = {
   id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,portion:LeavePortion,shortHours:number|null,status:LeaveStatus,
   batchId:string|null,shortStart:string|null,hasAttachment:boolean,note:string,decisionReason:string,createdAt:string,updatedAt:string,canDecide:boolean,canOverride:boolean
@@ -52,7 +52,7 @@ function balance(monthStart:string, row?:{credit:unknown,reserved:unknown,used:u
 const days=(portion:LeavePortion)=>portion==='FULL'?1:0.5
 /** Short-leave hours already requested (pending or approved) in the month of `day`. */
 async function shortHoursTaken(client:QueryClient,employeeId:string,day:string):Promise<number> {
-  const r=await client.query<{h:number}>(`SELECT COALESCE(sum(short_hours),0)::int AS h FROM leave_requests
+  const r=await client.query<{h:number}>(`SELECT COALESCE(sum(short_hours),0)::float8 AS h FROM leave_requests
     WHERE employee_id=$1 AND leave_type='SHORT' AND status<>'REJECTED' AND month_start=date_trunc('month',$2::date)::date`,[employeeId,day])
   return r.rows[0]!.h
 }
@@ -86,7 +86,7 @@ const minutes=(hhmm:string)=>Number(hhmm.slice(0,2))*60+Number(hhmm.slice(3,5))
 /**
  * Every kind follows the same date window (tomorrow … 60 days ahead) and approval flow. Only PAID touches the balance
  * (a half day reserves 0.5, in the work date's month); UNPAID needs that month's paid day used or reserved and may
- * span a range of working days (one row per day, sharing a batch_id); SHORT takes 1–2 hours of the month's 8 inside
+ * span a range of working days (one row per day, sharing a batch_id); SHORT takes 0.5–3 hours (half-hour steps) of the month's 8 inside
  * the shift from `shortStart`; OPTIONAL needs a restricted holiday, three months of service and is once a calendar year.
  */
 export async function applyForPaidLeave(client:QueryClient,actor:Actor,input:{workDate:unknown,toDate?:unknown,note?:unknown,leaveType?:unknown,portion?:unknown,shortHours?:unknown,shortStart?:unknown}):Promise<{id:string,batchId:string|null,days:string[]}> {
@@ -106,7 +106,7 @@ export async function applyForPaidLeave(client:QueryClient,actor:Actor,input:{wo
     if (Math.round((Date.parse(toDate)-Date.parse(workDate))/86400000)+1>LEAVE_RANGE_MAX_DAYS) throw new LeaveError('range_too_long')
   }
   const shortHours=leaveType==='SHORT'?input.shortHours:null
-  if (leaveType==='SHORT' && (typeof shortHours!=='number' || !Number.isInteger(shortHours) || shortHours<1 || shortHours>SHORT_LEAVE_MAX_HOURS)) throw new LeaveError('invalid_short_hours')
+  if (leaveType==='SHORT' && (typeof shortHours!=='number' || !Number.isInteger(shortHours*2) || shortHours<0.5 || shortHours>SHORT_LEAVE_MAX_HOURS)) throw new LeaveError('invalid_short_hours')
   const shortStart=leaveType==='SHORT'?input.shortStart:null
   if (leaveType==='SHORT' && (typeof shortStart!=='string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(shortStart))) throw new LeaveError('invalid_short_start')
   if (!requestNote) throw new LeaveError('note_required')
@@ -268,7 +268,7 @@ export async function listLeaveRequests(client:QueryClient,actor:Actor):Promise<
     id:string,employee_id:string,display_name:string,work_date:string,leave_type:LeaveType,portion:LeavePortion,short_hours:number|null,status:LeaveStatus,
     batch_id:string|null,short_start:string|null,has_attachment:boolean,note:string,decision_reason:string|null,created_at:string,updated_at:string,can_decide:boolean,can_override:boolean
   }>(`SELECT q.id,q.employee_id,e.display_name,
-      to_char(q.work_date,'YYYY-MM-DD') AS work_date,q.leave_type,q.portion,q.short_hours,q.status,q.batch_id,to_char(q.short_start,'HH24:MI') AS short_start,(q.attachment_path IS NOT NULL) AS has_attachment,q.note,d.reason AS decision_reason,
+      to_char(q.work_date,'YYYY-MM-DD') AS work_date,q.leave_type,q.portion,q.short_hours::float8 AS short_hours,q.status,q.batch_id,to_char(q.short_start,'HH24:MI') AS short_start,(q.attachment_path IS NOT NULL) AS has_attachment,q.note,d.reason AS decision_reason,
       to_char(q.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
       to_char(q.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at,
       (q.employee_id<>$1 AND q.status='PENDING' AND (op.employee_id IS NOT NULL OR mr.manager_id IS NOT NULL)) AS can_decide,

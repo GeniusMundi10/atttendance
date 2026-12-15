@@ -8,7 +8,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 
 - **Kiosk punch:** the kiosk app → `/api/kiosk/*` (`platform/api.ts`) → `features/biometrics/server.ts` checks the device and face → `features/attendance/attendance.ts` commits punch, audit and outbox row → `platform/whatsapp.ts` sends the message.
 - **Portal and phone app:** `apps/web/app/*` → `api()` in `apps/web/app/AppShell.tsx` → `/api/*` → the feature's HTTP module → its module → PostgreSQL. `apps/mobile` is a shell around the same portal that adds location.
-- **Work from home / field work:** Admin records management's approval and adds day credits → employee applies → reporting manager approves → check in and out on that day only.
+- **Work from home / field work:** Admin records management's approval and adds day credits → employee applies for one or more days → Admin approves day by day (a manager screen comes later) → check in and out on those days only.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
 ## Contracts
@@ -64,7 +64,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Monthly report and deductions | `features/reports/report.ts`, `features/reports/http.ts`, `apps/web/app/report/page.tsx`, `features/reports/report.test.ts` |
 | Employee documents | `features/documents/documents.ts`, `features/documents/http.ts`, `apps/web/app/profile/Documents.tsx`, `apps/web/app/admin/DocumentsReview.tsx`, `features/documents/documents.test.ts` |
 | Onboarding | `features/onboarding/onboarding.ts`, `features/onboarding/http.ts`, `apps/web/app/onboarding/page.tsx`, `apps/web/app/admin/OnboardingRow.tsx`, `apps/web/app/admin/PolicyEditor.tsx` |
-| Work from home and field work | `features/attendance/migrations/`, `features/attendance/field.ts`, `features/attendance/http.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java`, `features/attendance/field.test.ts`, `tests/portal-api.test.ts` |
+| Work from home and field work | `features/attendance/migrations/`, `features/attendance/field.ts`, `features/attendance/http.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/TodayCard.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/field/DayPicker.tsx`, `apps/web/app/field/requests.tsx`, `apps/web/app/field/usePunch.ts`, `apps/web/app/admin/FieldQueue.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java`, `features/attendance/field.test.ts`, `tests/portal-api.test.ts` |
 | WhatsApp messages | `platform/whatsapp.ts`, `scripts/schedule-whatsapp.sql`, `tests/whatsapp.test.ts` |
 | Live screen updates | `features/live/migrations/`, `apps/web/app/AppShell.tsx`, `features/live/live.test.ts` |
 | Admin home | `apps/web/app/admin/page.tsx`, `apps/web/app/admin/digest.ts`, `tests/digest.test.ts` |
@@ -94,7 +94,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - HR and Admin see and change only their own company.
 - Original punches are never edited; corrections sit on top. Suspicious field punches are flagged, not deleted.
 - Employees never see late grace.
-- Only an ADMIN adds work from home / field work credits, against a management approval. A punch from the phone needs an approved request for that day.
+- Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. Requests list pending first; decided ones sit behind History.
 - An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
 - Never log credentials or biometric data. Keep the template encryption key.
 
@@ -108,7 +108,7 @@ Employees, sign-up, companies, roles, site assignments, profiles.
 ### features/attendance
 
 The authoritative punch transaction, receipts, and work from home / field work (credits, approval, punches).
-`attendance.ts` · `field.ts` · `http.ts` · `run-tests.mjs`. Credit and request tables: `migrations/004_wfh.sql`.
+`attendance.ts` · `field.ts` · `http.ts` · `run-tests.mjs`. Credit and request tables: `migrations/004_wfh.sql` and `migrations/005_wfh_batches.sql`.
 
 ### features/biometrics
 
@@ -170,9 +170,9 @@ Next.js employee and admin portal. `next.config.mjs`
 - Shell: `layout.tsx` · `page.tsx` · `AppShell.tsx` · `Home.tsx` · `brand.ts` · `dates.ts`
 - Parts: `Avatar.tsx` · `DutyStreams.tsx` · `PullHint.tsx` · `PullToRefresh.tsx` · `ResetRequest.tsx` · `SecondFactor.tsx` · `Toast.tsx`
 - Pages: `corrections/page.tsx` · `history/page.tsx` · `history/DayRow.tsx` · `leave/page.tsx` · `leave/LeavePortal.tsx` · `profile/page.tsx` · `profile/Documents.tsx` · `report/page.tsx` · `schedule/page.tsx` · `schedule/SchedulePortal.tsx` · `settings/page.tsx`
-- Field and onboarding: `field/page.tsx` · `field/FieldCard.tsx` · `onboarding/page.tsx` · `onboarding/OnboardingProgress.tsx`
+- Field and onboarding: `field/page.tsx` · `field/FieldCard.tsx` · `field/TodayCard.tsx` · `field/marks.tsx` · `field/DayPicker.tsx` · `field/requests.tsx` · `field/usePunch.ts` · `onboarding/page.tsx` · `onboarding/OnboardingProgress.tsx`
 - Password reset: `reset-password/page.tsx` · `reset-password/recovery.ts`
-- Admin: `admin/page.tsx` · `admin/employee/page.tsx` · `admin/digest.ts` · `admin/people-types.ts` · `admin/Birthdays.tsx` · `admin/DocumentsReview.tsx` · `admin/ExpiringDocs.tsx` · `admin/FieldPunches.tsx` · `admin/FieldSettings.tsx` · `admin/OnboardingRow.tsx` · `admin/PeopleList.tsx` · `admin/PolicyEditor.tsx`
+- Admin: `admin/page.tsx` · `admin/employee/page.tsx` · `admin/digest.ts` · `admin/people-types.ts` · `admin/Birthdays.tsx` · `admin/DocumentsReview.tsx` · `admin/Cards.tsx` · `admin/ExpiringDocs.tsx` · `admin/FieldQueue.tsx` · `admin/FieldPunches.tsx` · `admin/FieldSettings.tsx` · `admin/OnboardingRow.tsx` · `admin/PeopleList.tsx` · `admin/PolicyEditor.tsx`
 - API: `api/[...path]/route.ts` · `api/internal/whatsapp/route.ts` · `api/leave/balance/route.ts` · `api/leave/requests/route.ts` · `api/leave/requests/[id]/decision/route.ts` · `api/leave/requests/[id]/attachment/route.ts` · `api/leave/requests/[id]/attachment/confirm/route.ts`
 
 ### apps/android/app/src/main/java/com/elt/attendance/kiosk
