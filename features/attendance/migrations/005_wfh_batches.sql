@@ -3,4 +3,6 @@
 ALTER TABLE attendance_field_requests ADD COLUMN batch_id uuid;
 UPDATE attendance_field_requests SET batch_id = id;
 ALTER TABLE attendance_field_requests ALTER COLUMN batch_id SET NOT NULL;
+-- Code from before this change inserts one row per request without a batch; the default keeps that working while it is still deployed.
+ALTER TABLE attendance_field_requests ALTER COLUMN batch_id SET DEFAULT gen_random_uuid();
 CREATE INDEX attendance_field_requests_batch ON attendance_field_requests (batch_id);
