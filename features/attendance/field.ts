@@ -26,7 +26,7 @@ export interface FieldRequest {
   id: string; employeeId: string; displayName: string; kind: Kind; note: string; days: FieldDay[]
   status: RequestStatus; reason: string; decidedBy: string; mine: boolean; canDecide: boolean
 }
-export type RequestScope = 'pending' | 'open' | 'history'
+export type RequestScope = 'pending' | 'open' | 'history' | 'decided'
 /** What a calendar needs per day: 'open' can be requested. */
 export interface DayInfo { date: string; state: 'open' | 'off' | 'holiday' | 'leave' | 'requested' }
 export interface FieldMe { access: Kind | null; options: { kind: Kind; balance: number }[]; toDecide: number }
@@ -328,7 +328,7 @@ const worstOf = (days: FieldDay[]): RequestStatus => {
  * decided in the last two days. 'history': the rest, from the last 90 days. Pending first, then by date.
  */
 export async function listFieldRequests(db: QueryClient, actor: Actor, scope: RequestScope = 'open'): Promise<FieldRequest[]> {
-  if (scope !== 'pending' && scope !== 'open' && scope !== 'history') throw invalid()
+  if (scope !== 'pending' && scope !== 'open' && scope !== 'history' && scope !== 'decided') throw invalid()
   const me = await self(db, actor)
   const operator = me.operatorRole === 'ADMIN' || (me.operatorRole === 'HR' && actor.aal === 'aal2')
   const today = await istToday(db)
@@ -340,7 +340,8 @@ export async function listFieldRequests(db: QueryClient, actor: Actor, scope: Re
        LEFT JOIN access_manager_reports m ON m.manager_id = $1 AND m.report_id = q.employee_id AND m.active
       WHERE (q.employee_id = $1 OR m.manager_id IS NOT NULL OR ($2 AND e.company = access_company_of($1)))
         AND (q.status = 'PENDING' OR q.work_date >= $4::date - 90)
-      ORDER BY q.work_date, q.created_at LIMIT 1500`, [me.employeeId, operator, DECISION_STAYS_HOURS, today])
+        AND ($5 <> 'pending' OR q.batch_id IN (SELECT batch_id FROM attendance_field_requests WHERE status = 'PENDING'))
+      ORDER BY q.work_date DESC, q.created_at LIMIT 1500`, [me.employeeId, operator, DECISION_STAYS_HOURS, today, scope])
   const batches = new Map<string, { row: Record<string, unknown>, days: FieldDay[], fresh: boolean, reason: string, by: string }>()
   for (const x of r.rows) {
     const key = String(x.batch_id)
@@ -352,6 +353,7 @@ export async function listFieldRequests(db: QueryClient, actor: Actor, scope: Re
     batches.set(key, b)
   }
   const out = [...batches.entries()].map(([id, { row, days, fresh, reason, by }]): FieldRequest & { _open: boolean } => {
+    days.sort((x, y) => x.date.localeCompare(y.date)) // the query is newest first, a request reads oldest first
     const mine = row.employee_id === me.employeeId, status = worstOf(days)
     const ahead = days.some(d => d.status === 'APPROVED' && d.date >= today)
     return {
@@ -359,8 +361,8 @@ export async function listFieldRequests(db: QueryClient, actor: Actor, scope: Re
       days, status, reason, decidedBy: by, mine, canDecide: !mine && (status === 'PENDING' || (operator && ahead)),
       _open: status === 'PENDING' || ahead || fresh,
     }
-  }).filter(b => scope === 'pending' ? b.status === 'PENDING' : scope === 'open' ? b._open : !b._open)
-    .sort((a, b) => scope === 'history' ? b.days[0]!.date.localeCompare(a.days[0]!.date) : Number(b.status === 'PENDING') - Number(a.status === 'PENDING') || a.days[0]!.date.localeCompare(b.days[0]!.date))
+  }).filter(b => scope === 'pending' ? b.status === 'PENDING' : scope === 'open' ? b._open : scope === 'decided' ? b.status !== 'PENDING' : !b._open)
+    .sort((a, b) => scope === 'history' || scope === 'decided' ? b.days[0]!.date.localeCompare(a.days[0]!.date) : Number(b.status === 'PENDING') - Number(a.status === 'PENDING') || a.days[0]!.date.localeCompare(b.days[0]!.date))
   return out.map(({ _open, ...request }) => request).slice(0, 300)
 }
 

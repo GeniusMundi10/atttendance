@@ -137,7 +137,7 @@ Rules:
 - 1 credit = 1 day, no expiry. Balance = ledger sum − approved requests − pending requests dated today or later.
 - Apply for today up to 60 days ahead (at most 31 days in one application), working days only, not on a full-day leave. All days are accepted or none.
 - Decide by batch: APPROVE approves every pending day except those in `skip`, which are rejected; REJECT rejects every pending day. A message (`reason`) is required whenever any day is rejected, never to approve. The reporting manager (`access_manager_reports`) may decide, and HR (with MFA) or Admin of the company. They may also reject approved days nobody has attended (all, or those in `dates`). No self-decision. A rejected day returns its credit.
-- Lists: `scope=pending` (has a pending day: the Admin queue), `open` (pending, approved days still ahead, or decided in the last 48 h: the employee's list), `history` (the rest, last 90 days).
+- Lists: `scope=pending` (has a pending day: the Admin queue), `open` (pending, approved days still ahead, or decided in the last 48 h: the employee's list), `history` (the rest, last 90 days), `decided` (every request with no pending day, last 90 days: the Admin History screen, so an approved request with days still ahead stays findable).
 - Switching an option off rejects its pending and future requests.
 - Only an approved request for today allows a punch. `work_type` and `attendance_field_grants` are no longer read.
 
@@ -151,7 +151,7 @@ A field punch goes through the existing `recordPunch` (ordering, 120 s check-out
 | GET `me` | | `FieldMe` `{access, options: [{kind, balance}], toDecide}` |
 | GET `marks?from=&to=` | | `{marks: {employeeId: {date: 'WFH'\|'FIELD'}}}` approved days only (max 62 days), for the house icon / WFH tag next to names; same visibility as `requests` (operator: company, manager: reports, else self) |
 | GET `days` | | `{days: DayInfo[]}` the next 60 days for the apply calendar: `open`, `off`, `holiday`, `leave` or `requested` |
-| GET `requests?scope=pending\|open\|history` | | `{requests: FieldRequest[]}` one per application (`id` = batch id, `days: [{date, status}]`, `status` incl. `PARTIAL`); own, direct reports, or the company for HR/Admin |
+| GET `requests?scope=pending\|open\|history\|decided` | | `{requests: FieldRequest[]}` one per application (`id` = batch id, `days: [{date, status}]`, `status` incl. `PARTIAL`); own, direct reports, or the company for HR/Admin |
 | POST `requests` | `{kind, workDates: string[], note}` (`workDate` for one day also works) | `{id}` |
 | POST `requests/:id/decision` | `{decision: 'APPROVE'\|'REJECT', skip?: string[], dates?: string[], reason?}` | `{ok}` |
 | POST `requests/:id/cancel` | `{}` | `{ok}` (own; cancels the days still pending) |

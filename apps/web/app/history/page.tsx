@@ -23,7 +23,8 @@ const filters: Record<Filter, (day: EffectiveDay) => boolean> = {
 export default function HistoryPage() {
   const { token, requireMfa } = useAuth()
   const [days, setDays] = useState<EffectiveDay[] | null>(null)
-  const own = Object.values(useFieldMarks(...recent(istDate(new Date().toISOString()))))[0] ?? {}
+  const [employeeId, setEmployeeId] = useState('')
+  const own = useFieldMarks(...recent(istDate(new Date().toISOString())))[employeeId] ?? {}
   const [punches, setPunches] = useState<Receipt[]>([])
   const [message, setMessage] = useState('')
   const [chosenMonth, setChosenMonth] = useState('')
@@ -33,7 +34,7 @@ export default function HistoryPage() {
   useEffect(() => {
     const controller = new AbortController()
     api<{ employeeId: string }>('/api/me/face-enrollment', token, { signal: controller.signal })
-      .then(me => api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(me.employeeId) + '/punches', token, { signal: controller.signal }))
+      .then(me => { setEmployeeId(me.employeeId); return api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(me.employeeId) + '/punches', token, { signal: controller.signal }) })
       .then(data => { if (!controller.signal.aborted) { setDays(data.days); setPunches(data.punches) } })
       .catch(error => {
         if (controller.signal.aborted) return

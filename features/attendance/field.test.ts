@@ -281,6 +281,9 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     await decideFieldRequest(db, adminA, four, { decision: 'APPROVE' })
     assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), { [empA.employeeId]: { [n1]: 'WFH' } })
     assert.deepEqual(await fieldMarks(db, empA, { from: n1 }), { [empA.employeeId]: { [n1]: 'WFH' } })
+    // Admin History: the approved request (a day still ahead) is findable there; the pending queue no longer lists it.
+    assert.equal((await listFieldRequests(db, adminA, 'decided')).some(r => r.id === four), true)
+    assert.equal((await listFieldRequests(db, adminA, 'pending')).some(r => r.id === four), false)
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()

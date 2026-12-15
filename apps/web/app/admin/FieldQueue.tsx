@@ -77,7 +77,7 @@ export function FieldHistory() {
   const [query, setQuery] = useState('')
   useEffect(() => {
     const c = new AbortController()
-    api<{ requests: FieldRequest[] }>('/api/field/requests?scope=history', token, { signal: c.signal }).then(r => setRows(r.requests)).catch(() => { if (!c.signal.aborted) setRows([]) })
+    api<{ requests: FieldRequest[] }>('/api/field/requests?scope=decided', token, { signal: c.signal }).then(r => setRows(r.requests)).catch(() => { if (!c.signal.aborted) setRows([]) })
     return () => c.abort()
   }, [token])
   const shown = (rows ?? []).filter(r => r.displayName.toLowerCase().includes(query.trim().toLowerCase()))
