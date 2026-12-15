@@ -448,3 +448,31 @@ button[aria-busy="true"]::before, .file-button[aria-busy="true"]::before { conte
   font-size:14px;font-weight:600;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.18);animation:toast-pop 2.4s cubic-bezier(.2,.9,.3,1.2) forwards}
 @keyframes toast-pop{0%{opacity:0;transform:scale(.8)}10%{opacity:1;transform:scale(1)}85%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.96)}}
 @media(prefers-reduced-motion:reduce){.toast{animation:toast-fade 2.4s linear forwards}@keyframes toast-fade{0%,85%{opacity:1}100%{opacity:0}}}
+
+/* Work from home / field work badge next to a name */
+.wfi{display:inline-grid;place-items:center;flex:none;width:15px;height:15px;margin-left:4px;border-radius:50%;background:var(--green-soft);color:#147a3c;vertical-align:super;position:relative;top:1px}
+.wfi.fd{background:#e6eefb;color:#25508f}
+.date-tile{position:relative}
+.date-tile .wfi{position:absolute;top:-5px;right:-5px;margin:0;vertical-align:baseline;border:2px solid var(--surface);box-sizing:content-box}
+.slim-hours.wf{display:inline-flex;align-items:center;gap:4px;background:var(--green-soft);color:#14552f}
+.slim-hours.wf.fd{background:#e6eefb;color:#25508f}
+.slim-hours.wf svg{width:12px;height:12px}
+.slim-hours.soon{background:#fff3d6;color:#8a5a00}
+.slim-hours.wf.absent{background:#fbe7e3;color:var(--danger-ink)}
+sup.wf{display:inline-block;margin-left:3px;padding:1px 5px;border-radius:6px;background:var(--green-soft);color:#14552f;font-size:9.5px;font-weight:700;letter-spacing:.04em;line-height:1.3;vertical-align:super;position:relative;top:1px}
+sup.wf.fd{background:#e6eefb;color:#25508f}
+
+/* Short leave: hour chips, custom stepper and the month's 8 h bar */
+.sl-grp{display:grid;gap:6px}.sl-grp>span:first-child{font-size:13px;color:#5e5a54;font-weight:600}
+.sl-hours{display:flex;flex-wrap:wrap;gap:8px}
+.sl-hours button{min-height:44px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:14px;font-weight:700}
+.sl-hours button.on{background:var(--orange);border-color:var(--orange);color:#fff}
+.sl-hours button:disabled{background:#f6f2ef;color:#b9b3ac;cursor:not-allowed}
+.sl-custom{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+.sl-custom>span:first-child{font-size:13px;font-weight:600;color:#5e5a54}
+.sl-step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.sl-step button{width:40px;height:40px;border:0;border-radius:50%;background:none;color:var(--ink);font-size:20px;line-height:1}
+.sl-step button:disabled{color:#b9b3ac}.sl-step output{min-width:56px;text-align:center;font-weight:700}
+.sl-meter{display:flex;height:10px;overflow:hidden;border-radius:999px;background:#ece5df}.sl-meter i{display:block;height:100%}
+.sl-meter .used{background:#cfc7c0}.sl-meter .this{background:var(--orange)}
+.sl-note{display:flex;justify-content:space-between;gap:8px;margin:6px 0 0;font-size:12px;color:var(--muted)}.sl-note b{color:var(--ink)}

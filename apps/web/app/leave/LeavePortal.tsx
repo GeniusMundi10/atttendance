@@ -7,6 +7,7 @@ import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
 import { dayLabel } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
+import { FieldTag, useFieldMarks } from '../field/marks'
 
 type Balance={month:string,credit:number,available:number,reserved:number,used:number,shortHoursLeft:number,optionalHolidayLeft:number,optionalHolidayFrom:string|null}
 type LeaveType='PAID'|'UNPAID'|'OPTIONAL'|'SHORT'
@@ -27,7 +28,7 @@ const labels:Record<string,string>={
   no_paid_day_available:'Not enough paid leave left this month for that.',
   paid_leave_available:'Use your paid leave first. Leave without pay is only for after it is used.',
   short_leave_limit:'That would go over the 8 hours of short leave this month.',
-  invalid_short_hours:'Short leave is 1 or 2 hours at a time.',
+  invalid_short_hours:'Short leave is half an hour to 3 hours, in half-hour steps.',
   not_restricted_holiday:'An optional holiday can only be taken on a restricted holiday.',
   optional_holiday_not_yet:'The optional holiday is available after three months of service.',
   optional_holiday_used:'You have already used your optional holiday this year.',
@@ -42,9 +43,10 @@ const labels:Record<string,string>={
   sign_in_required:'Sign in to continue.',
 }
 const statusText={PENDING:'Pending',APPROVED:'Approved',REJECTED:'Rejected'}
+const SHORT_MAX=3
 const typeText:Record<LeaveType,string>={PAID:'Paid leave',UNPAID:'Leave without pay',OPTIONAL:'Optional holiday',SHORT:'Short leave'}
 const portionText:Record<Portion,string>={FULL:'',FIRST_HALF:' · first half',SECOND_HALF:' · second half'}
-const addHours=(t:string,h:number)=>{const [a,b]=t.split(':').map(Number);return String(Math.min(a+h,24)%24).padStart(2,'0')+':'+String(b).padStart(2,'0')}
+const addHours=(t:string,h:number)=>{const [a,b]=t.split(':').map(Number),m=Math.min(a*60+b+h*60,1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 const kindText=(r:{leaveType:LeaveType,portion?:Portion,shortHours?:number|null,shortStart?:string|null})=>typeText[r.leaveType]+(r.leaveType==='SHORT'?` · ${r.shortHours} h`+(r.shortStart&&r.shortHours?` · ${r.shortStart}–${addHours(r.shortStart,r.shortHours)}`:''):portionText[r.portion??'FULL'])
 const ist=(days:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(Date.now()+days*864e5))
 const MAX_FILE=5*1024*1024
@@ -67,6 +69,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
   const {token}=useAuth()
   const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
+  const marks=useFieldMarks(ist(0),ist(60),!mine)
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
@@ -109,7 +112,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
     {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((group,index)=>{const request=group[0],last=group[group.length-1];return <li key={request.batchId??request.id} className="rq" style={{'--i':index} as CSSProperties}>
       <div className="rq-head">
         <span className="tile"><Icon name="leave" size={18}/></span>
-        <span className="who"><b>{mine?'':request.employeeName+' · '}{group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate)}</b><small>{kindText(request)}{group.length>1?` · ${group.length} working days`:''}</small></span>
+        <span className="who"><b>{mine?'':<>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]}/> · </>}{group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate)}</b><small>{kindText(request)}{group.length>1?` · ${group.length} working days`:''}</small></span>
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
         {!mine&&request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*24*60*60*1000&&<><span className="stale-dot" aria-hidden="true"/><span className="sr-only">waiting over 2 days</span></>}
       </div>
@@ -136,7 +139,8 @@ export function LeavePortal() {
   const {token}=useAuth()
   const [leaveType,setLeaveType]=useState<LeaveType>('PAID')
   const [portion,setPortion]=useState<Portion>('FULL')
-  const [shortHours,setShortHours]=useState(2)
+  const [shortHours,setShortHours]=useState(1)
+  const [custom,setCustom]=useState(false)
   const [workDate,setWorkDate]=useState('')
   const [note,setNote]=useState('')
   const [balance,setBalance]=useState<Balance>()
@@ -181,7 +185,8 @@ export function LeavePortal() {
       toast(upFailed?'Leave requested, but the attachment could not be uploaded.':'Request submitted for approval.');setMessage('');setReload(x=>x+1)
     } catch(e) {setMessage(e instanceof Error?e.message:'service_unavailable')} finally {setBusy(false)}
   }
-  const paidLeft=balance?.available??0
+  const paidLeft=balance?.available??0, hoursLeft=balance?.shortHoursLeft??0
+  useEffect(()=>{if (hoursLeft>=0.5&&shortHours>hoursLeft) setShortHours(hoursLeft)},[hoursLeft,shortHours])
   return <section className="leave">
     <h1>Leave</h1>
     <p className="page-lead">Apply in advance for a working day, from tomorrow up to 60 days ahead. Sundays and holidays are already off.</p>
@@ -190,18 +195,26 @@ export function LeavePortal() {
       <label>Leave type<select value={leaveType} onChange={e=>setLeaveType(e.target.value as LeaveType)}>
         <option value="PAID" disabled={paidLeft===0}>Paid leave · {balance?`${paidLeft} of ${balance.credit} left this month`:'loading…'}</option>
         <option value="UNPAID" disabled={paidLeft>0}>Leave without pay{paidLeft>0?' · after your paid leave is used':''}</option>
-        <option value="SHORT" disabled={(balance?.shortHoursLeft??0)<1}>Short leave · {balance?`${balance.shortHoursLeft} of 8 h left`:'loading…'}</option>
+        <option value="SHORT" disabled={(balance?.shortHoursLeft??0)<0.5}>Short leave · {balance?`${balance.shortHoursLeft} of 8 h left`:'loading…'}</option>
         <option value="OPTIONAL" disabled={(balance?.optionalHolidayLeft??0)<1}>Optional holiday · {!balance?'loading…':balance.optionalHolidayLeft<1?'used this year':balance.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)?`from ${dayOf(balance.optionalHolidayFrom)}`:'1 a year'}</option>
       </select></label>
       {(leaveType==='PAID'||leaveType==='UNPAID')&&!range&&<label>Length<select value={portion} onChange={e=>setPortion(e.target.value as Portion)}>
         <option value="FULL">Full day</option><option value="FIRST_HALF">First half (morning)</option><option value="SECOND_HALF">Second half (afternoon)</option>
       </select></label>}
       {leaveType==='SHORT'&&<>
-        <label>Hours<select value={shortHours} onChange={e=>setShortHours(Number(e.target.value))}>
-          <option value={1}>1 hour</option><option value={2}>2 hours</option>
-        </select></label>
+        <div className="sl-grp"><span>How long</span>
+          <div className="sl-hours" role="group" aria-label="How long">
+            {[1,1.5,2,3].map(o=><button type="button" key={o} className={!custom&&shortHours===o?'on':undefined} aria-pressed={!custom&&shortHours===o} disabled={o>hoursLeft} onClick={()=>{setCustom(false);setShortHours(o)}}>{o} h</button>)}
+            <button type="button" className={custom?'on':undefined} aria-pressed={custom} disabled={hoursLeft<0.5} onClick={()=>setCustom(true)}>Custom</button>
+          </div>
+          {custom&&<div className="sl-custom"><span>Any length, in half hours</span><span className="sl-step">
+            <button type="button" aria-label="Half an hour less" disabled={shortHours<=0.5} onClick={()=>setShortHours(h=>Math.max(0.5,h-0.5))}>−</button><output>{shortHours} h</output>
+            <button type="button" aria-label="Half an hour more" disabled={shortHours>=Math.min(SHORT_MAX,hoursLeft)} onClick={()=>setShortHours(h=>h+0.5)}>+</button></span></div>}
+        </div>
         <label>From<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
         {shortStart&&<p className="muted small">Until {addHours(shortStart,shortHours)}</p>}
+        <div><div className="sl-meter" role="img" aria-label={`${8-hoursLeft} of 8 hours used, this request ${shortHours} hours`}><i className="used" style={{width:(8-hoursLeft)/8*100+'%'}}/><i className="this" style={{width:Math.min(shortHours,hoursLeft)/8*100+'%'}}/></div>
+          <p className="sl-note"><span>This request <b>{shortHours} h</b></span><span>{hoursLeft-shortHours<=0?'Uses all that is left':<><b>{hoursLeft-shortHours} h</b> left after</>}</span></p></div>
       </>}
       <label>{leaveType==='UNPAID'?'From date':'Date'}<input type="date" required min={ist(1)} max={ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>
       {leaveType==='UNPAID'&&<label>To date (optional)<input type="date" min={workDate||ist(1)} max={ist(60)} value={toDate} onChange={e=>setToDate(e.target.value)}/></label>}
@@ -210,7 +223,7 @@ export function LeavePortal() {
       <button disabled={busy||(leaveType==='PAID'&&paidLeft===0)}>{busy?'Submitting…':`Apply for ${typeText[leaveType].toLowerCase()}`}</button>
       <Message message={message}/>
     </form>
-    <p className="muted small">One paid day is credited each month; unused paid leave is encashed and does not carry forward. Short leave: 8 hours a month, at most 2 at a time.</p>
+    <p className="muted small">One paid day is credited each month; unused paid leave is encashed and does not carry forward. Short leave: 8 hours a month, from half an hour up to 3 hours at a time.</p>
 
     <h2>My requests</h2>
     <LeaveRequests mine refresh={reload}/>

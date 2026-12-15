@@ -24,7 +24,7 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const scheduleSql=await readFile(fileURLToPath(new URL('../schedule/migrations/001_schedule.sql',import.meta.url)),'utf8')
     const leaveTypeSql=await readFile(fileURLToPath(new URL('./migrations/002_leave_type.sql',import.meta.url)),'utf8')
     await a.query(accessSql);await a.query(leaveSql);await a.query(leaveTypeSql);await a.query(scheduleSql)
-    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)
     const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID(),admin=randomUUID()
@@ -144,14 +144,17 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     await tx(a,()=>decidePaidLeave(a,adminActor,{id:half.id,decision:'APPROVE',reason:'Approved'}))
     assert.deepEqual(await getLeaveBalance(a,me),{month:today.slice(0,7),credit:1,available:0,reserved:0.5,used:0.5,shortHoursLeft:8,optionalHolidayLeft:1,optionalHolidayFrom:null})
     await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:1,shortStart:'10:00',portion:'FIRST_HALF'}),code('invalid_portion'))
-    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:3,shortStart:'10:00'}),code('invalid_short_hours'))
-    // Six of the month's eight hours are already taken.
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:3.5,shortStart:'10:00'}),code('invalid_short_hours'))
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:1.25,shortStart:'10:00'}),code('invalid_short_hours'))
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:0,shortStart:'10:00'}),code('invalid_short_hours'))
+    // Five and a half of the month's eight hours are already taken.
     await a.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)',[policy,monthStart])
-    for (let i=0;i<3;i++) await a.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours)
-      VALUES ($1,$2,$3,$3,'APPROVED','x','SHORT',2)`,[randomUUID(),policy,monthStart])
-    await apply({workDate:d3,leaveType:'SHORT',shortHours:2,shortStart:'10:00'})
+    for (const h of [2,2,1.5]) await a.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours)
+      VALUES ($1,$2,$3,$3,'APPROVED','x','SHORT',$4)`,[randomUUID(),policy,monthStart,h])
+    assert.equal((await getLeaveBalance(a,me)).shortHoursLeft,2.5)
+    await apply({workDate:d3,leaveType:'SHORT',shortHours:2.5,shortStart:'10:00'})
     assert.equal((await getLeaveBalance(a,me)).shortHoursLeft,0)
-    await assert.rejects(apply({workDate:d4,leaveType:'SHORT',shortHours:1,shortStart:'10:00'}),code('short_leave_limit'))
+    await assert.rejects(apply({workDate:d4,leaveType:'SHORT',shortHours:0.5,shortStart:'10:00'}),code('short_leave_limit'))
     await apply({workDate:d4,leaveType:'UNPAID'})
     // Optional holiday: restricted dates only, three months after joining, once a year.
     await assert.rejects(apply({workDate:d5,leaveType:'OPTIONAL'}),code('not_restricted_holiday'))
@@ -188,7 +191,7 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await a.query(`CREATE SCHEMA "${schema}"`)
     await a.query(`SET search_path TO "${schema}"`)
     for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
-      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','../schedule/migrations/005_policy_day.sql'])
+      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql'])
       await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const add=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)

@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { duration } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
-import { DayRow, corrected, worked, type EffectiveDay, type Receipt } from './DayRow'
+import { recent, useFieldMarks } from '../field/marks'
+import { DayRow, corrected, istDate, worked, type EffectiveDay, type Receipt } from './DayRow'
 
 type Filter = 'all' | 'corrected' | 'incomplete'
 
@@ -22,6 +23,8 @@ const filters: Record<Filter, (day: EffectiveDay) => boolean> = {
 export default function HistoryPage() {
   const { token, requireMfa } = useAuth()
   const [days, setDays] = useState<EffectiveDay[] | null>(null)
+  const [employeeId, setEmployeeId] = useState('')
+  const own = useFieldMarks(...recent(istDate(new Date().toISOString())))[employeeId] ?? {}
   const [punches, setPunches] = useState<Receipt[]>([])
   const [message, setMessage] = useState('')
   const [chosenMonth, setChosenMonth] = useState('')
@@ -31,7 +34,7 @@ export default function HistoryPage() {
   useEffect(() => {
     const controller = new AbortController()
     api<{ employeeId: string }>('/api/me/face-enrollment', token, { signal: controller.signal })
-      .then(me => api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(me.employeeId) + '/punches', token, { signal: controller.signal }))
+      .then(me => { setEmployeeId(me.employeeId); return api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(me.employeeId) + '/punches', token, { signal: controller.signal }) })
       .then(data => { if (!controller.signal.aborted) { setDays(data.days); setPunches(data.punches) } })
       .catch(error => {
         if (controller.signal.aborted) return
@@ -81,7 +84,7 @@ export default function HistoryPage() {
             <span><strong>{monthLong.format(ist(key + '-15'))}</strong> ({list.length} {list.length === 1 ? 'Record' : 'Records'})</span>
             <Icon name="down" size={20} />
           </summary>
-          {shown.length === 0 ? <p className="muted empty">No matching records.</p> : shown.map(day => <DayRow key={day.date} day={day} punches={punches} />)}
+          {shown.length === 0 ? <p className="muted empty">No matching records.</p> : shown.map(day => <DayRow key={day.date} day={day} punches={punches} kind={own[day.date]} />)}
         </details>
       })}
     </>}

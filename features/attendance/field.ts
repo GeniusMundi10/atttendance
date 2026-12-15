@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { AccessDeniedError, authorizeAdmin, listActiveSiteAssignments, resolveAuthenticatedSubject } from '../access/access.ts'
 import type { Actor, QueryClient } from '../access/access.ts'
 import { HttpError } from '../../platform/http.ts'
-import { isWorkingDay } from '../schedule/schedule.ts'
+import { scheduleDays } from '../schedule/schedule.ts'
 import { digestPunchEvidence, recordPunch } from './attendance.ts'
 import type { PunchAction, PunchReceipt } from './attendance.ts'
 
@@ -17,18 +17,29 @@ export interface FieldPunch {
 }
 export const KINDS = ['WFH', 'FIELD'] as const
 export type Kind = typeof KINDS[number]
-export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
+export type DayStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
+/** PARTIAL: some days approved, some not. */
+export type RequestStatus = DayStatus | 'PARTIAL'
+export interface FieldDay { date: string; status: DayStatus }
+/** One application. `id` is the batch id: it is what decision and cancel take. */
 export interface FieldRequest {
-  id: string; employeeId: string; displayName: string; kind: Kind; workDate: string; note: string
-  status: RequestStatus; reason: string; mine: boolean; canDecide: boolean; needsReason: boolean
+  id: string; employeeId: string; displayName: string; kind: Kind; note: string; days: FieldDay[]
+  status: RequestStatus; reason: string; decidedBy: string; mine: boolean; canDecide: boolean
 }
+export type RequestScope = 'pending' | 'open' | 'history' | 'decided'
+/** What a calendar needs per day: 'open' can be requested. */
+export interface DayInfo { date: string; state: 'open' | 'off' | 'holiday' | 'leave' | 'requested' }
 export interface FieldMe { access: Kind | null; options: { kind: Kind; balance: number }[]; toDecide: number }
 export interface FieldSettings {
   enabled: Record<Kind, boolean>; balances: Record<Kind, number>
   ledger: { kind: Kind; amount: number; reference: string; by: string; at: string }[]
 }
-/** How far ahead a day may be requested (same window as leave). */
+/** How far ahead a day may be requested (same window as leave); today itself is allowed. */
 export const REQUEST_WINDOW_DAYS = 60
+/** Days in one application. */
+export const MAX_REQUEST_DAYS = 31
+/** A decision stays in the employee's open list this long, so a rejection is seen without opening History. */
+const DECISION_STAYS_HOURS = 48
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -216,43 +227,55 @@ export async function allocateCredits(db: QueryClient, actor: Actor, employeeId:
   return readFieldSettings(db, actor, employeeId)
 }
 
+/** Apply for one or more days (`workDates`; a lone `workDate` still works). All days or none; today is allowed. */
 export async function applyFieldRequest(db: QueryClient, actor: Actor, input: Record<string, unknown>): Promise<{ id: string }> {
   const me = await self(db, actor)
-  const kind = kindOf(input.kind), workDate = validDate(input.workDate), note = text(input.note, 'note_required')
-  const ahead = dayDiff(await istToday(db), workDate)
-  if (ahead < 1 || ahead > REQUEST_WINDOW_DAYS) throw new HttpError(400, 'date_out_of_window')
+  const kind = kindOf(input.kind), note = text(input.note, 'note_required')
+  const raw = Array.isArray(input.workDates) ? input.workDates : [input.workDate]
+  if (!raw.length || raw.length > MAX_REQUEST_DAYS) throw invalid()
+  const dates = [...new Set(raw.map(validDate))].sort()
+  const today = await istToday(db)
+  for (const d of dates) { const ahead = dayDiff(today, d); if (ahead < 0 || ahead > REQUEST_WINDOW_DAYS) throw new HttpError(400, 'date_out_of_window') }
   await lock(db, me.employeeId)
   const on = await db.query(`SELECT ${enabledColumn(kind)} AS enabled FROM access_employees WHERE id = $1`, [me.employeeId])
   if (on.rows[0]?.enabled !== true) throw new HttpError(403, 'not_enabled')
-  if (!await isWorkingDay(db, me.employeeId, workDate)) throw new HttpError(400, 'not_working_day')
-  const leave = await db.query(`SELECT 1 FROM leave_requests WHERE employee_id = $1 AND work_date = $2 AND status <> 'REJECTED' AND portion = 'FULL' AND leave_type <> 'SHORT'`, [me.employeeId, workDate])
+  const schedule = await scheduleDays(db, me.employeeId, dates[0]!, dates.at(-1)!)
+  if (dates.some(d => schedule.find(s => s.date === d)?.kind !== 'WORKING')) throw new HttpError(400, 'not_working_day')
+  const leave = await db.query(`SELECT 1 FROM leave_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status <> 'REJECTED' AND portion = 'FULL' AND leave_type <> 'SHORT'`, [me.employeeId, dates])
   if (leave.rows.length) throw new HttpError(409, 'on_leave')
-  const taken = await db.query(`SELECT 1 FROM attendance_field_requests WHERE employee_id = $1 AND work_date = $2 AND status IN ('PENDING','APPROVED')`, [me.employeeId, workDate])
+  const taken = await db.query(`SELECT 1 FROM attendance_field_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status IN ('PENDING','APPROVED')`, [me.employeeId, dates])
   if (taken.rows.length) throw new HttpError(409, 'date_already_requested')
-  if (await balanceOf(db, me.employeeId, kind) < 1) throw new HttpError(409, 'no_credits')
-  const id = randomUUID()
-  await db.query('INSERT INTO attendance_field_requests (id, employee_id, kind, work_date, note) VALUES ($1,$2,$3,$4,$5)', [id, me.employeeId, kind, workDate, note])
-  return { id }
+  if (await balanceOf(db, me.employeeId, kind) < dates.length) throw new HttpError(409, 'no_credits')
+  const batch = randomUUID()
+  for (const [i, workDate] of dates.entries()) await db.query(
+    'INSERT INTO attendance_field_requests (id, batch_id, employee_id, kind, work_date, note) VALUES ($1,$2,$3,$4,$5,$6)',
+    [dates.length === 1 || i === 0 ? batch : randomUUID(), batch, me.employeeId, kind, workDate, note])
+  return { id: batch }
 }
 
+/** Cancels the days of a request that are still pending. */
 export async function cancelFieldRequest(db: QueryClient, actor: Actor, id: string): Promise<{ ok: true }> {
   const me = await self(db, actor)
   await lock(db, me.employeeId)
-  const r = await db.query(`UPDATE attendance_field_requests SET status = 'CANCELLED' WHERE id = $1 AND employee_id = $2 AND status = 'PENDING' RETURNING id`, [id, me.employeeId])
+  const r = await db.query(`UPDATE attendance_field_requests SET status = 'CANCELLED' WHERE batch_id = $1 AND employee_id = $2 AND status = 'PENDING' RETURNING id`, [id, me.employeeId])
   if (!r.rows.length) throw new HttpError(404, 'request_not_found')
   return { ok: true }
 }
 
 /**
- * The reporting manager decides a pending request. HR/Admin of the same company may too, with a reason, and may also
- * reject an approved day nobody has attended, which returns the credit.
+ * Decide the pending days of one application (`id` is the batch id). The reporting manager may, and HR/Admin of the
+ * same company. APPROVE approves every pending day except those in `skip`, which are rejected (a message is then required).
+ * REJECT rejects every pending day (a message is required). HR/Admin may also reject approved days nobody has attended
+ * (all of them, or those in `dates`), which returns the credits.
  */
 export async function decideFieldRequest(db: QueryClient, actor: Actor, id: string, input: Record<string, unknown>): Promise<{ ok: true }> {
   const me = await self(db, actor)
   const { decision } = input
   if (decision !== 'APPROVE' && decision !== 'REJECT') throw invalid()
+  const listOf = (v: unknown) => { if (v === undefined) return []; if (!Array.isArray(v)) throw invalid(); return [...new Set(v.map(validDate))] }
+  const skip = listOf(input.skip), only = listOf(input.dates)
   const reason = input.reason === undefined || input.reason === '' ? '' : text(input.reason, 'reason_required')
-  const found = (await db.query('SELECT employee_id FROM attendance_field_requests WHERE id = $1', [id])).rows[0]
+  const found = (await db.query('SELECT employee_id FROM attendance_field_requests WHERE batch_id = $1 LIMIT 1', [id])).rows[0]
   if (!found) throw new HttpError(404, 'request_not_found')
   const employeeId = String(found.employee_id)
   if (employeeId === me.employeeId) throw new HttpError(403, 'self_decision_forbidden')
@@ -263,43 +286,116 @@ export async function decideFieldRequest(db: QueryClient, actor: Actor, id: stri
     [me.employeeId, employeeId])).rows[0]!
   const operator = who.operator === true && (me.operatorRole === 'ADMIN' || actor.aal === 'aal2')
   if (!operator && !who.manager) throw new AccessDeniedError()
-  const row = (await db.query('SELECT status, work_date::text AS d FROM attendance_field_requests WHERE id = $1 FOR UPDATE', [id])).rows[0]!
-  const revoking = operator && row.status === 'APPROVED' && decision === 'REJECT'
-  if (row.status !== 'PENDING' && !revoking) throw new HttpError(409, 'already_decided')
-  if (decision === 'APPROVE' && String(row.d) < await istToday(db)) throw new HttpError(409, 'date_passed')
-  if (revoking) {
+  const days = (await db.query('SELECT status, work_date::text AS d FROM attendance_field_requests WHERE batch_id = $1 ORDER BY work_date FOR UPDATE', [id])).rows
+    .map(r => ({ status: String(r.status), date: String(r.d) }))
+  const pending = days.filter(d => d.status === 'PENDING').map(d => d.date)
+  const today = await istToday(db)
+  let approve: string[] = [], reject: string[] = []
+  if (decision === 'APPROVE') {
+    if (!pending.length) throw new HttpError(409, 'already_decided')
+    if (skip.some(d => !pending.includes(d)) || skip.length >= pending.length) throw invalid()
+    approve = pending.filter(d => !skip.includes(d)); reject = skip
+    if (approve.some(d => d < today)) throw new HttpError(409, 'date_passed')
+  } else if (pending.length) reject = pending
+  else {
+    // Revoking approved days: HR/Admin only, nothing attended.
+    if (!operator) throw new HttpError(409, 'already_decided')
+    reject = days.filter(d => d.status === 'APPROVED' && d.date >= today && (!only.length || only.includes(d.date))).map(d => d.date)
+    if (!reject.length) throw new HttpError(409, 'already_decided')
     const punched = await db.query(
       `SELECT 1 FROM attendance_field_punches f JOIN attendance_punches p ON p.punch_id = f.punch_id
-        WHERE p.employee_id = $1 AND (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date = $2`, [employeeId, row.d])
+        WHERE p.employee_id = $1 AND (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date = ANY($2::date[])`, [employeeId, reject])
     if (punched.rows.length) throw new HttpError(409, 'already_attended')
   }
-  // A manager approving needs no words; rejections, and HR/Admin stepping in, do.
-  if (!reason && (decision === 'REJECT' || !who.manager)) throw new HttpError(400, 'reason_required')
-  await db.query('UPDATE attendance_field_requests SET status = $2, decided_by = $3, decided_at = clock_timestamp(), reason = $4 WHERE id = $1',
-    [id, decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', me.employeeId, reason])
+  if (reject.length && !reason) throw new HttpError(400, 'reason_required')
+  const set = (status: string, dates: string[]) => dates.length ? db.query(
+    'UPDATE attendance_field_requests SET status = $2, decided_by = $3, decided_at = clock_timestamp(), reason = $4 WHERE batch_id = $1 AND work_date = ANY($5::date[])',
+    [id, status, me.employeeId, status === 'REJECTED' ? reason : '', dates]) : null
+  await set('APPROVED', approve); await set('REJECTED', reject)
   return { ok: true }
 }
 
-/** Own requests, plus those of direct reports, plus the whole company for HR/Admin. Pending first. */
-export async function listFieldRequests(db: QueryClient, actor: Actor): Promise<FieldRequest[]> {
+const worstOf = (days: FieldDay[]): RequestStatus => {
+  const live = days.filter(d => d.status !== 'CANCELLED'), has = (s: DayStatus) => live.some(d => d.status === s)
+  if (!live.length) return 'CANCELLED'
+  if (has('PENDING')) return 'PENDING'
+  return has('APPROVED') ? has('REJECTED') ? 'PARTIAL' : 'APPROVED' : 'REJECTED'
+}
+
+/**
+ * Applications, one per batch. Own, direct reports', and for HR/Admin the whole company.
+ * 'pending' (the Admin queue): has a pending day. 'open' (the employee's list): pending, approved days still ahead, or
+ * decided in the last two days. 'history': the rest, from the last 90 days. Pending first, then by date.
+ */
+export async function listFieldRequests(db: QueryClient, actor: Actor, scope: RequestScope = 'open'): Promise<FieldRequest[]> {
+  if (scope !== 'pending' && scope !== 'open' && scope !== 'history' && scope !== 'decided') throw invalid()
   const me = await self(db, actor)
   const operator = me.operatorRole === 'ADMIN' || (me.operatorRole === 'HR' && actor.aal === 'aal2')
   const today = await istToday(db)
   const r = await db.query(
-    `SELECT q.id, q.employee_id, e.display_name, q.kind, q.work_date::text AS d, q.note, q.status, q.reason, (m.manager_id IS NOT NULL) AS managed
+    `SELECT q.batch_id, q.employee_id, e.display_name, q.kind, q.work_date::text AS d, q.note, q.status, q.reason, dec.display_name AS decided_by,
+            (q.decided_at > clock_timestamp() - make_interval(hours => $3)) AS fresh, (m.manager_id IS NOT NULL) AS managed
+       FROM attendance_field_requests q JOIN access_employees e ON e.id = q.employee_id
+       LEFT JOIN access_employees dec ON dec.id = q.decided_by
+       LEFT JOIN access_manager_reports m ON m.manager_id = $1 AND m.report_id = q.employee_id AND m.active
+      WHERE (q.employee_id = $1 OR m.manager_id IS NOT NULL OR ($2 AND e.company = access_company_of($1)))
+        AND (q.status = 'PENDING' OR q.work_date >= $4::date - 90)
+        AND ($5 <> 'pending' OR q.batch_id IN (SELECT batch_id FROM attendance_field_requests WHERE status = 'PENDING'))
+      ORDER BY q.work_date DESC, q.created_at LIMIT 1500`, [me.employeeId, operator, DECISION_STAYS_HOURS, today, scope])
+  const batches = new Map<string, { row: Record<string, unknown>, days: FieldDay[], fresh: boolean, reason: string, by: string }>()
+  for (const x of r.rows) {
+    const key = String(x.batch_id)
+    const b = batches.get(key) ?? { row: x, days: [], fresh: false, reason: '', by: '' }
+    b.days.push({ date: String(x.d), status: x.status as DayStatus })
+    b.fresh ||= x.fresh === true && x.status !== 'CANCELLED'
+    b.reason ||= String(x.reason)
+    if (x.status === 'APPROVED' || !b.by) b.by ||= String(x.decided_by ?? '')
+    batches.set(key, b)
+  }
+  const out = [...batches.entries()].map(([id, { row, days, fresh, reason, by }]): FieldRequest & { _open: boolean } => {
+    days.sort((x, y) => x.date.localeCompare(y.date)) // the query is newest first, a request reads oldest first
+    const mine = row.employee_id === me.employeeId, status = worstOf(days)
+    const ahead = days.some(d => d.status === 'APPROVED' && d.date >= today)
+    return {
+      id, employeeId: String(row.employee_id), displayName: String(row.display_name), kind: row.kind as Kind, note: String(row.note),
+      days, status, reason, decidedBy: by, mine, canDecide: !mine && (status === 'PENDING' || (operator && ahead)),
+      _open: status === 'PENDING' || ahead || fresh,
+    }
+  }).filter(b => scope === 'pending' ? b.status === 'PENDING' : scope === 'open' ? b._open : scope === 'decided' ? b.status !== 'PENDING' : !b._open)
+    .sort((a, b) => scope === 'history' || scope === 'decided' ? b.days[0]!.date.localeCompare(a.days[0]!.date) : Number(b.status === 'PENDING') - Number(a.status === 'PENDING') || a.days[0]!.date.localeCompare(b.days[0]!.date))
+  return out.map(({ _open, ...request }) => request).slice(0, 300)
+}
+
+/**
+ * Who is on approved work from home or field work, per day, for the badge next to names. Scope matches the request list:
+ * an operator sees the company, a manager their reports, everyone else only themselves.
+ */
+export async function fieldMarks(db: QueryClient, actor: Actor, query: { from?: string | null; to?: string | null }): Promise<Record<string, Record<string, Kind>>> {
+  const today = await istToday(db)
+  const from = query.from ? validDate(query.from) : today, to = query.to ? validDate(query.to) : from
+  if (to < from || dayDiff(from, to) > 62) throw invalid()
+  const me = await self(db, actor)
+  const operator = me.operatorRole === 'ADMIN' || (me.operatorRole === 'HR' && actor.aal === 'aal2')
+  const r = await db.query(
+    `SELECT q.employee_id, q.kind, q.work_date::text AS d
        FROM attendance_field_requests q JOIN access_employees e ON e.id = q.employee_id
        LEFT JOIN access_manager_reports m ON m.manager_id = $1 AND m.report_id = q.employee_id AND m.active
-      WHERE q.employee_id = $1 OR m.manager_id IS NOT NULL OR ($2 AND e.company = access_company_of($1))
-      ORDER BY (q.status = 'PENDING') DESC, q.work_date DESC, q.created_at DESC LIMIT 300`, [me.employeeId, operator])
-  return r.rows.map(x => {
-    const mine = x.employee_id === me.employeeId, status = x.status as RequestStatus, workDate = String(x.d)
-    return {
-      id: String(x.id), employeeId: String(x.employee_id), displayName: String(x.display_name), kind: x.kind as Kind,
-      workDate, note: String(x.note), status, reason: String(x.reason), mine,
-      canDecide: !mine && (status === 'PENDING' || (operator && status === 'APPROVED' && workDate >= today)),
-      needsReason: !x.managed,
-    }
-  })
+      WHERE q.status = 'APPROVED' AND q.work_date BETWEEN $3::date AND $4::date
+        AND (q.employee_id = $1 OR m.manager_id IS NOT NULL OR ($2 AND e.company = access_company_of($1)))`, [me.employeeId, operator, from, to])
+  const marks: Record<string, Record<string, Kind>> = {}
+  for (const x of r.rows) (marks[String(x.employee_id)] ??= {})[String(x.d)] = x.kind as Kind
+  return marks
+}
+
+/** The next 60 days for the apply calendar: which can be requested, and why not. */
+export async function fieldDays(db: QueryClient, actor: Actor): Promise<DayInfo[]> {
+  const me = await self(db, actor)
+  const from = await istToday(db), to = new Date(Date.parse(from) + REQUEST_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
+  const schedule = await scheduleDays(db, me.employeeId, from, to)
+  const set = async (sql: string) => new Set((await db.query(sql, [me.employeeId, from, to])).rows.map(x => String(x.d)))
+  const leave = await set(`SELECT work_date::text AS d FROM leave_requests WHERE employee_id = $1 AND work_date BETWEEN $2 AND $3 AND status <> 'REJECTED' AND portion = 'FULL' AND leave_type <> 'SHORT'`)
+  const taken = await set(`SELECT work_date::text AS d FROM attendance_field_requests WHERE employee_id = $1 AND work_date BETWEEN $2 AND $3 AND status IN ('PENDING','APPROVED')`)
+  return schedule.map(s => ({ date: s.date, state: s.kind === 'HOLIDAY' ? 'holiday' : s.kind !== 'WORKING' ? 'off' : leave.has(s.date) ? 'leave' : taken.has(s.date) ? 'requested' : 'open' }))
 }
 
 /** What the employee's screens need: today's access, the enabled options with balances, and requests waiting on them as manager. */
@@ -309,7 +405,7 @@ export async function fieldMe(db: QueryClient, actor: Actor): Promise<FieldMe> {
   const options: FieldMe['options'] = []
   for (const kind of KINDS) if (on[enabledColumn(kind)] === true) options.push({ kind, balance: await balanceOf(db, me.employeeId, kind) })
   const waiting = await db.query(
-    `SELECT count(*)::int AS n FROM attendance_field_requests q JOIN access_manager_reports m ON m.report_id = q.employee_id AND m.active
+    `SELECT count(DISTINCT q.batch_id)::int AS n FROM attendance_field_requests q JOIN access_manager_reports m ON m.report_id = q.employee_id AND m.active
       WHERE m.manager_id = $1 AND q.status = 'PENDING' AND q.work_date >= $2`, [me.employeeId, await istToday(db)])
   return { access: await fieldAccess(db, me.employeeId), options, toDecide: Number(waiting.rows[0]!.n) }
 }

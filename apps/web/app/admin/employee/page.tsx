@@ -14,6 +14,7 @@ import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
 import type { OnboardingStatus } from '../../../../../features/onboarding/onboarding.ts'
 import '../people.css'
 import { KIND_LABELS } from '../../field/FieldCard'
+import { FieldTag, MARK_TEXT, useFieldMarks } from '../../field/marks'
 import { toast } from '../../Toast'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -168,6 +169,8 @@ function Employee() {
     setResetConfirm(false); setResetReason(''); setN(v => v + 1)
     return 'Face registration reset. The employee can get a new code on their Home screen.'
   })
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  const mark = useFieldMarks(today)[id]?.[today]
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }))
 
   if (!operator || denied) return <section><h1>Employee</h1><p className="muted">You don't have access to this page.</p></section>
@@ -176,10 +179,11 @@ function Employee() {
     {!id ? <p className="muted">No one selected.</p> : loadError ? <p className="form-error" role="alert">{loadError}</p> : !emp ? <p className="muted">Loading…</p> : <>
       <div className="emp-head">
         <Avatar name={emp.displayName} photoUrl={emp.photoUrl} size={64} />
-        <div><h1>{emp.displayName}</h1>
+        <div><h1>{emp.displayName}<FieldTag kind={mark} /></h1>
           <span className="muted">{emp.employeeCode}</span>
           <div className="chips">
             <span className={'chip ' + (emp.active ? 'ok' : 'warn')}>{emp.active ? 'Active' : 'Inactive'}</span>
+            {mark && <span className="chip ok">{MARK_TEXT[mark]} today</span>}
             {emp.operatorRole && <span className="chip">{emp.operatorRole === 'ADMIN' ? 'Admin' : 'HR'}</span>}
             <span className="chip">{emp.faceRegistered ? 'Face registered' : 'No face registered'}</span>
           </div></div>
