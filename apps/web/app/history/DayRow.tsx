@@ -24,7 +24,9 @@ const time = (value: EffectiveTime | null) => value ? clock.format(new Date(valu
 export function DayRow({ day, punches, name, slim = false, kind }: { day: EffectiveDay, punches: Receipt[], name?: string, slim?: boolean, kind?: Kind }) {
   const mark = <FieldMark kind={kind} />
   const dayPunches = punches.filter(p => istDate(p.recordedAt) === day.date).sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))
-  const hours = day.in && day.out ? duration(worked(day)) : '—'
+  // Today, checked in and not out yet: show the time so far instead of a dash.
+  const live = !!day.in && !day.out && day.date === istDate(new Date().toISOString())
+  const hours = day.in && day.out ? duration(worked(day)) : live ? duration(Date.now() - Date.parse(day.in!.recordedAt)) : '—'
   return <details className={'day-row' + (slim ? ' slim' : '')}>
     {slim ? <summary>
       {name ? <span className="slim-label">{name}</span>
@@ -33,7 +35,7 @@ export function DayRow({ day, punches, name, slim = false, kind }: { day: Effect
         <i className="punch-icon in"><Icon name="checkin" size={13} /></i><span className="sr-only">Check-in</span>{time(day.in)}
         <i className="punch-icon out"><Icon name="logout" size={13} /></i><span className="sr-only">Check-out</span>{time(day.out)}
       </span>
-      <b className={'slim-hours' + (corrected(day) ? ' corrected' : '') + (kind ? ' wf' + (kind === 'FIELD' ? ' fd' : '') : '')} title={corrected(day) ? 'Corrected' : kind ? MARK_TEXT[kind] : undefined}>{kind && <FieldIcon kind={kind} />}{hours}</b>
+      <b className={'slim-hours' + (corrected(day) ? ' corrected' : '') + (kind ? ' wf' + (kind === 'FIELD' ? ' fd' : '') : '')} title={corrected(day) ? 'Corrected' : live ? 'Worked so far today' : kind ? MARK_TEXT[kind] : undefined}>{kind && <FieldIcon kind={kind} />}{hours}</b>
     </summary> : <summary>
       {name ? <span className="date-tile name-tile"><strong>{name[0]!.toUpperCase()}</strong><span>{name.split(' ')[0]}</span></span>
         : <span className="date-tile"><span>{weekday.format(ist(day.date))}</span><strong>{dayNum.format(ist(day.date))}</strong><span>{monthOnly.format(ist(day.date))}</span>{mark}</span>}
@@ -41,7 +43,7 @@ export function DayRow({ day, punches, name, slim = false, kind }: { day: Effect
         <span><i className="punch-icon in"><Icon name="checkin" size={16} /></i><span><b>Check-in</b>{time(day.in)}</span></span>
         <span><i className="punch-icon out"><Icon name="logout" size={16} /></i><span><b>Check-out</b>{time(day.out)}</span></span>
       </span>
-      <span className="worked"><span>{corrected(day) ? 'Corrected' : 'Worked'}</span><b>{hours}</b></span>
+      <span className="worked"><span>{corrected(day) ? 'Corrected' : live ? 'So far' : 'Worked'}</span><b>{hours}</b></span>
       <Icon name="down" size={18} />
     </summary>}
     <div className="kiosk-punches">
