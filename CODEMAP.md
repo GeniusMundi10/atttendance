@@ -73,7 +73,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Admin home (today's strip, Present split into Office / Work from home) | `apps/web/app/admin/page.tsx`, `apps/web/app/admin/digest.ts`, `apps/web/app/admin/PresentBreakdown.tsx`, `apps/web/app/field/marks.tsx`, `tests/digest.test.ts` |
 | API routing | `platform/api.ts` |
 | Database schema | the feature's migrations folder, then `scripts/migrate.ts` |
-| Brand name, logo, colours, header wordmark ("Hr Flow" and the "By <company>" line) | `apps/web/app/brand.ts`, `apps/web/app/AppShell.tsx`, `apps/web/app/styles.css` |
+| Brand name, logo, colours, header wordmark ("HR Flow" and the "By <company>" line), browser tab title and icon (`apps/web/app/layout.tsx`), phone app name and ELT launcher icon / splash (`apps/mobile/android/app/build.gradle`, `apps/mobile/capacitor.config.ts`, `apps/mobile/android/app/src/elt/res/`) | `apps/web/app/brand.ts`, `apps/web/app/AppShell.tsx`, `apps/web/app/layout.tsx`, `apps/web/app/styles.css`, `apps/web/public/elt.png` |
 | Trying a screen locally | `scripts/walk.ts` |
 | Deployment and secrets | `DEPLOYMENT.md` |
 

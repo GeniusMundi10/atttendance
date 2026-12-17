@@ -1,7 +1,7 @@
 <!-- PURPOSE: How to build, sign and sync the employee Android app, and the EltLocation bridge the portal calls. -->
 # ELT employee app (`apps/mobile`)
 
-A Capacitor shell (`com.elt.attendance.portal`) that loads the live portal, so screens ship with the server.
+A Capacitor shell (`com.elt.attendance.portal`, shown on the phone as "HR Flow") that loads the live portal, so screens ship with the server. The ELT launcher icon and splash screen are the ELT logo (`apps/web/public/elt.png`), kept in `android/app/src/elt/res/` so the Growbro flavor keeps its own. Replace the logo by regenerating those images at the same sizes, and keep each file name the same as the one in `src/main/res`.
 
 ## Sync
 `ELT_PORTAL_URL=https://attendance.eltcorporate.com npm run mobile:sync` (from the repo root) refreshes the Android project and plugin list. Run it when the URL or Capacitor packages change. The custom `EltLocation` plugin is registered in `MainActivity`, so it needs no sync.

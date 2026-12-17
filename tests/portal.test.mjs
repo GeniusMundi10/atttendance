@@ -58,7 +58,7 @@ test('the production portal serves sign-in and protects its API routes',async t=
   const url='http://127.0.0.1:'+server.address().port
   const page=await fetch(url)
   assert.equal(page.status,200)
-  assert.match(await page.text(),/Attendance · ELT Corporate/)
+  assert.match(await page.text(),/HR Flow · ELT Corporate/)
   assert.equal((await fetch(url+'/elt.png')).status,200)
   const receipts=await fetch(url+'/api/employees')
   assert.equal(receipts.status,401)
@@ -79,7 +79,7 @@ test('the production portal serves sign-in and protects its API routes',async t=
   assert.equal(promote.status,401)
   const corrections=await fetch(url+'/corrections')
   assert.equal(corrections.status,200)
-  assert.match(await corrections.text(),/Attendance · ELT Corporate/)
+  assert.match(await corrections.text(),/HR Flow · ELT Corporate/)
   const correctionApi=await fetch(url+'/api/corrections/requests')
   assert.equal(correctionApi.status,401)
   const leave=await fetch(url+'/leave')
