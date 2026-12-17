@@ -218,8 +218,8 @@ function Employee() {
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
 
-      {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={id} employeeId={id} />}
-      {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={id} employeeId={id} />}
+      {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={'timings-' + id} employeeId={id} />}
+      {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={'field-' + id} employeeId={id} />}
 
       <div className="card">
         <h2>Status</h2>
