@@ -72,7 +72,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Admin home | `apps/web/app/admin/page.tsx`, `apps/web/app/admin/digest.ts`, `tests/digest.test.ts` |
 | API routing | `platform/api.ts` |
 | Database schema | the feature's migrations folder, then `scripts/migrate.ts` |
-| Brand name, logo, colours | `apps/web/app/brand.ts`, `apps/web/app/styles.css` |
+| Brand name, logo, colours, header wordmark ("Hr Flow" and the "By <company>" line) | `apps/web/app/brand.ts`, `apps/web/app/AppShell.tsx`, `apps/web/app/styles.css` |
 | Trying a screen locally | `scripts/walk.ts` |
 | Deployment and secrets | `DEPLOYMENT.md` |
 

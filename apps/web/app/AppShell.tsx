@@ -327,7 +327,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
               <button type="button" onClick={signOut}><Icon name="logout" size={20} />Sign out</button>
             </div>
           </details>
-          <Link href="/" className="wordmark" aria-label="Hr Flow home">Hr <span>Flow</span></Link>
+          <Link href="/" className="wordmark" aria-label={`Hr Flow by ${brand.name} home`}><b>Hr <span>Flow</span></b><small>By {brand.name}</small></Link>
         </header>
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
         <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
