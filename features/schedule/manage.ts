@@ -1,7 +1,7 @@
 // PURPOSE: Let HR/admin create shifts, assign employees, and maintain site holiday calendars with audit.
 import { randomUUID } from 'node:crypto'
-import { AccessDeniedError, type Actor, type QueryClient } from '../access/access.ts'
-import { isoDate, operator, ScheduleError, verifiedActor } from './schedule.ts'
+import { AccessDeniedError, authorizeAdmin, type Actor, type QueryClient } from '../access/access.ts'
+import { isoDate, operator, ScheduleError, STANDARD_SHIFT_ID, verifiedActor } from './schedule.ts'
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 function id(value:unknown):string { if (typeof value!=='string' || !UUID.test(value)) throw new ScheduleError('invalid_id'); return value }
 function text(value:unknown,max:number,code:string):string {
@@ -111,6 +111,58 @@ export async function listSites(client:QueryClient,actor:Actor):Promise<{id:stri
   if (!role.rows.length) return []
   const result=await client.query<{id:string,name:string}>('SELECT id,name FROM access_sites WHERE active ORDER BY name')
   return result.rows
+}
+/** One person's own timings: what applies today, and every change (newest date first) including ones dated ahead. */
+export type EmployeeTiming = {
+  shift:{name:string,startTime:string},
+  current:{startTime:string,endTime:string,effectiveFrom:string}|null,
+  entries:{effectiveFrom:string,startTime:string|null,endTime:string|null,by:string,at:string}[]
+}
+async function companyEmployee(client:QueryClient,adminId:string,employeeId:string) {
+  const found=await client.query('SELECT 1 FROM access_employees WHERE id=$1 AND company=access_company_of($2)',[employeeId,adminId])
+  if (!found.rows.length) throw new ScheduleError('employee_not_found',404)
+}
+/** Admin only. */
+export async function readEmployeeTiming(client:QueryClient,actor:Actor,employeeIdInput:unknown):Promise<EmployeeTiming> {
+  const admin=await authorizeAdmin(client,actor)
+  const employeeId=id(employeeIdInput)
+  await companyEmployee(client,admin.employeeId,employeeId)
+  return employeeTiming(client,employeeId)
+}
+async function employeeTiming(client:QueryClient,employeeId:string):Promise<EmployeeTiming> {
+  const shift=await client.query<{name:string,start_time:string,today:string}>(
+    `SELECT s.name,to_char(s.start_time,'HH24:MI') AS start_time,to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS today
+       FROM schedule_shifts s WHERE s.id=COALESCE((SELECT a.shift_id FROM schedule_assignments a
+         WHERE a.employee_id=$1 AND a.effective_from<=(now() AT TIME ZONE 'Asia/Kolkata')::date ORDER BY a.effective_from DESC LIMIT 1),$2::uuid)`,[employeeId,STANDARD_SHIFT_ID])
+  const rows=await client.query<{effective_from:string,start_time:string|null,end_time:string|null,by:string,at:string}>(
+    `SELECT to_char(t.effective_from,'YYYY-MM-DD') AS effective_from,to_char(t.start_time,'HH24:MI') AS start_time,to_char(t.end_time,'HH24:MI') AS end_time,
+        e.display_name AS by,t.created_at AS at
+       FROM schedule_employee_timings t JOIN access_employees e ON e.id=t.actor_employee_id
+      WHERE t.employee_id=$1 ORDER BY t.effective_from DESC LIMIT 20`,[employeeId])
+  const entries=rows.rows.map(r=>({effectiveFrom:r.effective_from,startTime:r.start_time,endTime:r.end_time,by:r.by,at:new Date(r.at).toISOString()}))
+  const now=entries.find(e=>e.effectiveFrom<=shift.rows[0]!.today)
+  return {shift:{name:shift.rows[0]!.name,startTime:shift.rows[0]!.start_time},
+    current:now && now.startTime && now.endTime?{startTime:now.startTime,endTime:now.endTime,effectiveFrom:now.effectiveFrom}:null,entries}
+}
+/**
+ * Admin only. Gives one person their own start and end time from a date (past dates re-work earlier reports, so the screen says so),
+ * or, with both times null, returns them to their shift's timings from that date. Saving a date again replaces that date's row.
+ */
+export async function setEmployeeTiming(client:QueryClient,actor:Actor,input:{employeeId:unknown,startTime:unknown,endTime:unknown,effectiveFrom:unknown}):Promise<EmployeeTiming> {
+  const admin=await authorizeAdmin(client,actor)
+  const employeeId=id(input.employeeId), effectiveFrom=isoDate(input.effectiveFrom)
+  await companyEmployee(client,admin.employeeId,employeeId)
+  const clear=input.startTime===null && input.endTime===null
+  const clock=(value:unknown)=>{ if (typeof value!=='string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new ScheduleError('invalid_timing'); return value }
+  const start=clear?null:clock(input.startTime), end=clear?null:clock(input.endTime)
+  // A working day is at least an hour, so a half day (half of it) is never zero minutes.
+  if (start!==null && end!==null && (Number(end.slice(0,2))*60+Number(end.slice(3)))-(Number(start.slice(0,2))*60+Number(start.slice(3)))<60) throw new ScheduleError('invalid_timing')
+  const before=await client.query(`SELECT to_char(start_time,'HH24:MI') AS start_time,to_char(end_time,'HH24:MI') AS end_time FROM schedule_employee_timings WHERE employee_id=$1 AND effective_from=$2 FOR UPDATE`,[employeeId,effectiveFrom])
+  await client.query(`INSERT INTO schedule_employee_timings(id,employee_id,effective_from,start_time,end_time,actor_employee_id) VALUES ($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (employee_id,effective_from) DO UPDATE SET start_time=EXCLUDED.start_time,end_time=EXCLUDED.end_time,actor_employee_id=EXCLUDED.actor_employee_id,created_at=now()`,
+    [randomUUID(),employeeId,effectiveFrom,start,end,admin.employeeId])
+  await audit(client,admin.employeeId,'timing.set',employeeId,{effectiveFrom,startTime:start,endTime:end,previous:before.rows[0]??null})
+  return employeeTiming(client,employeeId)
 }
 export async function listShiftGrace(client:QueryClient,actor:Actor):Promise<{shiftId:string,name:string,startTime:string,graceMinutes:number}[]> {
   await operator(client,actor)

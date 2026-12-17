@@ -3,9 +3,9 @@ import { resolveAuthenticatedSubject } from '../access/access.ts'
 import { portalIdentity } from '../../platform/auth.ts'
 import { transaction } from '../../platform/db.ts'
 import { body, HttpError, json, uuid } from '../../platform/http.ts'
-import { assignShift, listShiftGrace, listSites, removeHoliday, saveHoliday, saveShift, setShiftGrace } from './manage.ts'
+import { assignShift, listShiftGrace, listSites, readEmployeeTiming, removeHoliday, saveHoliday, saveShift, setEmployeeTiming, setShiftGrace } from './manage.ts'
 import { listHolidays, listShifts, readSchedule, teamToday } from './schedule.ts'
-/** Routes: GET setup, GET days/:employeeId?from&to, GET holidays/:employeeId?year, GET today?date= (team, operator), GET grace, POST shifts|assignments|holidays|holidays/:id/remove|shifts/:shiftId/grace. */
+/** Routes: GET setup, GET days/:employeeId?from&to, GET holidays/:employeeId?year, GET today?date= (team, operator), GET grace, GET timings/:employeeId and POST timings (Admin, one person's own start and end time), POST shifts|assignments|holidays|holidays/:id/remove|shifts/:shiftId/grace. */
 export async function scheduleApi(request:Request,parts:string[]):Promise<Response> {
   const subject=await portalIdentity(request)
   const query=new URL(request.url).searchParams
@@ -31,6 +31,15 @@ export async function scheduleApi(request:Request,parts:string[]):Promise<Respon
   }
   if (get && parts.length===1 && parts[0]==='today') {
     return transaction(async tx=>json({team:await teamToday(tx,await resolveAuthenticatedSubject(tx,subject),query.get('date') as string)}))
+  }
+  if (get && parts.length===2 && parts[0]==='timings') {
+    const employeeId=uuid(parts[1])
+    return transaction(async tx=>json(await readEmployeeTiming(tx,await resolveAuthenticatedSubject(tx,subject),employeeId)))
+  }
+  if (post && parts.length===1 && parts[0]==='timings') {
+    const data=await body(request)
+    return transaction(async tx=>json(await setEmployeeTiming(tx,await resolveAuthenticatedSubject(tx,subject),
+      {employeeId:data.employeeId,startTime:data.startTime,endTime:data.endTime,effectiveFrom:data.effectiveFrom})))
   }
   if (get && parts.length===1 && parts[0]==='grace') {
     return transaction(async tx=>json({shifts:await listShiftGrace(tx,await resolveAuthenticatedSubject(tx,subject))}))

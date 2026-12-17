@@ -97,7 +97,7 @@ function Report() {
           <td>{d.in ? time.format(new Date(d.in)) : ''}</td><td>{d.out ? time.format(new Date(d.out)) : ''}</td><td>{hours(d.workedMinutes)}</td>
         </tr>)}</tbody>
       </table>
-      <p className="muted small">Full day 9 h, half day 4.5 h. Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved.</p>
+      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved.</p>
     </div>}
     {!employeeId && team && team.length > 1 && <div className="card">
       <div className="report-head"><h2>Everyone</h2><button type="button" className="secondary" onClick={() => exportTeam(team)}>Download Excel</button></div>

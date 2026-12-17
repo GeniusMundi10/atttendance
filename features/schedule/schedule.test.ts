@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { AccessDeniedError, AccessMfaRequiredError, resolveAuthenticatedSubject } from '../access/access.ts'
 import { applyForPaidLeave, LeaveError } from '../leave/leave.ts'
-import { assignShift, listShiftGrace, removeHoliday, saveHoliday, saveShift, setShiftGrace, writeHoliday } from './manage.ts'
+import { assignShift, listShiftGrace, readEmployeeTiming, removeHoliday, saveHoliday, saveShift, setEmployeeTiming, setShiftGrace, writeHoliday } from './manage.ts'
 import { isWorkingDay, listHolidays, listShifts, readSchedule, ScheduleError, scheduleDays, teamToday } from './schedule.ts'
 const read=(path:string)=>readFile(fileURLToPath(new URL(path,import.meta.url)),'utf8')
 test('2026 calendar, effective-dated shifts, scope, audit and leave use one schedule',{
@@ -19,7 +19,7 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../leave/migrations/004_leave_more.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql']) await db.query(await read(f))
+    for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../leave/migrations/004_leave_more.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql','./migrations/006_employee_timings.sql']) await db.query(await read(f))
     const calendar=JSON.parse(await read('./data/holidays-2026.json')) as {location:string,shift:string,holidays:{date:string,name:string,classification:string}[]}
     const site=randomUUID(), otherSite=randomUUID()
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2),($3,$4)',[site,calendar.location,otherSite,'Other site'])
@@ -134,6 +134,44 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     await assert.rejects(removeHoliday(db,employeeActor,{id:done.id,reason:'no'}),AccessDeniedError)
     const actions=(await db.query<{action:string}>('SELECT action FROM schedule_audit ORDER BY created_at,id')).rows.map(r=>r.action)
     assert.ok(['SHIFT_CREATED','SHIFT_ASSIGNED','HOLIDAY_ADDED','HOLIDAY_REPLACED','HOLIDAY_REMOVED'].every(a=>actions.includes(a)))
+    // Employee-specific timings: an Admin gives one person their own start and end; shift weekly off, holidays and grace still apply.
+    const jitesh=randomUUID(), kavita=randomUUID(), gbAdmin=randomUUID()
+    for (const [id,name] of [[jitesh,'Jitesh'],[kavita,'Kavita']]) await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)',[id,name])
+    await db.query("INSERT INTO access_employees(id,display_name,company) VALUES ($1,'Gb Admin','GROWBRO')",[gbAdmin])
+    await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)',['issuer',gbAdmin,gbAdmin])
+    await db.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[gbAdmin])
+    const gbAdminActor=await resolveAuthenticatedSubject(db,subject(gbAdmin,'aal1'))
+    const timing=(who:string,startTime:unknown,endTime:unknown,effectiveFrom:string,by=adminActor)=>setEmployeeTiming(db,by,{employeeId:who,startTime,endTime,effectiveFrom})
+    await assert.rejects(timing(jitesh,'11:00','17:00','2026-11-09',hrActor),AccessDeniedError) // Admin only, not HR
+    await assert.rejects(timing(jitesh,'11:00','17:00','2026-11-09',employeeActor),AccessDeniedError)
+    await assert.rejects(readEmployeeTiming(db,hrActor,jitesh),AccessDeniedError)
+    await assert.rejects(timing(jitesh,'11:00','17:00','2026-11-09',gbAdminActor),(e:unknown)=>e instanceof ScheduleError && e.status===404) // other company
+    for (const [s,e] of [['11:00','11:30'],['17:00','11:00'],['25:00','26:00'],['9:00','17:00'],['11:00',null],[null,'17:00'],[1100,1700]]) {
+      await assert.rejects(timing(jitesh,s,e,'2026-11-09'),(x:unknown)=>x instanceof ScheduleError && x.code==='invalid_timing')
+    }
+    await assert.rejects(timing(jitesh,'11:00','17:00','soon'),(e:unknown)=>e instanceof ScheduleError && e.code==='invalid_date')
+    await timing(jitesh,'11:00','17:00','2026-11-09')
+    const own=await scheduleDays(db,jitesh,'2026-11-06','2026-11-16')
+    const ownDay=(d:string)=>own.find(x=>x.date===d)!
+    assert.deepEqual([ownDay('2026-11-06').startTime,ownDay('2026-11-06').requiredMinutes,ownDay('2026-11-06').halfDayMinutes],['09:30',540,270]) // before it takes effect
+    assert.deepEqual([ownDay('2026-11-09').startTime,ownDay('2026-11-09').requiredMinutes,ownDay('2026-11-09').halfDayMinutes],['11:00',360,180])
+    assert.deepEqual([ownDay('2026-11-08').kind,ownDay('2026-11-15').kind,ownDay('2026-11-15').startTime],['HOLIDAY','WEEKLY_OFF','11:00']) // the shift still decides the day type
+    assert.deepEqual([(await team('2026-11-06'))[jitesh]!.startTime,(await team('2026-11-09'))[jitesh]!.startTime,(await team('2026-11-09'))[jitesh]!.graceMinutes],['09:30','11:00',15])
+    assert.equal((await team('2026-11-09'))[employee]!.startTime,'09:30') // nobody else is touched
+    // Editing a date replaces it and audits what it replaced; another date can send the person back to the shift's timings.
+    await timing(jitesh,'10:00','16:00','2026-11-09')
+    assert.deepEqual((await scheduleDays(db,jitesh,'2026-11-09','2026-11-09'))[0]!.startTime,'10:00')
+    await timing(jitesh,null,null,'2026-11-12')
+    assert.deepEqual((await scheduleDays(db,jitesh,'2026-11-11','2026-11-12')).map(d=>[d.startTime,d.requiredMinutes]),[['10:00',360],['09:30',540]])
+    assert.deepEqual((await db.query("SELECT detail->'previous' AS previous FROM schedule_audit WHERE action='timing.set' AND subject=$1 ORDER BY created_at,id",[jitesh])).rows.map(r=>r.previous),[null,{start_time:'11:00',end_time:'17:00'},null])
+    const read1=await readEmployeeTiming(db,adminActor,jitesh)
+    assert.deepEqual(read1.entries.map(e=>[e.effectiveFrom,e.startTime,e.endTime]),[['2026-11-12',null,null],['2026-11-09','10:00','16:00']])
+    // "Current" is what applies today: a dated-ahead change does not show yet, and a person never given timings has none.
+    await timing(kavita,'12:00','18:00','2026-01-05')
+    await timing(kavita,null,null,'2099-01-01')
+    assert.deepEqual((await readEmployeeTiming(db,adminActor,kavita)).current,{startTime:'12:00',endTime:'18:00',effectiveFrom:'2026-01-05'})
+    assert.equal((await readEmployeeTiming(db,adminActor,employee)).current,null)
+    assert.deepEqual((await readEmployeeTiming(db,adminActor,kavita)).shift,{name:'General Shift',startTime:'09:30'}) // the shift their own timings sit on
     // Leave integration: only dates the assigned shift treats as working can be applied for.
     const today=(await db.query<{d:string}>("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0]!.d
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)

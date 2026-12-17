@@ -69,7 +69,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
   const {token}=useAuth()
   const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
-  const marks=useFieldMarks(ist(0),ist(60),!mine)
+  const {marks,halves}=useFieldMarks(ist(0),ist(60),!mine)
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const [reload,setReload]=useState(0)
@@ -112,7 +112,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
     {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((group,index)=>{const request=group[0],last=group[group.length-1];return <li key={request.batchId??request.id} className="rq" style={{'--i':index} as CSSProperties}>
       <div className="rq-head">
         <span className="tile"><Icon name="leave" size={18}/></span>
-        <span className="who"><b>{mine?'':<>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]}/> · </>}{group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate)}</b><small>{kindText(request)}{group.length>1?` · ${group.length} working days`:''}</small></span>
+        <span className="who"><b>{mine?'':<>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/> · </>}{group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate)}</b><small>{kindText(request)}{group.length>1?` · ${group.length} working days`:''}</small></span>
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
         {!mine&&request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*24*60*60*1000&&<><span className="stale-dot" aria-hidden="true"/><span className="sr-only">waiting over 2 days</span></>}
       </div>

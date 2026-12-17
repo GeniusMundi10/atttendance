@@ -67,8 +67,10 @@ html{overscroll-behavior-y:contain}
 @media(prefers-reduced-motion:reduce){.ptr,.ptr-body{transition:none}.ptr.spinning::after{animation-duration:2s}}
 /* The header is its own layer (view-transition-name), so it sits above page content for its menu to show over cards. */
 .topbar{position:relative;z-index:20;display:flex;align-items:center;gap:14px;height:56px;margin-bottom:8px}
-.wordmark{color:var(--ink);font-size:22px;font-weight:700;letter-spacing:-.03em}
-.wordmark span{color:var(--orange)}
+.wordmark{display:flex;flex-direction:column;gap:3px;color:var(--ink)}
+.wordmark b{font-size:22px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.wordmark b span{color:var(--orange)}
+.wordmark small{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.01em;line-height:1}
 .menu{position:relative}
 .menu summary{list-style:none;display:grid;place-items:center;width:40px;height:40px;margin-left:-8px;border-radius:10px;color:var(--ink)}
 .menu summary::-webkit-details-marker{display:none}
@@ -388,6 +390,13 @@ tr:last-child td{border-bottom:0}
 .rq-body label{display:block;margin-top:8px}
 .people-rows .more{padding:0}
 .people-rows .more button{all:unset;box-sizing:border-box;width:100%;min-height:44px;display:grid;place-items:center;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.place-list{display:grid;gap:8px}
+.place{border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
+.place-head{all:unset;display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:56px;padding:12px;cursor:pointer}
+.place-head:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
+.place-count{flex:none;font-size:22px;font-weight:700;line-height:1;letter-spacing:-.03em}
+.place .people-rows{border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
+.place-none{margin:0;padding:14px 12px;border-top:1px solid var(--line);font-size:13px}
 .nav-rows{border:1px solid var(--line);border-radius:20px;background:var(--surface);overflow:hidden}
 .nav-rows>*+*{border-top:1px solid var(--line)}
 .nav-rows button>svg:last-child,.nav-rows a>svg:last-child{flex:none;color:var(--muted)}

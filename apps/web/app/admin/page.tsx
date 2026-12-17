@@ -17,14 +17,15 @@ import { FieldHistory, FieldQueue } from './FieldQueue'
 import { OnboardingRow } from './OnboardingRow'
 import { PeopleList } from './PeopleList'
 import { PolicyEditor } from './PolicyEditor'
+import { PresentBreakdown } from './PresentBreakdown'
 import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
-import { digest, type Status } from './digest'
+import { clockText, digest, type Status } from './digest'
 import type { TeamDay } from '../../../../features/schedule/schedule.ts'
 import type { Department, DirectoryEntry } from '../../../../features/access/profile.ts'
 import type { FieldRequest } from '../../../../features/attendance/field.ts'
 import { toast } from '../Toast'
-import { FieldIcon, MARK_TEXT, monthEnd, useFieldMarks } from '../field/marks'
+import { FieldIcon, markText, monthEnd, useFieldMarks } from '../field/marks'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
@@ -65,7 +66,7 @@ function AttendanceLookup({ roster, attendance, dir }: { roster: Employee[], att
   const [month, setMonth] = useState(() => istToday().slice(0, 7))
   const [day, setDay] = useState(istToday)
   const [selected, setSelected] = useState('')
-  const marks = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month), mode !== 'month')
+  const { marks, halves } = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month), mode !== 'month')
   const employee = selected || roster[0]?.employeeId || ''
   const inMonth = (id: string) => (attendance?.[id]?.days ?? []).filter(d => d.date.startsWith(month))
   // Months that have any attendance, plus the current one, newest first.
@@ -98,17 +99,17 @@ function AttendanceLookup({ roster, attendance, dir }: { roster: Employee[], att
         const days = inMonth(employee)
         return days.length ? <>
           <p className="muted small">{present(days)} · {total(days)} worked</p>
-          <div className="day-rows">{days.map(d => <DayRow key={d.date} slim day={d} punches={attendance[employee]?.punches ?? []} kind={marks[employee]?.[d.date]} />)}</div>
+          <div className="day-rows">{days.map(d => <DayRow key={d.date} slim day={d} punches={attendance[employee]?.punches ?? []} kind={marks[employee]?.[d.date]} half={halves[employee]?.[d.date]} />)}</div>
         </> : <p className="muted">No attendance this month.</p>
       })()
       : <div className="day-rows">{roster.map(e => {
         const d = attendance[e.employeeId]?.days.find(x => x.date === day)
-        const m = marks[e.employeeId]?.[day], notYet = m && day === istToday()
-        return d ? <DayRow key={e.employeeId} slim day={d} punches={attendance[e.employeeId]!.punches} name={e.displayName} kind={m} />
+        const m = marks[e.employeeId]?.[day], h = halves[e.employeeId]?.[day], notYet = m && day === istToday()
+        return d ? <DayRow key={e.employeeId} slim day={d} punches={attendance[e.employeeId]!.punches} name={e.displayName} kind={m} half={h} />
           : <div key={e.employeeId} className="day-row slim absent-row">
             <span className="slim-label">{e.displayName}</span>
             <span className="slim-times muted">{notYet ? 'Not in yet' : 'No punch'}</span>
-            <b className={'slim-hours ' + (notYet ? 'soon' : 'absent') + (m ? ' wf' + (m === 'FIELD' ? ' fd' : '') : '')} title={m ? MARK_TEXT[m] : undefined}>{m && <FieldIcon kind={m} />}{notYet ? 'Not in' : 'Absent'}</b>
+            <b className={'slim-hours ' + (notYet ? 'soon' : 'absent') + (m ? ' wf' + (m === 'FIELD' ? ' fd' : '') : '')} title={m ? markText(m, h) : undefined}>{m && <FieldIcon kind={m} half={h} />}{notYet ? 'Not in' : 'Absent'}</b>
           </div>
       })}</div>}
   </>
@@ -172,6 +173,8 @@ export default function AdminPage() {
   const [directory, setDirectory] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
   const [deptToday, setDeptToday] = useState('')
   const [deptRecords, setDeptRecords] = useState('')
+  // Today's approved work from home / field days, for splitting the Present list; it reloads on the live 'field' signal.
+  const { marks: todayMarks, halves: todayHalves } = useFieldMarks(istToday())
   useOnRefresh(() => setReload(n => n + 1))
   useLive(['signup'], () => setLiveSignup(n => n + 1))
   useLive(['face'], () => setLiveFace(n => n + 1))
@@ -409,12 +412,14 @@ export default function AdminPage() {
           <PanelHead title={ATT.find(a => a.key === attKey)!.label} sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide} />
           <DepartmentFilter value={deptToday} onChange={setDeptToday} />
           {attendance === null ? <p className="muted empty">Loading…</p> : off ? <p className="muted empty">Today is a weekly off, so nobody is expected.</p>
-            : rows.length === 0 ? <p className="muted empty">Nobody here.</p> : <ul className="people-rows">
+            : rows.length === 0 ? <p className="muted empty">Nobody here.</p>
+              : attKey === 'in' ? <PresentBreakdown rows={rows} today={today} marks={todayMarks} halves={todayHalves} dir={dir} stamp={stamp} />
+              : <ul className="people-rows">
               {visible.map((r, index) => <li key={r.employeeId} style={{ '--i': index } as CSSProperties}>
                 <Avatar name={r.name} photoUrl={dir[r.employeeId]?.photoUrl} />
                 <span className="who"><b>{r.name}</b>{(dir[r.employeeId]?.department || dir[r.employeeId]?.jobTitle) && <small>{[dir[r.employeeId]!.department && DEPARTMENT_LABELS[dir[r.employeeId]!.department as Department], dir[r.employeeId]!.jobTitle].filter(Boolean).join(' · ')}</small>}</span>
-                <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected 9:30 AM'}</b>
-                  <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'in' ? 'On time' : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
+                <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected ' + clockText(r.start)}</b>
+                  <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
               </li>)}
               {rows.length > visible.length && <li className="more"><button type="button" onClick={() => setShowAll(true)}>Show {rows.length - visible.length} more</button></li>}
             </ul>}

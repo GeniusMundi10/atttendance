@@ -7,11 +7,11 @@ import { useOnRefresh } from '../PullToRefresh'
 import { KIND_LABELS, todayPunches, type DayPunch } from './FieldCard'
 import { TodayCard } from './TodayCard'
 import { DayPicker } from './DayPicker'
-import { MyRequests, dayLong, istToday } from './requests'
+import { MyRequests, PORTION_TEXT, dayLong, istToday, unitsOf } from './requests'
 import { useFieldPunch } from './usePunch'
 import './field.css'
 import { toast } from '../Toast'
-import type { DayInfo, FieldMe, FieldRequest, Kind } from '../../../../features/attendance/field.ts'
+import type { DayInfo, FieldMe, FieldRequest, Kind, Portion } from '../../../../features/attendance/field.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const dayLabel = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
@@ -19,9 +19,10 @@ const dayLabel = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'nume
 const errors: Record<string, string> = {
   date_out_of_window: 'Choose days from today up to 60 days ahead.',
   not_working_day: 'One of those days is already off (weekly off or holiday). Pick working days.',
-  on_leave: 'You have leave on one of those days.',
+  on_leave: 'You have leave on one of those days, or in that half of the day.',
+  invalid_portion: 'Choose a full day, the first half or the second half.',
   date_already_requested: 'You already have a request for one of those days.',
-  no_credits: 'You picked more days than you have left. Ask your Admin for more.',
+  no_credits: 'You picked more days than you have left (a half day uses half a day). Ask your Admin for more.',
   not_enabled: 'This option is not enabled on your profile.',
   note_required: 'Add a reason.',
   request_not_found: 'That request is no longer pending. Pull down to see it.',
@@ -44,6 +45,7 @@ export default function Page() {
   const [applying, setApplying] = useState(false)
   const [picked, setPicked] = useState<Kind | ''>('')
   const [dates, setDates] = useState<string[]>([])
+  const [portion, setPortion] = useState<Portion>('FULL')
   const [note, setNote] = useState('')
   const [n, setN] = useState(0)
   const reload = () => setN(v => v + 1)
@@ -77,12 +79,13 @@ export default function Page() {
   const waitingToday = !me?.access && requests.some(r => r.days.some(d => d.date === today && d.status === 'PENDING'))
   const nextDay = requests.flatMap(r => r.days).filter(d => d.status === 'APPROVED' && d.date > today).map(d => d.date).sort()[0]
   const title = me?.access ? KIND_LABELS[me.access] : me && me.options.length === 1 ? KIND_LABELS[me.options[0]!.kind] : 'Work from home & field work'
-  const left = kind ? kind.balance - dates.length : 0
+  const cost = dates.length * unitsOf(portion)
+  const left = kind ? kind.balance - cost : 0
   const none = me && me.options.length === 1 ? `No ${KIND_LABELS[me.options[0]!.kind].toLowerCase()} today` : 'No work from home or field work today'
 
   async function apply(e: FormEvent) {
     e.preventDefault()
-    if (kind && await send('requests', { kind: kind.kind, workDates: dates, note }, 'Sent to your Admin.')) { setDates([]); setNote(''); setApplying(false) }
+    if (kind && await send('requests', { kind: kind.kind, workDates: dates, portion, note }, 'Sent to your Admin.')) { setDates([]); setPortion('FULL'); setNote(''); setApplying(false) }
   }
   const openHistory = () => { setHistory(null); setView('history') }
   const cancel = (id: string) => void send(`requests/${id}/cancel`, {}, 'Request cancelled.')
@@ -113,7 +116,7 @@ export default function Page() {
   return <section className="home">
     <h1>{title}</h1>
     {!me ? <p className="muted">{message || 'Loading…'}</p> : <>
-      {me.access ? <TodayCard kind={me.access} punches={punches} approvedBy={approvedToday?.decidedBy ?? ''} check={check} />
+      {me.access ? <TodayCard kind={me.access} portion={me.portion} punches={punches} approvedBy={approvedToday?.decidedBy ?? ''} check={check} />
         : waitingToday ? stamp('wait', 'Waiting for admin approval',
           <button type="button" className="field-big in" disabled><Icon name="lock" size={20} />Check in</button>,
           <p className="field-note muted" style={{ margin: '0 0 12px' }}>This page updates by itself once it is approved.</p>)
@@ -133,8 +136,11 @@ export default function Page() {
         {applying && <form className="card field-apply" onSubmit={apply}>
           <h2>Apply</h2>
           {me.options.length > 1 && <label>Type<select value={kind.kind} onChange={e => { setPicked(e.target.value as Kind); setDates([]) }}>{me.options.map(o => <option key={o.kind} value={o.kind}>{KIND_LABELS[o.kind]}</option>)}</select></label>}
+          <label>Length<select value={portion} onChange={e => setPortion(e.target.value as Portion)}>
+            {(Object.keys(PORTION_TEXT) as Portion[]).map(p => <option key={p} value={p}>{PORTION_TEXT[p]}</option>)}
+          </select></label>
           <div><label style={{ marginBottom: 6 }}>Days</label><DayPicker days={calendar} picked={dates} today={today} onChange={setDates} /></div>
-          <div className="field-chips"><span className="field-chip" style={left < 0 ? { background: '#fbe7e3', color: 'var(--danger-ink)' } : undefined}>{dates.length === 0 ? `${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left` : left < 0 ? `You have only ${kind.balance} left` : `${dates.length} ${dates.length === 1 ? 'day' : 'days'} selected · ${left} left after`}</span></div>
+          <div className="field-chips"><span className="field-chip" style={left < 0 ? { background: '#fbe7e3', color: 'var(--danger-ink)' } : undefined}>{dates.length === 0 ? `${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left` : left < 0 ? `You have only ${kind.balance} left` : `${dates.length} ${portion === 'FULL' ? (dates.length === 1 ? 'day' : 'days') : (dates.length === 1 ? 'half day' : 'half days')} selected · ${left} left after`}</span></div>
           <label>Reason<textarea rows={2} required maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
           <button type="submit" disabled={busy || dates.length === 0 || left < 0}>{dates.length > 1 ? `Send for approval · ${dates.length} days` : 'Send for approval'}</button>
         </form>}

@@ -8,13 +8,14 @@ import { useOnRefresh } from '../../PullToRefresh'
 import { Avatar, DEPARTMENT_LABELS } from '../../Avatar'
 import Documents from '../../profile/Documents'
 import { FieldSettings } from '../FieldSettings'
+import { ShiftTimings } from '../ShiftTimings'
 import '../../field/field.css'
 import { WORK_LABELS, type EmployeeDetail } from '../people-types'
 import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
 import type { OnboardingStatus } from '../../../../../features/onboarding/onboarding.ts'
 import '../people.css'
 import { KIND_LABELS } from '../../field/FieldCard'
-import { FieldTag, MARK_TEXT, useFieldMarks } from '../../field/marks'
+import { FieldTag, markText, useFieldMarks } from '../../field/marks'
 import { toast } from '../../Toast'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -88,6 +89,7 @@ function Employee() {
   const [emp, setEmp] = useState<EmployeeDetail | null>(null)
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null)
   const [people, setPeople] = useState<DirectoryEntry[]>([])
+  const [peopleDown, setPeopleDown] = useState(false)
   const [denied, setDenied] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [form, setForm] = useState({ displayName: '', email: '', whatsappNumber: '', department: '', jobTitle: '', managerId: '', birthDate: '', joinedOn: '' })
@@ -114,8 +116,12 @@ function Employee() {
     Promise.all([
       api<EmployeeDetail>('/api/employees-admin/' + encodeURIComponent(id), token, { signal: c.signal }),
       api<{ people: OnboardingStatus[] }>('/api/onboarding/people', token, { signal: c.signal }).catch(() => ({ people: [] as OnboardingStatus[] })),
-      api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal: c.signal }),
-    ]).then(([e, o, d]) => { fill(e); setPeople(d.people); setOnboarding(o.people.find(p => p.employeeId === id) ?? null); setLoadError('') })
+      // The directory only feeds the reporting-manager list, so the page still opens without it (for example when photo storage is down).
+      api<{ people: DirectoryEntry[] | null }>('/api/profile/directory', token, { signal: c.signal }).catch(e => {
+        if (e instanceof ApiError && (e.code === 'access_denied' || e.code === 'forbidden')) throw e
+        return { people: null }
+      }),
+    ]).then(([e, o, d]) => { fill(e); setPeople(d.people ?? []); setPeopleDown(d.people === null); setOnboarding(o.people.find(p => p.employeeId === id) ?? null); setLoadError('') })
       .catch(e => {
         if (c.signal.aborted) return
         if (e instanceof ApiError && (e.code === 'access_denied' || e.code === 'forbidden')) setDenied(true)
@@ -170,7 +176,8 @@ function Employee() {
     return 'Face registration reset. The employee can get a new code on their Home screen.'
   })
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
-  const mark = useFieldMarks(today)[id]?.[today]
+  const fieldToday = useFieldMarks(today)
+  const mark = fieldToday.marks[id]?.[today], half = fieldToday.halves[id]?.[today]
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }))
 
   if (!operator || denied) return <section><h1>Employee</h1><p className="muted">You don't have access to this page.</p></section>
@@ -179,11 +186,11 @@ function Employee() {
     {!id ? <p className="muted">No one selected.</p> : loadError ? <p className="form-error" role="alert">{loadError}</p> : !emp ? <p className="muted">Loading…</p> : <>
       <div className="emp-head">
         <Avatar name={emp.displayName} photoUrl={emp.photoUrl} size={64} />
-        <div><h1>{emp.displayName}<FieldTag kind={mark} /></h1>
+        <div><h1>{emp.displayName}<FieldTag kind={mark} half={half} /></h1>
           <span className="muted">{emp.employeeCode}</span>
           <div className="chips">
             <span className={'chip ' + (emp.active ? 'ok' : 'warn')}>{emp.active ? 'Active' : 'Inactive'}</span>
-            {mark && <span className="chip ok">{MARK_TEXT[mark]} today</span>}
+            {mark && <span className="chip ok">{markText(mark, half)} today</span>}
             {emp.operatorRole && <span className="chip">{emp.operatorRole === 'ADMIN' ? 'Admin' : 'HR'}</span>}
             <span className="chip">{emp.faceRegistered ? 'Face registered' : 'No face registered'}</span>
           </div></div>
@@ -201,16 +208,18 @@ function Employee() {
           {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
         </select></label>
         <label>Role<input maxLength={80} placeholder="e.g. Sales Executive" value={form.jobTitle} onChange={set('jobTitle')} /></label>
-        <label>Reporting manager<select value={form.managerId} onChange={set('managerId')}>
-          <option value="">Not set</option>
-          {people.filter(p => p.employeeId !== id).map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}
-        </select></label>
+        <label>Reporting manager<select value={form.managerId} onChange={set('managerId')} disabled={peopleDown}>
+          {/* Without the people list the current manager cannot be named, so the field is locked rather than showing "Not set". */}
+          {peopleDown ? <option value={form.managerId}>Unavailable right now</option> : <option value="">Not set</option>}
+          {!peopleDown && people.filter(p => p.employeeId !== id).map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}
+        </select>{peopleDown && <small className="muted">The people list could not load, so the manager cannot be changed now. Pull down to try again.</small>}</label>
         <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
         <label>Joining date<input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></label>
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
 
-      {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={id} employeeId={id} />}
+      {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={'timings-' + id} employeeId={id} />}
+      {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={'field-' + id} employeeId={id} />}
 
       <div className="card">
         <h2>Status</h2>

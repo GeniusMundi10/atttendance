@@ -12,7 +12,7 @@ const growbro = brand === 'growbro'
 
 const config: CapacitorConfig = {
   appId: 'com.elt.attendance.portal',
-  appName: growbro ? 'Growbro Attendance' : 'ELT Attendance',
+  appName: growbro ? 'Growbro Attendance' : 'HR Flow',
   webDir: 'www',
   server: { url, cleartext: false, errorPath: 'index.html' },
   android: { backgroundColor: growbro ? '#f0fdf4' : '#fff7f3' },

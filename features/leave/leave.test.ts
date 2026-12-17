@@ -24,7 +24,7 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const scheduleSql=await readFile(fileURLToPath(new URL('../schedule/migrations/001_schedule.sql',import.meta.url)),'utf8')
     const leaveTypeSql=await readFile(fileURLToPath(new URL('./migrations/002_leave_type.sql',import.meta.url)),'utf8')
     await a.query(accessSql);await a.query(leaveSql);await a.query(leaveTypeSql);await a.query(scheduleSql)
-    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)
     const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID(),admin=randomUUID()
@@ -191,7 +191,7 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await a.query(`CREATE SCHEMA "${schema}"`)
     await a.query(`SET search_path TO "${schema}"`)
     for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
-      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql'])
+      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
       await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const add=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)

@@ -277,13 +277,74 @@ test('WFH and field work: credits, approval, punches, flags and review', {
 
     // Badge data: approved days only, an operator sees the company, an employee only themselves.
     const four = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [n1], note: 'Marks' })).id
-    assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), {})
+    assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), { marks: {}, halves: {} })
     await decideFieldRequest(db, adminA, four, { decision: 'APPROVE' })
-    assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), { [empA.employeeId]: { [n1]: 'WFH' } })
-    assert.deepEqual(await fieldMarks(db, empA, { from: n1 }), { [empA.employeeId]: { [n1]: 'WFH' } })
+    assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), { marks: { [empA.employeeId]: { [n1]: 'WFH' } }, halves: {} })
+    assert.deepEqual(await fieldMarks(db, empA, { from: n1 }), { marks: { [empA.employeeId]: { [n1]: 'WFH' } }, halves: {} })
     // Admin History: the approved request (a day still ahead) is findable there; the pending queue no longer lists it.
     assert.equal((await listFieldRequests(db, adminA, 'decided')).some(r => r.id === four), true)
     assert.equal((await listFieldRequests(db, adminA, 'pending')).some(r => r.id === four), false)
+    // A request made without a portion is a whole day
+    assert.deepEqual((await listFieldRequests(db, empA)).find(r => r.id === four)!.days.map(d => d.portion), ['FULL'])
+
+    // Half days: first half (morning) or second half (afternoon), half a credit each, whole days unchanged.
+    // A fresh employee keeps the credit sums easy to follow.
+    const half = randomUUID()
+    await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)', [half, 'Half Day'])
+    await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', half, half])
+    await db.query('INSERT INTO access_employee_sites(employee_id,site_id) VALUES ($1,$2)', [half, site])
+    const halfA = await as(half)
+    await setFieldEnabled(db, adminA, half, { kind: 'WFH', enabled: true })
+    await allocateCredits(db, adminA, half, give(3))
+    const left = async () => (await readFieldSettings(db, adminA, half)).balances.WFH
+    const open: string[] = []
+    for (let i = 40; open.length < 8; i++) if (await isWorkingDay(db, half, day(i))) open.push(day(i))
+    const [h1, h2, h3, h4, h5, h6, h7] = open as [string, string, string, string, string, string, string]
+    const part = (workDates: string[], portion: unknown) => ({ kind: 'WFH', workDates, portion, note: 'Half day' })
+    const portions = async (id: string) => (await listFieldRequests(db, halfA)).find(r => r.id === id)!.days.map(d => d.portion)
+
+    await assert.rejects(applyFieldRequest(db, halfA, part([h1], 'MORNING')), status(400, 'invalid_portion'))
+    await assert.rejects(applyFieldRequest(db, halfA, part([h1], null)), status(400, 'invalid_portion'))
+    const morning = (await applyFieldRequest(db, halfA, part([h1], 'FIRST_HALF'))).id
+    assert.equal(await left(), 2.5)
+    assert.deepEqual(await portions(morning), ['FIRST_HALF'])
+    const afternoons = (await applyFieldRequest(db, halfA, part([h2, h3], 'SECOND_HALF'))).id
+    assert.equal(await left(), 1.5)
+    assert.deepEqual(await portions(afternoons), ['SECOND_HALF', 'SECOND_HALF'])
+    assert.deepEqual((await fieldMe(db, halfA)).options, [{ kind: 'WFH', balance: 1.5 }])
+    // One request per date, whichever portion: both halves of a day are just a whole day
+    await assert.rejects(applyFieldRequest(db, halfA, part([h1], 'SECOND_HALF')), status(409, 'date_already_requested'))
+    await assert.rejects(applyFieldRequest(db, halfA, part([h1], 'FULL')), status(409, 'date_already_requested'))
+    // Leave: half-day leave blocks only its own half
+    await db.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)', [half, h4])
+    await db.query("INSERT INTO leave_balances(employee_id,month_start) VALUES ($1,date_trunc('month',$2::date)) ON CONFLICT DO NOTHING", [half, h4])
+    await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,portion) VALUES ($1,$2,date_trunc('month',$3::date),$3::date,'PENDING','x','PAID','FIRST_HALF')`, [randomUUID(), half, h4])
+    await assert.rejects(applyFieldRequest(db, halfA, part([h4], 'FIRST_HALF')), status(409, 'on_leave'))
+    assert.equal(await left(), 1.5)
+    await applyFieldRequest(db, halfA, part([h4], 'SECOND_HALF'))
+    assert.equal(await left(), 1)
+    // Credits: a whole day needs a whole credit, a half day half of one
+    await assert.rejects(applyFieldRequest(db, halfA, part([h5, h6], 'FULL')), status(409, 'no_credits'))
+    await applyFieldRequest(db, halfA, part([h5, h6], 'SECOND_HALF'))
+    assert.equal(await left(), 0)
+    await assert.rejects(applyFieldRequest(db, halfA, part([h7], 'FIRST_HALF')), status(409, 'no_credits'))
+    // Rejecting or cancelling a half day gives back half a credit
+    await decideFieldRequest(db, adminA, morning, { decision: 'REJECT', reason: 'Needed in office' })
+    assert.equal(await left(), 0.5)
+    await cancelFieldRequest(db, halfA, afternoons)
+    assert.equal(await left(), 1.5)
+    // An approved half day for today opens the app check-in and reports its portion
+    const today = (await applyFieldRequest(db, halfA, part([h1], 'FIRST_HALF'))).id
+    await db.query('UPDATE attendance_field_requests SET work_date = $2 WHERE batch_id = $1', [today, day(0)])
+    assert.deepEqual([(await fieldMe(db, halfA)).access, (await fieldMe(db, halfA)).portion], [null, null])
+    await decideFieldRequest(db, adminA, today, { decision: 'APPROVE' })
+    assert.deepEqual([(await fieldMe(db, halfA)).access, (await fieldMe(db, halfA)).portion], ['WFH', 'FIRST_HALF'])
+    assert.equal((await recordFieldPunch(db, halfA, fix())).receipt.action, 'IN')
+    // Markers: every approved day is marked; only half days are listed under `halves`
+    const marked = await fieldMarks(db, adminA, { from: day(0), to: day(0) })
+    assert.equal(marked.marks[half]?.[day(0)], 'WFH')
+    assert.equal(marked.marks[emp]?.[day(0)], 'WFH')
+    assert.deepEqual(marked.halves, { [half]: { [day(0)]: 'FIRST_HALF' } })
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()
