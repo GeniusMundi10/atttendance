@@ -24,7 +24,7 @@ import type { TeamDay } from '../../../../features/schedule/schedule.ts'
 import type { Department, DirectoryEntry } from '../../../../features/access/profile.ts'
 import type { FieldRequest } from '../../../../features/attendance/field.ts'
 import { toast } from '../Toast'
-import { FieldIcon, MARK_TEXT, monthEnd, useFieldMarks } from '../field/marks'
+import { FieldIcon, markText, monthEnd, useFieldMarks } from '../field/marks'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
@@ -65,7 +65,7 @@ function AttendanceLookup({ roster, attendance, dir }: { roster: Employee[], att
   const [month, setMonth] = useState(() => istToday().slice(0, 7))
   const [day, setDay] = useState(istToday)
   const [selected, setSelected] = useState('')
-  const marks = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month), mode !== 'month')
+  const { marks, halves } = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month), mode !== 'month')
   const employee = selected || roster[0]?.employeeId || ''
   const inMonth = (id: string) => (attendance?.[id]?.days ?? []).filter(d => d.date.startsWith(month))
   // Months that have any attendance, plus the current one, newest first.
@@ -98,17 +98,17 @@ function AttendanceLookup({ roster, attendance, dir }: { roster: Employee[], att
         const days = inMonth(employee)
         return days.length ? <>
           <p className="muted small">{present(days)} · {total(days)} worked</p>
-          <div className="day-rows">{days.map(d => <DayRow key={d.date} slim day={d} punches={attendance[employee]?.punches ?? []} kind={marks[employee]?.[d.date]} />)}</div>
+          <div className="day-rows">{days.map(d => <DayRow key={d.date} slim day={d} punches={attendance[employee]?.punches ?? []} kind={marks[employee]?.[d.date]} half={halves[employee]?.[d.date]} />)}</div>
         </> : <p className="muted">No attendance this month.</p>
       })()
       : <div className="day-rows">{roster.map(e => {
         const d = attendance[e.employeeId]?.days.find(x => x.date === day)
-        const m = marks[e.employeeId]?.[day], notYet = m && day === istToday()
-        return d ? <DayRow key={e.employeeId} slim day={d} punches={attendance[e.employeeId]!.punches} name={e.displayName} kind={m} />
+        const m = marks[e.employeeId]?.[day], h = halves[e.employeeId]?.[day], notYet = m && day === istToday()
+        return d ? <DayRow key={e.employeeId} slim day={d} punches={attendance[e.employeeId]!.punches} name={e.displayName} kind={m} half={h} />
           : <div key={e.employeeId} className="day-row slim absent-row">
             <span className="slim-label">{e.displayName}</span>
             <span className="slim-times muted">{notYet ? 'Not in yet' : 'No punch'}</span>
-            <b className={'slim-hours ' + (notYet ? 'soon' : 'absent') + (m ? ' wf' + (m === 'FIELD' ? ' fd' : '') : '')} title={m ? MARK_TEXT[m] : undefined}>{m && <FieldIcon kind={m} />}{notYet ? 'Not in' : 'Absent'}</b>
+            <b className={'slim-hours ' + (notYet ? 'soon' : 'absent') + (m ? ' wf' + (m === 'FIELD' ? ' fd' : '') : '')} title={m ? markText(m, h) : undefined}>{m && <FieldIcon kind={m} half={h} />}{notYet ? 'Not in' : 'Absent'}</b>
           </div>
       })}</div>}
   </>

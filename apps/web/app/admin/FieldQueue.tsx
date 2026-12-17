@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { toast } from '../Toast'
 import { RequestCard } from './Cards'
-import { KINDS_TEXT, STATUS, dayCount, dayLong, istToday, span } from '../field/requests'
+import { KINDS_TEXT, PORTION_TEXT, STATUS, dayLong, istToday, sizeText, span, unitsOf, unitsText } from '../field/requests'
 import '../field/field.css'
 import type { FieldRequest } from '../../../../features/attendance/field.ts'
 
@@ -26,6 +26,7 @@ function Decision({ request, onDone }: { request: FieldRequest, onDone: () => vo
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const approved = pending.length - skip.length
+  const approvedCredits = unitsText(pending.filter(d => !skip.includes(d.date)).reduce((n, d) => n + unitsOf(d.portion), 0))
   async function decide(body: object, done: string) {
     if (busy) return
     setBusy(true); setError('')
@@ -39,7 +40,7 @@ function Decision({ request, onDone }: { request: FieldRequest, onDone: () => vo
     <ul className="days">{pending.map(d => {
       const on = !skip.includes(d.date), label = `${on ? 'Approve' : 'Skip'} ${dayLong(d.date)}`
       return <li key={d.date} className={on ? '' : 'skip'}>
-        <span className="d">{dayLong(d.date)}{d.date === istToday() && <small>Today</small>}</span>
+        <span className="d">{dayLong(d.date)}{d.portion !== 'FULL' && <small>{PORTION_TEXT[d.portion]}</small>}{d.date === istToday() && <small>Today</small>}</span>
         <span className="st">{on ? 'Approve' : 'Skip'}</span>
         <button type="button" className={'tick' + (on ? ' on' : '')} aria-pressed={on} aria-label={label}
           onClick={() => setSkip(s => on ? [...s, d.date] : s.filter(x => x !== d.date))}><i>{on && <Icon name="check" size={16} />}</i></button>
@@ -51,7 +52,7 @@ function Decision({ request, onDone }: { request: FieldRequest, onDone: () => vo
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="decide-buttons">
       <button type="button" style={{ flex: 1.5 }} disabled={busy || approved < 1 || (skip.length > 0 && !message.trim())}
-        onClick={() => void decide({ decision: 'APPROVE', skip, reason: message }, `${name}: ${approved} ${approved === 1 ? 'day' : 'days'} approved.`)}>Approve {approved} {approved === 1 ? 'day' : 'days'}</button>
+        onClick={() => void decide({ decision: 'APPROVE', skip, reason: message }, `${name}: ${approvedCredits.toLowerCase()} approved.`)}>Approve {approvedCredits.toLowerCase()}</button>
       <button type="button" className="secondary" disabled={busy || !message.trim()} onClick={() => void decide({ decision: 'REJECT', reason: message }, `${name}: rejected.`)}>Reject all</button>
     </div>
   </div>
@@ -63,7 +64,7 @@ export function FieldQueue({ requests, onChanged }: { requests: FieldRequest[], 
   if (!requests.length) return <p className="muted empty">No requests are waiting.</p>
   const today = istToday()
   return <ul className="rq-list">{requests.map((r, i) => <RequestCard key={r.id} icon={r.kind === 'FIELD' ? 'pin' : 'home'}
-    name={<>{r.displayName} {kindChip(r)}</>} sub={`${span(r.days)} · ${dayCount(r.days)}`}
+    name={<>{r.displayName} {kindChip(r)}</>} sub={`${span(r.days)} · ${sizeText(r.days, true)}`}
     tag={r.days.some(d => d.date === today && d.status === 'PENDING') ? 'Today' : 'Pending'} tagClass={r.days.some(d => d.date === today && d.status === 'PENDING') ? 'today' : 'pending'}
     staleText="needs a decision today" index={i} open={open === r.id} leaving={false} stale={r.days.some(d => d.date === today && d.status === 'PENDING')} onToggle={() => setOpen(o => o === r.id ? null : r.id)}>
     <Decision request={r} onDone={onChanged} />
@@ -89,7 +90,7 @@ export function FieldHistory() {
         const tag = r.status === 'PARTIAL' ? { text: `${ok} of ${live.length} days`, cls: 'part' } : { text: STATUS[r.status].text, cls: r.status === 'APPROVED' ? 'ok' : r.status === 'REJECTED' ? 'no' : 'leave' }
         return <li key={r.id} className="rq"><div className="rq-head" style={{ cursor: 'default' }}>
           <span className="tile"><Icon name={r.kind === 'FIELD' ? 'pin' : 'home'} size={18} /></span>
-          <span className="who"><b>{r.displayName} {kindChip(r)}</b><small>{span(r.days)} · {dayCount(r.days)}{r.decidedBy && ` · ${r.decidedBy.split(' ')[0]}`}</small></span>
+          <span className="who"><b>{r.displayName} {kindChip(r)}</b><small>{span(r.days)} · {sizeText(r.days, true)}{r.decidedBy && ` · ${r.decidedBy.split(' ')[0]}`}</small></span>
           <span className={'pill ' + tag.cls}>{tag.text}</span>
         </div></li>
       })}</ul>}

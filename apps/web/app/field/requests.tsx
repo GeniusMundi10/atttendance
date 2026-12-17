@@ -1,8 +1,22 @@
 // PURPOSE: Shared bits of the work from home / field work screens: day wording, day chips, and the request rows.
 import { Icon } from '../AppShell'
-import type { FieldDay, FieldRequest, RequestStatus } from '../../../../features/attendance/field.ts'
+import type { FieldDay, FieldRequest, Portion, RequestStatus } from '../../../../features/attendance/field.ts'
 
 export const KINDS_TEXT = { WFH: 'Work from home', FIELD: 'Field work' }
+/** What the employee picks, and what everyone reads. FIRST_HALF is the morning, SECOND_HALF the afternoon. */
+export const PORTION_TEXT: Record<Portion, string> = { FULL: 'Full day', FIRST_HALF: 'First half (morning)', SECOND_HALF: 'Second half (afternoon)' }
+/** Short form for tight spots such as day chips. */
+export const PORTION_SHORT: Record<Exclude<Portion, 'FULL'>, string> = { FIRST_HALF: 'AM', SECOND_HALF: 'PM' }
+/** Credits one day of this portion uses; the same rule as `creditsOf` on the server, which a screen cannot import. */
+export const unitsOf = (portion: Portion) => portion === 'FULL' ? 1 : 0.5
+/** "Half day", "1 day", "2.5 days". */
+export const unitsText = (n: number) => n === 0.5 ? 'Half day' : `${n} ${n === 1 ? 'day' : 'days'}`
+const PORTION_BRIEF: Record<Exclude<Portion, 'FULL'>, string> = { FIRST_HALF: 'Morning half', SECOND_HALF: 'Afternoon half' }
+/** The half a request covers when its live days all share one; null for whole days. */
+const halfOf = (days: FieldDay[]) => {
+  const live = [...new Set(days.filter(d => d.status !== 'CANCELLED').map(d => d.portion))]
+  return live.length === 1 && live[0] !== 'FULL' ? live[0]! : null
+}
 const part = (date: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-IN', { ...opts, timeZone: 'Asia/Kolkata' }).format(new Date(date + 'T12:00:00+05:30'))
 export const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 /** "Mon 21" */
@@ -17,7 +31,15 @@ export function span(days: FieldDay[]): string {
   if (first === last) return `${n(first)} ${m(first)}`
   return m(first) === m(last) ? `${n(first)} – ${n(last)} ${m(last)}` : `${n(first)} ${m(first)} – ${n(last)} ${m(last)}`
 }
-export const dayCount = (days: FieldDay[]) => { const n = days.filter(d => d.status !== 'CANCELLED').length; return `${n} ${n === 1 ? 'day' : 'days'}` }
+/** The live days of a request in credits: half days count half. */
+export const dayCount = (days: FieldDay[]) => unitsText(days.filter(d => d.status !== 'CANCELLED').reduce((n, d) => n + unitsOf(d.portion), 0))
+/** How big a request is, in one phrase: "3 days", or for half days the half ("First half (morning)", "Morning half × 2 days" when brief). */
+export function sizeText(days: FieldDay[], brief = false): string {
+  const half = halfOf(days)
+  if (!half) return dayCount(days)
+  const live = days.filter(d => d.status !== 'CANCELLED').length
+  return (brief ? PORTION_BRIEF[half] : PORTION_TEXT[half]) + (live > 1 ? ` × ${live} days` : '')
+}
 
 export const STATUS: Record<RequestStatus, { text: string, cls: string }> = {
   PENDING: { text: 'Pending', cls: 'pending' }, APPROVED: { text: 'Approved', cls: 'approved' }, REJECTED: { text: 'Rejected', cls: 'rejected' },
@@ -27,7 +49,7 @@ const CHIP = { APPROVED: 'ok', PENDING: 'wait', REJECTED: 'no', CANCELLED: '' } 
 
 export function DayChips({ days }: { days: FieldDay[] }) {
   return <div className="dchips" style={{ marginTop: 0 }}>{days.filter(d => d.status !== 'CANCELLED').map(d =>
-    <span key={d.date} className={'dchip ' + CHIP[d.status]}>{d.status === 'APPROVED' && <Icon name="check" size={12} />}{dayShort(d.date)}</span>)}</div>
+    <span key={d.date} className={'dchip ' + CHIP[d.status]} title={d.portion === 'FULL' ? undefined : PORTION_TEXT[d.portion]}>{d.status === 'APPROVED' && <Icon name="check" size={12} />}{dayShort(d.date)}{d.portion !== 'FULL' && <small> {PORTION_SHORT[d.portion]}</small>}</span>)}</div>
 }
 
 /** The employee's own request rows: day chips per day, the Admin's message when a day was not approved, Cancel while pending. */
@@ -37,7 +59,7 @@ export function MyRequests({ requests, busy, onCancel }: { requests: FieldReques
     return <li key={r.id} className="rq">
       <div className="rq-head" style={{ cursor: 'default' }}>
         <span className="tile"><Icon name={r.kind === 'FIELD' ? 'pin' : 'home'} size={18} /></span>
-        <span className="who"><b>{span(r.days)}</b><small>{KINDS_TEXT[r.kind]} · {dayCount(r.days)}</small></span>
+        <span className="who"><b>{span(r.days)}</b><small>{KINDS_TEXT[r.kind]} · {sizeText(r.days)}</small></span>
         <span className={'status ' + STATUS[r.status].cls}>{STATUS[r.status].text}</span>
       </div>
       <div className="rq-body field-rq">

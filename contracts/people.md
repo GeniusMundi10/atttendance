@@ -133,9 +133,12 @@ Migration `004_wfh.sql`:
 
 Migration `005_wfh_batches.sql`: `batch_id` groups the days applied for together (a single day's `batch_id` is its own `id`). Decision and cancel take the batch id.
 
+Migration `006_wfh_half_day.sql`: `attendance_field_requests.portion` `FULL|FIRST_HALF|SECOND_HALF` (default `FULL`, same names as leave; FIRST_HALF is the morning, SECOND_HALF the afternoon). A row is still one date. Apply this migration before deploying code that reads `portion`; the default keeps older code working.
+
 Rules:
-- 1 credit = 1 day, no expiry. Balance = ledger sum − approved requests − pending requests dated today or later.
+- 1 credit = 1 day, no expiry; a half day uses half a credit, so a balance can be 2.5. Balance = ledger sum − approved requests − pending requests dated today or later (half days count 0.5). Admin still allocates whole credits.
 - Apply for today up to 60 days ahead (at most 31 days in one application), working days only, not on a full-day leave. All days are accepted or none.
+- Half days: `portion` on the application applies to every day in it (default `FULL`; anything else `400 invalid_portion`). Still one request per employee and date, whichever portion, so first half plus second half of one day is applied for as a full day. Half-day leave blocks only the same half (`409 on_leave`); full-day leave blocks any portion. An approved half day for today opens the phone check-in like a whole day (the server does not tie punches to the half); the other half is worked on site and punched at the kiosk. Decide, cancel and credit return work per day as before.
 - Decide by batch: APPROVE approves every pending day except those in `skip`, which are rejected; REJECT rejects every pending day. A message (`reason`) is required whenever any day is rejected, never to approve. The reporting manager (`access_manager_reports`) may decide, and HR (with MFA) or Admin of the company. They may also reject approved days nobody has attended (all, or those in `dates`). No self-decision. A rejected day returns its credit.
 - Lists: `scope=pending` (has a pending day: the Admin queue), `open` (pending, approved days still ahead, or decided in the last 48 h: the employee's list), `history` (the rest, last 90 days), `decided` (every request with no pending day, last 90 days: the Admin History screen, so an approved request with days still ahead stays findable).
 - Switching an option off rejects its pending and future requests.
@@ -148,11 +151,11 @@ A field punch goes through the existing `recordPunch` (ordering, 120 s check-out
 `features/attendance/http.ts` → `fieldApi`, under `/api/field/` (shapes are the exported types in `field.ts`):
 | Method path | Body | Response |
 |---|---|---|
-| GET `me` | | `FieldMe` `{access, options: [{kind, balance}], toDecide}` |
-| GET `marks?from=&to=` | | `{marks: {employeeId: {date: 'WFH'\|'FIELD'}}}` approved days only (max 62 days), for the house icon / WFH tag next to names; same visibility as `requests` (operator: company, manager: reports, else self) |
+| GET `me` | | `FieldMe` `{access, portion, options: [{kind, balance}], toDecide}`; `portion` is which part of today the approved request covers |
+| GET `marks?from=&to=` | | `{marks: {employeeId: {date: 'WFH'\|'FIELD'}}, halves: {employeeId: {date: 'FIRST_HALF'\|'SECOND_HALF'}}}` approved days only (max 62 days), for the house icon / WFH tag next to names; `halves` lists only half days; same visibility as `requests` (operator: company, manager: reports, else self) |
 | GET `days` | | `{days: DayInfo[]}` the next 60 days for the apply calendar: `open`, `off`, `holiday`, `leave` or `requested` |
-| GET `requests?scope=pending\|open\|history\|decided` | | `{requests: FieldRequest[]}` one per application (`id` = batch id, `days: [{date, status}]`, `status` incl. `PARTIAL`); own, direct reports, or the company for HR/Admin |
-| POST `requests` | `{kind, workDates: string[], note}` (`workDate` for one day also works) | `{id}` |
+| GET `requests?scope=pending\|open\|history\|decided` | | `{requests: FieldRequest[]}` one per application (`id` = batch id, `days: [{date, status, portion}]`, `status` incl. `PARTIAL`); own, direct reports, or the company for HR/Admin |
+| POST `requests` | `{kind, workDates: string[], portion?: 'FULL'\|'FIRST_HALF'\|'SECOND_HALF', note}` (`workDate` for one day also works; `portion` defaults to `FULL`) | `{id}` |
 | POST `requests/:id/decision` | `{decision: 'APPROVE'\|'REJECT', skip?: string[], dates?: string[], reason?}` | `{ok}` |
 | POST `requests/:id/cancel` | `{}` | `{ok}` (own; cancels the days still pending) |
 | GET `employees/:id` | | `FieldSettings` (Admin) |
@@ -162,7 +165,7 @@ A field punch goes through the existing `recordPunch` (ordering, 120 s check-out
 | GET `punches?from&to` | | `{punches: FieldPunch[]}` own, or all for Admin |
 | POST `punches/:punchId/review` | `{note}` | `{ok}` (Admin) |
 
-Errors: `403 not_enabled`, `409 no_credits`, `409 balance_below_zero`, `400 date_out_of_window`, `400 not_working_day`, `409 on_leave`, `409 date_already_requested`, `409 already_decided`, `409 already_attended`, `409 date_passed`, `403 field_not_allowed`.
+Errors: `403 not_enabled`, `400 invalid_portion`, `409 no_credits`, `409 balance_below_zero`, `400 date_out_of_window`, `400 not_working_day`, `409 on_leave`, `409 date_already_requested`, `409 already_decided`, `409 already_attended`, `409 date_passed`, `403 field_not_allowed`.
 
 Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Android `LocationManager`, no extra dependency): `Capacitor.Plugins.EltLocation.current()` → `{latitude, longitude, accuracyM, fixAt, mock}`; it asks for fine-location permission and rejects with `'permission_denied'` or `'location_off'`. The web page treats a missing plugin as "open the ELT app".
 

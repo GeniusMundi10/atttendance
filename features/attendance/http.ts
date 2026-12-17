@@ -24,7 +24,7 @@ export async function fieldApi(request: Request, parts: string[]): Promise<Respo
     const id = uuid(b), data = await body(request)
     return run((tx, x) => reviewFieldPunch(tx, x, id, data.note))
   }
-  if (parts.length === 1 && a === 'marks' && get) { const q = new URL(request.url).searchParams; return run(async (tx, x) => ({ marks: await fieldMarks(tx, x, { from: q.get('from'), to: q.get('to') }) })) }
+  if (parts.length === 1 && a === 'marks' && get) { const q = new URL(request.url).searchParams; return run((tx, x) => fieldMarks(tx, x, { from: q.get('from'), to: q.get('to') })) }
   if (parts.length === 1 && a === 'days' && get) return run(async (tx, x) => ({ days: await fieldDays(tx, x) }))
   if (parts.length === 1 && a === 'requests' && get) { const scope = new URL(request.url).searchParams.get('scope') ?? 'open'; return run(async (tx, x) => ({ requests: await listFieldRequests(tx, x, scope as 'open') })) }
   if (parts.length === 1 && a === 'requests' && post) { const data = await body(request); return run((tx, x) => applyFieldRequest(tx, x, data)) }

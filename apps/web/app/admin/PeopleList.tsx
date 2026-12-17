@@ -15,7 +15,7 @@ const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).for
 
 export function PeopleList() {
   const { token } = useAuth()
-  const marks = useFieldMarks(today)
+  const { marks, halves } = useFieldMarks(today)
   const [input, setInput] = useState('')
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active')
@@ -58,7 +58,7 @@ export function PeopleList() {
     {rows && (rows.length ? <ul className="pl-list">{rows.map(p => <li key={p.employeeId}>
       <Link href={'/admin/employee?id=' + encodeURIComponent(p.employeeId)}>
         <Avatar name={p.displayName} photoUrl={p.photoUrl} />
-        <span className="who"><b>{p.displayName}<FieldTag kind={marks[p.employeeId]?.[today]} /></b><small>{p.employeeCode}{(p.department || p.jobTitle) && ' · ' + [p.department && DEPARTMENT_LABELS[p.department], p.jobTitle].filter(Boolean).join(' · ')}</small></span>
+        <span className="who"><b>{p.displayName}<FieldTag kind={marks[p.employeeId]?.[today]} half={halves[p.employeeId]?.[today]} /></b><small>{p.employeeCode}{(p.department || p.jobTitle) && ' · ' + [p.department && DEPARTMENT_LABELS[p.department], p.jobTitle].filter(Boolean).join(' · ')}</small></span>
         {!p.active && <span className="chip warn">Inactive</span>}
       </Link></li>)}</ul> : <p className="muted empty">No one matches.</p>)}
     {rows && rows.length < total && <button type="button" className="secondary pl-more" onClick={() => void more()}>Show more</button>}

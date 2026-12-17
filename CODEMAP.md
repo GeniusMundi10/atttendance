@@ -8,8 +8,8 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 
 - **Kiosk punch:** the kiosk app → `/api/kiosk/*` (`platform/api.ts`) → `features/biometrics/server.ts` checks the device and face → `features/attendance/attendance.ts` commits punch, audit and outbox row → `platform/whatsapp.ts` sends the message.
 - **Portal and phone app:** `apps/web/app/*` → `api()` in `apps/web/app/AppShell.tsx` → `/api/*` → the feature's HTTP module → its module → PostgreSQL. `apps/mobile` is a shell around the same portal that adds location.
-- **Work from home / field work:** Admin records management's approval and adds day credits (only there, never at approval) → employee applies for one or more days on a calendar (today included; a pending day holds a credit) → Admin approves from the WFH/Field tab, skipping single days with a message, or rejects all (a manager screen comes later) → on an approved day Home shows one work from home card (check in, on duty, check out) in place of the kiosk card; the phone saves its location. Pending and upcoming requests show by default, decided ones behind History.
-- **Work from home markers:** `GET /api/field/marks` → `useFieldMarks` (`apps/web/app/field/marks.tsx`) → a house/pin icon in the hours pill of attendance rows (`apps/web/app/history/DayRow.tsx`, Admin records) and a superscript `WFH`/`FIELD` tag on names (People, person page, leave requests). A work from home person with no punch yet today reads "Not in", not "Absent".
+- **Work from home / field work:** Admin records management's approval and adds day credits (only there, never at approval) → employee applies for one or more days on a calendar, as a full day or the first (morning) or second (afternoon) half (today included; a pending day holds a credit, a half day half of one) → Admin approves from the WFH/Field tab, skipping single days with a message, or rejects all (a manager screen comes later) → on an approved day Home shows one work from home card (check in, on duty, check out) in place of the kiosk card; the phone saves its location. Pending and upcoming requests show by default, decided ones behind History.
+- **Work from home markers:** `GET /api/field/marks` → `useFieldMarks` (`apps/web/app/field/marks.tsx`) → a house/pin icon in the hours pill of attendance rows (`apps/web/app/history/DayRow.tsx`, Admin records) and a superscript `WFH`/`FIELD` tag on names (People, person page, leave requests); a half day adds `½` and names the half in the tooltip (`halves` in the same response). A work from home person with no punch yet today reads "Not in", not "Absent".
 - **Short leave:** employee picks 1, 1.5, 2, 3 h or a custom half-hour length (0.5 to 3 h, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx` → `features/leave/leave.ts` checks step, shift and month limit (`features/leave/migrations/005_short_leave_halves.sql`) → approved like other leave; the report counts it in minutes.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
@@ -66,7 +66,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Monthly report and deductions | `features/reports/report.ts`, `features/reports/http.ts`, `apps/web/app/report/page.tsx`, `features/reports/report.test.ts` |
 | Employee documents | `features/documents/documents.ts`, `features/documents/http.ts`, `apps/web/app/profile/Documents.tsx`, `apps/web/app/admin/DocumentsReview.tsx`, `features/documents/documents.test.ts` |
 | Onboarding | `features/onboarding/onboarding.ts`, `features/onboarding/http.ts`, `apps/web/app/onboarding/page.tsx`, `apps/web/app/admin/OnboardingRow.tsx`, `apps/web/app/admin/PolicyEditor.tsx` |
-| Work from home and field work | `features/attendance/migrations/`, `features/attendance/field.ts`, `features/attendance/http.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/TodayCard.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/field/DayPicker.tsx`, `apps/web/app/field/requests.tsx`, `apps/web/app/field/usePunch.ts`, `apps/web/app/admin/FieldQueue.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java`, `features/attendance/field.test.ts`, `tests/portal-api.test.ts` |
+| Work from home and field work (including half days: `portion`) | `features/attendance/migrations/`, `features/attendance/field.ts`, `features/attendance/http.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/TodayCard.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/field/DayPicker.tsx`, `apps/web/app/field/requests.tsx`, `apps/web/app/field/marks.tsx`, `apps/web/app/history/DayRow.tsx`, `apps/web/app/field/usePunch.ts`, `apps/web/app/admin/FieldQueue.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java`, `features/attendance/field.test.ts`, `tests/portal-api.test.ts` |
 | WhatsApp messages | `platform/whatsapp.ts`, `scripts/schedule-whatsapp.sql`, `tests/whatsapp.test.ts` |
 | Live screen updates | `features/live/migrations/`, `apps/web/app/AppShell.tsx`, `features/live/live.test.ts` |
 | Admin home | `apps/web/app/admin/page.tsx`, `apps/web/app/admin/digest.ts`, `tests/digest.test.ts` |
@@ -86,6 +86,8 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - A new table must also go in the row-security list in `scripts/migrate.ts`.
 - Do not `SELECT … FOR UPDATE` a signed-in employee's `access_employees` row: sign-in holds it `FOR SHARE`, so two requests can deadlock. Use an advisory lock.
 - A test that backdates a punch can cross into yesterday just after midnight IST; query both days.
+- `npm run dev` on the hosted database does not apply migrations. Code that selects a new column breaks those screens until the owner runs `npm run migrate`; `npm run walk` migrates its own database. Ship the migration before the code.
+- A work from home credit balance can be a half (2.5): never format it as a whole number or compare it with `.length` of days. Use `unitsOf` / `unitsText` in `apps/web/app/field/requests.tsx`.
 
 ## Rules that must not break
 
@@ -96,7 +98,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - HR and Admin see and change only their own company.
 - Original punches are never edited; corrections sit on top. Suspicious field punches are flagged, not deleted.
 - Employees never see late grace.
-- Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. Requests list pending first; decided ones sit behind History. Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
+- Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. A half day (first or second half) uses half a credit and is still one request per date. Requests list pending first; decided ones sit behind History. Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
 - An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
 - Never log credentials or biometric data. Keep the template encryption key.
 
@@ -110,7 +112,7 @@ Employees, sign-up, companies, roles, site assignments, profiles.
 ### features/attendance
 
 The authoritative punch transaction, receipts, and work from home / field work (credits, approval, punches).
-`attendance.ts` · `field.ts` · `http.ts` · `run-tests.mjs`. Credit and request tables: `migrations/004_wfh.sql` and `migrations/005_wfh_batches.sql`.
+`attendance.ts` · `field.ts` · `http.ts` · `run-tests.mjs`. Credit and request tables: `migrations/004_wfh.sql`, `migrations/005_wfh_batches.sql` and `migrations/006_wfh_half_day.sql` (half days).
 
 ### features/biometrics
 

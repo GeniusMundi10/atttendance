@@ -52,7 +52,7 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   const { id } = await call(employee, 'field/requests', { kind: 'WFH', workDates: [workDate], note: 'Home' })
   await call(manager, `field/requests/${id}/decision`, { decision: 'APPROVE' })
   const [request] = (await call(employee, 'field/requests')).requests
-  assert.deepEqual([request.status, request.days], ['APPROVED', [{ date: workDate, status: 'APPROVED' }]])
+  assert.deepEqual([request.status, request.days], ['APPROVED', [{ date: workDate, status: 'APPROVED', portion: 'FULL' }]])
   // Several days in one application: the Admin sees it as one pending item and skips a day by name.
   const more: string[] = []
   for (let n = 1; more.length < 3; n++) {
@@ -69,4 +69,17 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   assert.deepEqual([partly.status, partly.reason, partly.days.map((d: any) => d.status)], ['PARTIAL', 'Demo day', ['APPROVED', 'REJECTED', 'APPROVED']])
   assert.deepEqual((await call(admin, 'field/requests?scope=pending')).requests, [])
   assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 2 }])
+  // A half day: `portion` must get through the HTTP layer, cost half a credit and come back on the request and the markers.
+  let halfDay = ''
+  for (let n = 30; !halfDay; n++) {
+    const d = new Date(Date.now() + 330 * 60000 + (ahead + n) * 86400000).toISOString().slice(0, 10)
+    if (![0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay())) halfDay = d
+  }
+  const afternoon = (await call(employee, 'field/requests', { kind: 'WFH', workDates: [halfDay], portion: 'SECOND_HALF', note: 'Afternoon at home' })).id
+  assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 1.5 }])
+  const [pending] = (await call(admin, 'field/requests?scope=pending')).requests
+  assert.deepEqual([pending.id, pending.days], [afternoon, [{ date: halfDay, status: 'PENDING', portion: 'SECOND_HALF' }]])
+  await call(admin, `field/requests/${afternoon}/decision`, { decision: 'APPROVE' })
+  const marks = await call(admin, `field/marks?from=${halfDay}&to=${halfDay}`)
+  assert.deepEqual([marks.marks[employee][halfDay], marks.halves[employee][halfDay]], ['WFH', 'SECOND_HALF'])
 })

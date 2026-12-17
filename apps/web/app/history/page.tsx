@@ -24,7 +24,8 @@ export default function HistoryPage() {
   const { token, requireMfa } = useAuth()
   const [days, setDays] = useState<EffectiveDay[] | null>(null)
   const [employeeId, setEmployeeId] = useState('')
-  const own = useFieldMarks(...recent(istDate(new Date().toISOString())))[employeeId] ?? {}
+  const fieldDays = useFieldMarks(...recent(istDate(new Date().toISOString())))
+  const own = fieldDays.marks[employeeId] ?? {}, ownHalves = fieldDays.halves[employeeId] ?? {}
   const [punches, setPunches] = useState<Receipt[]>([])
   const [message, setMessage] = useState('')
   const [chosenMonth, setChosenMonth] = useState('')
@@ -84,7 +85,7 @@ export default function HistoryPage() {
             <span><strong>{monthLong.format(ist(key + '-15'))}</strong> ({list.length} {list.length === 1 ? 'Record' : 'Records'})</span>
             <Icon name="down" size={20} />
           </summary>
-          {shown.length === 0 ? <p className="muted empty">No matching records.</p> : shown.map(day => <DayRow key={day.date} day={day} punches={punches} kind={own[day.date]} />)}
+          {shown.length === 0 ? <p className="muted empty">No matching records.</p> : shown.map(day => <DayRow key={day.date} day={day} punches={punches} kind={own[day.date]} half={ownHalves[day.date]} />)}
         </details>
       })}
     </>}

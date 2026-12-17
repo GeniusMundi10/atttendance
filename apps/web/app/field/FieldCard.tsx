@@ -62,7 +62,7 @@ export function FieldCard() {
 
   if (me.access) {
     const approver = requests.find(r => r.days.some(d => d.date === today && d.status === 'APPROVED'))?.decidedBy ?? ''
-    return <TodayCard kind={me.access} punches={punches} approvedBy={approver} check={check} />
+    return <TodayCard kind={me.access} portion={me.portion} punches={punches} approvedBy={approver} check={check} />
   }
   const waiting = requests.some(r => r.days.some(d => d.date === today && d.status === 'PENDING'))
   const card = waiting ? { title: 'Work from home & field work', line: 'Waiting for admin approval' }

@@ -17,10 +17,15 @@ export interface FieldPunch {
 }
 export const KINDS = ['WFH', 'FIELD'] as const
 export type Kind = typeof KINDS[number]
+/** Same names as leave: the whole day, or its first half (morning) or second half (afternoon). */
+export const PORTIONS = ['FULL', 'FIRST_HALF', 'SECOND_HALF'] as const
+export type Portion = typeof PORTIONS[number]
+/** Credits one day of this portion uses: 1 for a whole day, half for a half day. */
+export const creditsOf = (portion: Portion) => portion === 'FULL' ? 1 : 0.5
 export type DayStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
 /** PARTIAL: some days approved, some not. */
 export type RequestStatus = DayStatus | 'PARTIAL'
-export interface FieldDay { date: string; status: DayStatus }
+export interface FieldDay { date: string; status: DayStatus; portion: Portion }
 /** One application. `id` is the batch id: it is what decision and cancel take. */
 export interface FieldRequest {
   id: string; employeeId: string; displayName: string; kind: Kind; note: string; days: FieldDay[]
@@ -29,7 +34,8 @@ export interface FieldRequest {
 export type RequestScope = 'pending' | 'open' | 'history' | 'decided'
 /** What a calendar needs per day: 'open' can be requested. */
 export interface DayInfo { date: string; state: 'open' | 'off' | 'holiday' | 'leave' | 'requested' }
-export interface FieldMe { access: Kind | null; options: { kind: Kind; balance: number }[]; toDecide: number }
+/** `access` is today's approved kind; `portion` is which part of today it covers. */
+export interface FieldMe { access: Kind | null; portion: Portion | null; options: { kind: Kind; balance: number }[]; toDecide: number }
 export interface FieldSettings {
   enabled: Record<Kind, boolean>; balances: Record<Kind, number>
   ledger: { kind: Kind; amount: number; reference: string; by: string; at: string }[]
@@ -62,11 +68,16 @@ function haversineM(la1: number, lo1: number, la2: number, lo2: number): number 
   return 12742000 * Math.asin(Math.sqrt(h))
 }
 
+/** Today's approved request (IST) with the part of the day it covers, or null. A half day opens the app check-in like a whole day. */
+async function todayAccess(db: QueryClient, employeeId: string): Promise<{ kind: Kind; portion: Portion } | null> {
+  const r = await db.query(`SELECT kind, portion FROM attendance_field_requests WHERE employee_id = $1 AND work_date = $2 AND status = 'APPROVED'`,
+    [employeeId, await istToday(db)])
+  return r.rows[0] ? { kind: r.rows[0].kind as Kind, portion: r.rows[0].portion as Portion } : null
+}
+
 /** The kind of an approved request for today (IST), or null: the only thing that opens a check-in from the app. */
 export async function fieldAccess(db: QueryClient, employeeId: string): Promise<Kind | null> {
-  const r = await db.query(`SELECT kind FROM attendance_field_requests WHERE employee_id = $1 AND work_date = $2 AND status = 'APPROVED'`,
-    [employeeId, await istToday(db)])
-  return (r.rows[0]?.kind as Kind | undefined) ?? null
+  return (await todayAccess(db, employeeId))?.kind ?? null
 }
 
 export async function recordFieldPunch(db: QueryClient, actor: Actor, input: Record<string, unknown>): Promise<{ receipt: PunchReceipt; flags: string[] }> {
@@ -164,12 +175,12 @@ async function self(db: QueryClient, actor: Actor) {
 /** Serialises everything that spends or returns one person's credits. Not a row lock: sign-in reads that row FOR SHARE. */
 const lock = (db: QueryClient, employeeId: string) => db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['field:' + employeeId])
 
-/** Allocated minus held: an approved day is spent; a pending one holds its credit until its date has gone by. */
+/** Allocated minus held: an approved day is spent (a half day half); a pending one holds its credit until its date has gone by. */
 async function balanceOf(db: QueryClient, employeeId: string, kind: Kind): Promise<number> {
   const r = await db.query(
     `SELECT COALESCE((SELECT sum(amount) FROM attendance_field_credits WHERE employee_id = $1 AND kind = $2), 0)
-          - (SELECT count(*) FROM attendance_field_requests WHERE employee_id = $1 AND kind = $2
-              AND (status = 'APPROVED' OR (status = 'PENDING' AND work_date >= $3))) AS n`,
+          - COALESCE((SELECT sum(CASE WHEN portion = 'FULL' THEN 1 ELSE 0.5 END) FROM attendance_field_requests WHERE employee_id = $1 AND kind = $2
+              AND (status = 'APPROVED' OR (status = 'PENDING' AND work_date >= $3))), 0) AS n`,
     [employeeId, kind, await istToday(db)])
   return Number(r.rows[0]!.n)
 }
@@ -227,10 +238,15 @@ export async function allocateCredits(db: QueryClient, actor: Actor, employeeId:
   return readFieldSettings(db, actor, employeeId)
 }
 
-/** Apply for one or more days (`workDates`; a lone `workDate` still works). All days or none; today is allowed. */
+/**
+ * Apply for one or more days (`workDates`; a lone `workDate` still works). All days or none; today is allowed.
+ * `portion` (default FULL) is the part of each day: FIRST_HALF or SECOND_HALF holds half a credit per day.
+ */
 export async function applyFieldRequest(db: QueryClient, actor: Actor, input: Record<string, unknown>): Promise<{ id: string }> {
   const me = await self(db, actor)
   const kind = kindOf(input.kind), note = text(input.note, 'note_required')
+  const portion = input.portion === undefined ? 'FULL' : input.portion
+  if (!PORTIONS.includes(portion as Portion)) throw new HttpError(400, 'invalid_portion')
   const raw = Array.isArray(input.workDates) ? input.workDates : [input.workDate]
   if (!raw.length || raw.length > MAX_REQUEST_DAYS) throw invalid()
   const dates = [...new Set(raw.map(validDate))].sort()
@@ -241,15 +257,17 @@ export async function applyFieldRequest(db: QueryClient, actor: Actor, input: Re
   if (on.rows[0]?.enabled !== true) throw new HttpError(403, 'not_enabled')
   const schedule = await scheduleDays(db, me.employeeId, dates[0]!, dates.at(-1)!)
   if (dates.some(d => schedule.find(s => s.date === d)?.kind !== 'WORKING')) throw new HttpError(400, 'not_working_day')
-  const leave = await db.query(`SELECT 1 FROM leave_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status <> 'REJECTED' AND portion = 'FULL' AND leave_type <> 'SHORT'`, [me.employeeId, dates])
+  // Whole-day leave blocks any portion; half-day leave blocks only the half it covers.
+  const blocking = portion === 'FULL' ? ['FULL'] : ['FULL', portion]
+  const leave = await db.query(`SELECT 1 FROM leave_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status <> 'REJECTED' AND portion = ANY($3::text[]) AND leave_type <> 'SHORT'`, [me.employeeId, dates, blocking])
   if (leave.rows.length) throw new HttpError(409, 'on_leave')
   const taken = await db.query(`SELECT 1 FROM attendance_field_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status IN ('PENDING','APPROVED')`, [me.employeeId, dates])
   if (taken.rows.length) throw new HttpError(409, 'date_already_requested')
-  if (await balanceOf(db, me.employeeId, kind) < dates.length) throw new HttpError(409, 'no_credits')
+  if (await balanceOf(db, me.employeeId, kind) < dates.length * creditsOf(portion as Portion)) throw new HttpError(409, 'no_credits')
   const batch = randomUUID()
   for (const [i, workDate] of dates.entries()) await db.query(
-    'INSERT INTO attendance_field_requests (id, batch_id, employee_id, kind, work_date, note) VALUES ($1,$2,$3,$4,$5,$6)',
-    [dates.length === 1 || i === 0 ? batch : randomUUID(), batch, me.employeeId, kind, workDate, note])
+    'INSERT INTO attendance_field_requests (id, batch_id, employee_id, kind, work_date, note, portion) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    [dates.length === 1 || i === 0 ? batch : randomUUID(), batch, me.employeeId, kind, workDate, note, portion])
   return { id: batch }
 }
 
@@ -333,7 +351,7 @@ export async function listFieldRequests(db: QueryClient, actor: Actor, scope: Re
   const operator = me.operatorRole === 'ADMIN' || (me.operatorRole === 'HR' && actor.aal === 'aal2')
   const today = await istToday(db)
   const r = await db.query(
-    `SELECT q.batch_id, q.employee_id, e.display_name, q.kind, q.work_date::text AS d, q.note, q.status, q.reason, dec.display_name AS decided_by,
+    `SELECT q.batch_id, q.employee_id, e.display_name, q.kind, q.work_date::text AS d, q.portion, q.note, q.status, q.reason, dec.display_name AS decided_by,
             (q.decided_at > clock_timestamp() - make_interval(hours => $3)) AS fresh, (m.manager_id IS NOT NULL) AS managed
        FROM attendance_field_requests q JOIN access_employees e ON e.id = q.employee_id
        LEFT JOIN access_employees dec ON dec.id = q.decided_by
@@ -346,7 +364,7 @@ export async function listFieldRequests(db: QueryClient, actor: Actor, scope: Re
   for (const x of r.rows) {
     const key = String(x.batch_id)
     const b = batches.get(key) ?? { row: x, days: [], fresh: false, reason: '', by: '' }
-    b.days.push({ date: String(x.d), status: x.status as DayStatus })
+    b.days.push({ date: String(x.d), status: x.status as DayStatus, portion: x.portion as Portion })
     b.fresh ||= x.fresh === true && x.status !== 'CANCELLED'
     b.reason ||= String(x.reason)
     if (x.status === 'APPROVED' || !b.by) b.by ||= String(x.decided_by ?? '')
@@ -369,22 +387,27 @@ export async function listFieldRequests(db: QueryClient, actor: Actor, scope: Re
 /**
  * Who is on approved work from home or field work, per day, for the badge next to names. Scope matches the request list:
  * an operator sees the company, a manager their reports, everyone else only themselves.
+ * `halves` lists only the half days (employee → date → portion); a day with a mark and no entry there is a whole day.
  */
-export async function fieldMarks(db: QueryClient, actor: Actor, query: { from?: string | null; to?: string | null }): Promise<Record<string, Record<string, Kind>>> {
+export async function fieldMarks(db: QueryClient, actor: Actor, query: { from?: string | null; to?: string | null }): Promise<{ marks: Record<string, Record<string, Kind>>; halves: Record<string, Record<string, Exclude<Portion, 'FULL'>>> }> {
   const today = await istToday(db)
   const from = query.from ? validDate(query.from) : today, to = query.to ? validDate(query.to) : from
   if (to < from || dayDiff(from, to) > 62) throw invalid()
   const me = await self(db, actor)
   const operator = me.operatorRole === 'ADMIN' || (me.operatorRole === 'HR' && actor.aal === 'aal2')
   const r = await db.query(
-    `SELECT q.employee_id, q.kind, q.work_date::text AS d
+    `SELECT q.employee_id, q.kind, q.portion, q.work_date::text AS d
        FROM attendance_field_requests q JOIN access_employees e ON e.id = q.employee_id
        LEFT JOIN access_manager_reports m ON m.manager_id = $1 AND m.report_id = q.employee_id AND m.active
       WHERE q.status = 'APPROVED' AND q.work_date BETWEEN $3::date AND $4::date
         AND (q.employee_id = $1 OR m.manager_id IS NOT NULL OR ($2 AND e.company = access_company_of($1)))`, [me.employeeId, operator, from, to])
   const marks: Record<string, Record<string, Kind>> = {}
-  for (const x of r.rows) (marks[String(x.employee_id)] ??= {})[String(x.d)] = x.kind as Kind
-  return marks
+  const halves: Record<string, Record<string, Exclude<Portion, 'FULL'>>> = {}
+  for (const x of r.rows) {
+    (marks[String(x.employee_id)] ??= {})[String(x.d)] = x.kind as Kind
+    if (x.portion !== 'FULL') (halves[String(x.employee_id)] ??= {})[String(x.d)] = x.portion as Exclude<Portion, 'FULL'>
+  }
+  return { marks, halves }
 }
 
 /** The next 60 days for the apply calendar: which can be requested, and why not. */
@@ -407,5 +430,6 @@ export async function fieldMe(db: QueryClient, actor: Actor): Promise<FieldMe> {
   const waiting = await db.query(
     `SELECT count(DISTINCT q.batch_id)::int AS n FROM attendance_field_requests q JOIN access_manager_reports m ON m.report_id = q.employee_id AND m.active
       WHERE m.manager_id = $1 AND q.status = 'PENDING' AND q.work_date >= $2`, [me.employeeId, await istToday(db)])
-  return { access: await fieldAccess(db, me.employeeId), options, toDecide: Number(waiting.rows[0]!.n) }
+  const access = await todayAccess(db, me.employeeId)
+  return { access: access?.kind ?? null, portion: access?.portion ?? null, options, toDecide: Number(waiting.rows[0]!.n) }
 }
