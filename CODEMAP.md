@@ -63,7 +63,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
 | Password reset | `apps/web/app/reset-password/page.tsx`, `apps/web/app/reset-password/recovery.ts` |
 | Leave rules | `features/leave/leave.ts`, `features/leave/http.ts`, `apps/web/app/leave/LeavePortal.tsx`, `features/leave/PAYROLL-DECISIONS.md`, `features/leave/leave.test.ts` |
-| Shifts, holidays, grace | `features/schedule/schedule.ts`, `features/schedule/manage.ts`, `features/schedule/http.ts`, `features/schedule/schedule.test.ts` |
+| Shifts, holidays, grace, one person's own start and end time | `features/schedule/migrations/`, `features/schedule/schedule.ts`, `features/schedule/manage.ts`, `features/schedule/http.ts`, `apps/web/app/admin/ShiftTimings.tsx`, `apps/web/app/admin/employee/page.tsx`, `features/schedule/schedule.test.ts`, `features/reports/report.test.ts`, `tests/portal-api.test.ts` |
 | Monthly report and deductions | `features/reports/report.ts`, `features/reports/http.ts`, `apps/web/app/report/page.tsx`, `features/reports/report.test.ts` |
 | Employee documents | `features/documents/documents.ts`, `features/documents/http.ts`, `apps/web/app/profile/Documents.tsx`, `apps/web/app/admin/DocumentsReview.tsx`, `features/documents/documents.test.ts` |
 | Onboarding | `features/onboarding/onboarding.ts`, `features/onboarding/http.ts`, `apps/web/app/onboarding/page.tsx`, `apps/web/app/admin/OnboardingRow.tsx`, `apps/web/app/admin/PolicyEditor.tsx` |
@@ -88,6 +88,8 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - Do not `SELECT … FOR UPDATE` a signed-in employee's `access_employees` row: sign-in holds it `FOR SHARE`, so two requests can deadlock. Use an advisory lock.
 - A test that backdates a punch can cross into yesterday just after midnight IST; query both days.
 - `npm run dev` on the hosted database does not apply migrations. Code that selects a new column breaks those screens until the owner runs `npm run migrate`; `npm run walk` migrates its own database. Ship the migration before the code.
+- Read a person's shift start and hours only through `scheduleDays` / `teamToday` in `features/schedule/schedule.ts`. Their own timings (`schedule_employee_timings`) are applied there; selecting `schedule_shifts.start_time` directly, or hardcoding 9:30, ignores them.
+- On the hosted database, `.env.local` needs `SUPABASE_SECRET_KEY` or every list that signs profile photos (`/api/profile/directory`, `/api/employees-admin`) answers `storage_unavailable` (503). The Admin home and the person page (`apps/web/app/admin/employee/page.tsx`) open without the directory; the People list does not.
 - `tests/portal.test.mjs` fails now and then with "other side closed" (about 3 runs in 5 on a Windows machine, with or without your change). Run `npm run test:portal` again before suspecting your code.
 - A work from home credit balance can be a half (2.5): never format it as a whole number or compare it with `.length` of days. Use `unitsOf` / `unitsText` in `apps/web/app/field/requests.tsx`.
 
@@ -100,6 +102,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - HR and Admin see and change only their own company.
 - Original punches are never edited; corrections sit on top. Suspicious field punches are flagged, not deleted.
 - Employees never see late grace.
+- Late, worked hours (full day, half day), the Admin dashboard's "Expected" time and short-leave limits are measured from each person's own timings when an Admin has set them (start to end; a half day is half of that), otherwise from their shift. Late is after start plus the shift's grace. Weekly off and holidays always come from the shift. Own timings are dated and never deleted, so a change does not rewrite earlier months.
 - Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. A half day (first or second half) uses half a credit and is still one request per date. Requests list pending first; decided ones sit behind History. Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
 - An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
 - Never log credentials or biometric data. Keep the template encryption key.
@@ -152,7 +155,7 @@ Monthly attendance report card and payable days.
 
 ### features/schedule
 
-Shifts, assignments, holiday calendars, late grace. Unassigned employees get the General Shift.
+Shifts, assignments, holiday calendars, late grace, and each person's own start and end time (`migrations/006_employee_timings.sql`). Unassigned employees get the General Shift.
 `schedule.ts` · `manage.ts` · `http.ts` · `import-calendar.ts` · `provision-assignment.ts`
 
 ## Shared code
@@ -178,7 +181,7 @@ Next.js employee and admin portal. `next.config.mjs`
 - Pages: `corrections/page.tsx` · `history/page.tsx` · `history/DayRow.tsx` · `leave/page.tsx` · `leave/LeavePortal.tsx` · `profile/page.tsx` · `profile/Documents.tsx` · `report/page.tsx` · `schedule/page.tsx` · `schedule/SchedulePortal.tsx` · `settings/page.tsx`
 - Field and onboarding: `field/page.tsx` · `field/FieldCard.tsx` · `field/TodayCard.tsx` · `field/marks.tsx` · `field/DayPicker.tsx` · `field/requests.tsx` · `field/usePunch.ts` · `onboarding/page.tsx` · `onboarding/OnboardingProgress.tsx`
 - Password reset: `reset-password/page.tsx` · `reset-password/recovery.ts`
-- Admin: `admin/page.tsx` · `admin/employee/page.tsx` · `admin/digest.ts` · `admin/people-types.ts` · `admin/Birthdays.tsx` · `admin/DocumentsReview.tsx` · `admin/Cards.tsx` · `admin/ExpiringDocs.tsx` · `admin/FieldQueue.tsx` · `admin/FieldPunches.tsx` · `admin/FieldSettings.tsx` · `admin/OnboardingRow.tsx` · `admin/PeopleList.tsx` · `admin/PolicyEditor.tsx` · `admin/PresentBreakdown.tsx`
+- Admin: `admin/page.tsx` · `admin/employee/page.tsx` · `admin/digest.ts` · `admin/people-types.ts` · `admin/Birthdays.tsx` · `admin/DocumentsReview.tsx` · `admin/Cards.tsx` · `admin/ExpiringDocs.tsx` · `admin/FieldQueue.tsx` · `admin/FieldPunches.tsx` · `admin/FieldSettings.tsx` · `admin/OnboardingRow.tsx` · `admin/PeopleList.tsx` · `admin/PolicyEditor.tsx` · `admin/PresentBreakdown.tsx` · `admin/ShiftTimings.tsx`
 - API: `api/[...path]/route.ts` · `api/internal/whatsapp/route.ts` · `api/leave/balance/route.ts` · `api/leave/requests/route.ts` · `api/leave/requests/[id]/decision/route.ts` · `api/leave/requests/[id]/attachment/route.ts` · `api/leave/requests/[id]/attachment/confirm/route.ts`
 
 ### apps/android/app/src/main/java/com/elt/attendance/kiosk

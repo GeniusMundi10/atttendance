@@ -1,7 +1,7 @@
 // PURPOSE: Check the Admin digest groups people by their own shift start, grace, leave and non-working days.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { digest, splitPresent } from '../apps/web/app/admin/digest.ts'
+import { clockText, digest, splitPresent } from '../apps/web/app/admin/digest.ts'
 
 const people = ['a', 'b', 'c', 'd', 'e'].map(id => ({ employeeId: id, displayName: 'Person ' + id }))
 const punch = (id: string, istTime: string) => ({ [id]: { days: [{ date: '2026-12-07', in: { recordedAt: `2026-12-07T${istTime}:00+05:30`, source: 'PUNCH' as const }, out: null }] } })
@@ -22,6 +22,12 @@ test('each person is measured from their own start time', () => {
   const { groups } = digest(people, attendance, new Set(), '2026-12-07', { ...team, a: work(10, '09:00'), b: work(10, '10:00') })
   assert.deepEqual(groups.late.map(r => [r.employeeId, r.minutesLate]), [['a', 40]])
   assert.ok(groups.in.some(r => r.employeeId === 'b' && r.minutesLate === 0))
+})
+
+test('each row carries the person\'s own start time, which "expected" shows', () => {
+  const { groups } = digest(people, attendance, new Set(), '2026-12-07', { ...team, e: work(10, '11:00') })
+  assert.deepEqual(groups.notin.map(r => [r.employeeId, r.start]), [['d', '09:30'], ['e', '11:00']])
+  assert.equal(clockText('11:00'), '11:00 AM'); assert.equal(clockText('17:05'), '5:05 PM'); assert.equal(clockText('00:30'), '12:30 AM'); assert.equal(clockText('12:00'), '12:00 PM')
 })
 
 test('grace 0 flags 9:40 late, grace 10 does not', () => {

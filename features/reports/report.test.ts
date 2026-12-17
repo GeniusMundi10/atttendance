@@ -33,6 +33,20 @@ test('short leave moves the late cut-off only when it starts at or before shift 
   assert.equal(run(null, '11:30').late, false)      // older request without a time: old behaviour
 })
 
+test('late and worked hours follow the person\'s own timings, not 9:30', () => {
+  // Jitesh works 11:00 to 17:00: a 6 h day, 3 h for a half day. Grace stays the shift's 10 minutes.
+  const own = (): ScheduleDay[] => schedule().map(d => ({ ...d, startTime: '11:00', requiredMinutes: 360, halfDayMinutes: 180 }))
+  const run = (days: ScheduleDay[], inT: string, outT: string | null) => buildMonth('2026-06', '2026-06-22', days, [punch('2026-06-01', inT, outT)], [], new Map([[SHIFT, 10]])).days[0]!
+  assert.deepEqual([run(own(), '11:00', '17:00').late, run(own(), '11:00', '17:00').status], [false, 'PRESENT']) // on time, full day
+  assert.equal(run(own(), '11:10', '17:10').late, false)  // within grace
+  assert.equal(run(own(), '11:11', '17:11').late, true)   // after start + grace
+  assert.equal(run(own(), '10:30', '16:30').late, false)  // early is never late
+  assert.equal(run(own(), '11:00', '13:30').status, 'HALF_DAY')     // 2.5 h < 3 h
+  assert.equal(run(own(), '11:00', '15:00').status, 'SHORT_HOURS')  // 4 h: more than half, less than 6 h
+  // The same punches under the general 9:30 shift: 11:00 is late and 6 h is short.
+  assert.deepEqual([run(schedule(), '11:00', '17:00').late, run(schedule(), '11:00', '17:00').status], [true, 'SHORT_HOURS'])
+})
+
 test('monthly report applies the attendance and leave policy', () => {
   const effective = [
     punch('2026-06-01', '09:30', '18:30'),           // 9 h, on time (grace 10 min)
@@ -93,7 +107,7 @@ test('report queries: own month with punches, a correction and leave; team total
     for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/003_signup_requests', 'access/migrations/008_joined_on', 'access/migrations/009_company',
       'attendance/migrations/001_punches', 'corrections/migrations/001_corrections', 'leave/migrations/001_paid_leave',
       'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'leave/migrations/004_leave_more', 'leave/migrations/005_short_leave_halves', 'schedule/migrations/001_schedule',
-      'schedule/migrations/003_grace', 'schedule/migrations/005_policy_day']) await db.query(await read(`../${f}.sql`))
+      'schedule/migrations/003_grace', 'schedule/migrations/005_policy_day', 'schedule/migrations/006_employee_timings']) await db.query(await read(`../${f}.sql`))
     const [emp, hr, device, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Office'])
     for (const [id, name] of [[emp, 'Asha'], [hr, 'Hema']]) {

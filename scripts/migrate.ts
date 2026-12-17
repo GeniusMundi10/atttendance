@@ -39,7 +39,7 @@ export async function migrate(pool: Pool, root = resolve('features')) {
           'kiosk_face_templates','kiosk_face_enrollment_codes','kiosk_face_registrations','kiosk_face_enrollment_requests',
           'kiosk_face_enrollment_limits','kiosk_face_registration_resets','kiosk_face_reregistration_requests','attendance_punches','attendance_audit','attendance_outbox','attendance_field_grants','attendance_field_punches','attendance_field_credits','attendance_field_requests',
           'correction_requests','correction_days','leave_work_dates','leave_balances','leave_requests','leave_decisions',
-          'schedule_shifts','schedule_holidays','schedule_assignments','schedule_audit',
+          'schedule_shifts','schedule_holidays','schedule_assignments','schedule_audit','schedule_employee_timings',
           'document_types','employee_documents','document_audit','onboarding_policies','onboarding_employees','access_employee_audit']
         LOOP
           EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

@@ -82,4 +82,12 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   await call(admin, `field/requests/${afternoon}/decision`, { decision: 'APPROVE' })
   const marks = await call(admin, `field/marks?from=${halfDay}&to=${halfDay}`)
   assert.deepEqual([marks.marks[employee][halfDay], marks.halves[employee][halfDay]], ['WFH', 'SECOND_HALF'])
+
+  // Own shift timings, over HTTP: every field reaches the server, and the person's schedule and the team view follow.
+  assert.equal((await call(admin, `schedule/timings/${employee}`)).current, null)
+  const saved = await call(admin, 'schedule/timings', { employeeId: employee, startTime: '11:00', endTime: '17:00', effectiveFrom: '2026-01-05' })
+  assert.deepEqual(saved.current, { startTime: '11:00', endTime: '17:00', effectiveFrom: '2026-01-05' })
+  const monday = (await call(employee, `schedule/days/${employee}?from=2026-12-14&to=2026-12-14`)).days[0]
+  assert.deepEqual([monday.startTime, monday.requiredMinutes, monday.halfDayMinutes], ['11:00', 360, 180])
+  assert.equal((await call(admin, 'schedule/today?date=2026-12-14')).team[employee].startTime, '11:00')
 })

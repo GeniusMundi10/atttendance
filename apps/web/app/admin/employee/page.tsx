@@ -8,6 +8,7 @@ import { useOnRefresh } from '../../PullToRefresh'
 import { Avatar, DEPARTMENT_LABELS } from '../../Avatar'
 import Documents from '../../profile/Documents'
 import { FieldSettings } from '../FieldSettings'
+import { ShiftTimings } from '../ShiftTimings'
 import '../../field/field.css'
 import { WORK_LABELS, type EmployeeDetail } from '../people-types'
 import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
@@ -88,6 +89,7 @@ function Employee() {
   const [emp, setEmp] = useState<EmployeeDetail | null>(null)
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null)
   const [people, setPeople] = useState<DirectoryEntry[]>([])
+  const [peopleDown, setPeopleDown] = useState(false)
   const [denied, setDenied] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [form, setForm] = useState({ displayName: '', email: '', whatsappNumber: '', department: '', jobTitle: '', managerId: '', birthDate: '', joinedOn: '' })
@@ -114,8 +116,12 @@ function Employee() {
     Promise.all([
       api<EmployeeDetail>('/api/employees-admin/' + encodeURIComponent(id), token, { signal: c.signal }),
       api<{ people: OnboardingStatus[] }>('/api/onboarding/people', token, { signal: c.signal }).catch(() => ({ people: [] as OnboardingStatus[] })),
-      api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal: c.signal }),
-    ]).then(([e, o, d]) => { fill(e); setPeople(d.people); setOnboarding(o.people.find(p => p.employeeId === id) ?? null); setLoadError('') })
+      // The directory only feeds the reporting-manager list, so the page still opens without it (for example when photo storage is down).
+      api<{ people: DirectoryEntry[] | null }>('/api/profile/directory', token, { signal: c.signal }).catch(e => {
+        if (e instanceof ApiError && (e.code === 'access_denied' || e.code === 'forbidden')) throw e
+        return { people: null }
+      }),
+    ]).then(([e, o, d]) => { fill(e); setPeople(d.people ?? []); setPeopleDown(d.people === null); setOnboarding(o.people.find(p => p.employeeId === id) ?? null); setLoadError('') })
       .catch(e => {
         if (c.signal.aborted) return
         if (e instanceof ApiError && (e.code === 'access_denied' || e.code === 'forbidden')) setDenied(true)
@@ -202,15 +208,17 @@ function Employee() {
           {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
         </select></label>
         <label>Role<input maxLength={80} placeholder="e.g. Sales Executive" value={form.jobTitle} onChange={set('jobTitle')} /></label>
-        <label>Reporting manager<select value={form.managerId} onChange={set('managerId')}>
-          <option value="">Not set</option>
-          {people.filter(p => p.employeeId !== id).map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}
-        </select></label>
+        <label>Reporting manager<select value={form.managerId} onChange={set('managerId')} disabled={peopleDown}>
+          {/* Without the people list the current manager cannot be named, so the field is locked rather than showing "Not set". */}
+          {peopleDown ? <option value={form.managerId}>Unavailable right now</option> : <option value="">Not set</option>}
+          {!peopleDown && people.filter(p => p.employeeId !== id).map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}
+        </select>{peopleDown && <small className="muted">The people list could not load, so the manager cannot be changed now. Pull down to try again.</small>}</label>
         <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
         <label>Joining date<input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></label>
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
 
+      {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={id} employeeId={id} />}
       {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={id} employeeId={id} />}
 
       <div className="card">

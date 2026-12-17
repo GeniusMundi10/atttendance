@@ -4,14 +4,17 @@ import type { Halves, Half, Marks } from '../field/marks'
 import type { TeamDay } from '../../../../features/schedule/schedule.ts'
 
 export type Status = 'notin' | 'late' | 'in' | 'leave'
-export type Row = { employeeId: string, name: string, at: string | null, minutesLate: number }
+/** `start` is the person's own shift start today ("09:30"), what late is measured from. */
+export type Row = { employeeId: string, name: string, at: string | null, minutesLate: number, start: string }
 export type Place = 'office' | 'wfh'
 /** `half` marks a half day of work from home; `field` marks office-side people who are out on approved field work. */
 export type PlaceRow = Row & { half?: Half, field?: true }
 type Person = { employeeId: string, displayName: string }
 type Attendance = Record<string, { days: EffectiveDay[] }>
 
-export const istMinutes = (iso: string) => {
+/** "09:30" → "9:30 AM". */
+export const clockText = (hhmm: string) => { const h = Number(hhmm.slice(0, 2)); return `${h % 12 || 12}:${hhmm.slice(3)} ${h < 12 ? 'AM' : 'PM'}` }
+export const istMinutes =(iso: string) => {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso))
   const part = (type: string) => Number(parts.find(p => p.type === type)?.value)
   return part('hour') * 60 + part('minute')
@@ -39,7 +42,7 @@ export function digest(roster: Person[], attendance: Attendance | null, onLeave:
     working++
     const start = Number(shift.startTime.slice(0, 2)) * 60 + Number(shift.startTime.slice(3))
     const at = attendance?.[person.employeeId]?.days.find(d => d.date === today)?.in?.recordedAt ?? null
-    const row: Row = { employeeId: person.employeeId, name: person.displayName, at, minutesLate: at ? Math.max(0, istMinutes(at) - start) : 0 }
+    const row: Row = { employeeId: person.employeeId, name: person.displayName, at, minutesLate: at ? Math.max(0, istMinutes(at) - start) : 0, start: shift.startTime }
     // Someone who punched in is present even if a leave request covers the day.
     groups[at ? (row.minutesLate > shift.graceMinutes ? 'late' : 'in') : onLeave.has(person.employeeId) ? 'leave' : 'notin'].push(row)
   }

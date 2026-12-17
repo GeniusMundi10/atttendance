@@ -19,6 +19,15 @@ export type Holiday = {id:string,date:string,name:string,classification:'HOLIDAY
 export const MAX_RANGE_DAYS=366
 /** The seeded General Shift (9:30–6:00, Sunday off). Everyone without an explicit assignment follows it. */
 export const STANDARD_SHIFT_ID='6f1d0c1e-5a52-4f0e-9a39-0a1b8f3c2d01'
+/**
+ * SQL for a day's working minutes: the person's own timings (alias `t`, from schedule_employee_timings) win over the shift's (alias `s`).
+ * With their own timings a full day is start to end, and a half day is half of that.
+ */
+const OWN_MINUTES="(EXTRACT(EPOCH FROM (t.end_time-t.start_time))/60)::int"
+const HOURS={
+  required:`CASE WHEN t.start_time IS NOT NULL THEN ${OWN_MINUTES} ELSE s.required_minutes END`,
+  half:`CASE WHEN t.start_time IS NOT NULL THEN ${OWN_MINUTES}/2 ELSE s.half_day_minutes END`,
+}
 export function isoDate(value:unknown):string {
   if (typeof value!=='string' || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value)) throw new ScheduleError('invalid_date')
   const parsed=new Date(value+'T00:00:00.000Z')
@@ -40,13 +49,16 @@ export async function scheduleDays(client:QueryClient,employeeId:string,from:str
     required_minutes:number|null,half_day_minutes:number|null,weekly_off:boolean|null,
     holiday_name:string|null,classification:string|null
   }>(`SELECT to_char(days.day,'YYYY-MM-DD') AS date, x.site_id, s.id AS shift_id, s.name AS shift_name,
-        to_char(s.start_time,'HH24:MI') AS start_time, s.required_minutes, s.half_day_minutes,
+        to_char(COALESCE(t.start_time,s.start_time),'HH24:MI') AS start_time,
+        ${HOURS.required} AS required_minutes, ${HOURS.half} AS half_day_minutes,
         (EXTRACT(ISODOW FROM days.day)::smallint = ANY(s.weekly_off_days)) AS weekly_off,
         h.name AS holiday_name, h.classification
       FROM (SELECT d::date AS day FROM generate_series($2::date,$3::date,interval '1 day') d) days
       LEFT JOIN LATERAL (SELECT a.site_id,a.shift_id FROM schedule_assignments a
           WHERE a.employee_id=$1 AND a.effective_from<=days.day ORDER BY a.effective_from DESC LIMIT 1) x ON true
       LEFT JOIN schedule_shifts s ON s.id=COALESCE(x.shift_id,$4::uuid)
+      LEFT JOIN LATERAL (SELECT tm.start_time,tm.end_time FROM schedule_employee_timings tm
+          WHERE tm.employee_id=$1 AND tm.effective_from<=days.day ORDER BY tm.effective_from DESC LIMIT 1) t ON true
       -- ponytail: with no assignment there is no site, so any site's calendar for the shift applies; fine for one office, assign sites once there are several.
       LEFT JOIN LATERAL (SELECT hd.name,hd.classification FROM schedule_holidays hd
           WHERE hd.shift_id=s.id AND hd.holiday_date=days.day AND hd.removed_at IS NULL
@@ -91,12 +103,14 @@ export async function teamToday(client:QueryClient,actor:Actor,date:string):Prom
   isoDate(date)
   const ids=(await listReadableEmployees(client,actor,{limit:TEAM_LIMIT})).map(e=>e.employeeId)
   const result=await client.query<{id:string,shift_id:string|null,start_time:string|null,grace:number|null,weekly_off:boolean|null,classification:string|null}>(
-    `SELECT e.id, s.id AS shift_id, to_char(s.start_time,'HH24:MI') AS start_time, s.grace_minutes AS grace,
+    `SELECT e.id, s.id AS shift_id, to_char(COALESCE(t.start_time,s.start_time),'HH24:MI') AS start_time, s.grace_minutes AS grace,
         (EXTRACT(ISODOW FROM $2::date)::smallint = ANY(s.weekly_off_days)) AS weekly_off, h.classification
       FROM unnest($1::uuid[]) e(id)
       LEFT JOIN LATERAL (SELECT a.site_id,a.shift_id FROM schedule_assignments a
           WHERE a.employee_id=e.id AND a.effective_from<=$2::date ORDER BY a.effective_from DESC LIMIT 1) x ON true
       LEFT JOIN schedule_shifts s ON s.id=COALESCE(x.shift_id,$3::uuid)
+      LEFT JOIN LATERAL (SELECT tm.start_time FROM schedule_employee_timings tm
+          WHERE tm.employee_id=e.id AND tm.effective_from<=$2::date ORDER BY tm.effective_from DESC LIMIT 1) t ON true
       LEFT JOIN LATERAL (SELECT hd.classification FROM schedule_holidays hd
           WHERE hd.shift_id=s.id AND hd.holiday_date=$2::date AND hd.removed_at IS NULL
             AND (hd.site_id=x.site_id OR x.site_id IS NULL)
