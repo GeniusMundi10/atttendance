@@ -8,7 +8,7 @@
     animation: polish-rise .2s ease both;
     animation-delay: min(calc(var(--i, 0) * 30ms), 240ms);
   }
-  .strip-num, .strip-badge { animation: polish-pop .3s cubic-bezier(.22, 1, .36, 1); }
+  .strip-num, .strip-badge, .place-count { animation: polish-pop .3s cubic-bezier(.22, 1, .36, 1); }
   .rq.leaving { overflow: hidden; animation: polish-leave .25s ease forwards; }
 }
 .stale-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e0a100; box-shadow: 0 0 0 3px #fff4dc; }

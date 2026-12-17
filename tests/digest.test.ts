@@ -1,7 +1,7 @@
 // PURPOSE: Check the Admin digest groups people by their own shift start, grace, leave and non-working days.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { digest } from '../apps/web/app/admin/digest.ts'
+import { digest, splitPresent } from '../apps/web/app/admin/digest.ts'
 
 const people = ['a', 'b', 'c', 'd', 'e'].map(id => ({ employeeId: id, displayName: 'Person ' + id }))
 const punch = (id: string, istTime: string) => ({ [id]: { days: [{ date: '2026-12-07', in: { recordedAt: `2026-12-07T${istTime}:00+05:30`, source: 'PUNCH' as const }, out: null }] } })
@@ -34,6 +34,23 @@ test('a holiday or weekly-off person is left out of every group', () => {
   const ids = Object.values(groups).flat().map(r => r.employeeId)
   assert.ok(!ids.includes('a') && !ids.includes('d'))
   assert.equal(ids.length, 3)
+})
+
+test('present people split into office and work from home, field work counted at the office, each once', () => {
+  const { groups } = digest(people, { ...attendance, ...punch('d', '09:00'), ...punch('e', '09:05') }, new Set(), '2026-12-07', team)
+  const marks = { a: { '2026-12-07': 'WFH' as const }, d: { '2026-12-07': 'FIELD' as const }, c: { '2026-12-06': 'WFH' as const } }
+  const split = splitPresent(groups.in, '2026-12-07', marks, { a: { '2026-12-07': 'FIRST_HALF' as const } })
+  assert.deepEqual(split.wfh.map(r => [r.employeeId, r.half]), [['a', 'FIRST_HALF']])
+  // d is on field work: counted at the office, tagged. c's work from home was yesterday, so c is at the office too.
+  assert.deepEqual(split.office.map(r => [r.employeeId, r.field]), [['d', true], ['e', undefined], ['c', undefined]])
+  assert.equal(split.office.length + split.wfh.length, groups.in.length)
+})
+
+test('a half day marker only counts when the day is approved work from home today', () => {
+  const rows = digest(people, attendance, new Set(), '2026-12-07', team).groups.in
+  const split = splitPresent(rows, '2026-12-07', {}, { c: { '2026-12-07': 'SECOND_HALF' as const } })
+  assert.equal(split.office.length, rows.length)
+  assert.ok(split.office.every(r => r.half === undefined))
 })
 
 test('nobody working means off', () => {

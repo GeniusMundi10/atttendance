@@ -17,6 +17,7 @@ import { FieldHistory, FieldQueue } from './FieldQueue'
 import { OnboardingRow } from './OnboardingRow'
 import { PeopleList } from './PeopleList'
 import { PolicyEditor } from './PolicyEditor'
+import { PresentBreakdown } from './PresentBreakdown'
 import { useOnRefresh } from '../PullToRefresh'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
 import { digest, type Status } from './digest'
@@ -172,6 +173,8 @@ export default function AdminPage() {
   const [directory, setDirectory] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
   const [deptToday, setDeptToday] = useState('')
   const [deptRecords, setDeptRecords] = useState('')
+  // Today's approved work from home / field days, for splitting the Present list; it reloads on the live 'field' signal.
+  const { marks: todayMarks, halves: todayHalves } = useFieldMarks(istToday())
   useOnRefresh(() => setReload(n => n + 1))
   useLive(['signup'], () => setLiveSignup(n => n + 1))
   useLive(['face'], () => setLiveFace(n => n + 1))
@@ -409,12 +412,14 @@ export default function AdminPage() {
           <PanelHead title={ATT.find(a => a.key === attKey)!.label} sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide} />
           <DepartmentFilter value={deptToday} onChange={setDeptToday} />
           {attendance === null ? <p className="muted empty">Loading…</p> : off ? <p className="muted empty">Today is a weekly off, so nobody is expected.</p>
-            : rows.length === 0 ? <p className="muted empty">Nobody here.</p> : <ul className="people-rows">
+            : rows.length === 0 ? <p className="muted empty">Nobody here.</p>
+              : attKey === 'in' ? <PresentBreakdown rows={rows} today={today} marks={todayMarks} halves={todayHalves} dir={dir} stamp={stamp} />
+              : <ul className="people-rows">
               {visible.map((r, index) => <li key={r.employeeId} style={{ '--i': index } as CSSProperties}>
                 <Avatar name={r.name} photoUrl={dir[r.employeeId]?.photoUrl} />
                 <span className="who"><b>{r.name}</b>{(dir[r.employeeId]?.department || dir[r.employeeId]?.jobTitle) && <small>{[dir[r.employeeId]!.department && DEPARTMENT_LABELS[dir[r.employeeId]!.department as Department], dir[r.employeeId]!.jobTitle].filter(Boolean).join(' · ')}</small>}</span>
                 <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected 9:30 AM'}</b>
-                  <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'in' ? 'On time' : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
+                  <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
               </li>)}
               {rows.length > visible.length && <li className="more"><button type="button" onClick={() => setShowAll(true)}>Show {rows.length - visible.length} more</button></li>}
             </ul>}
