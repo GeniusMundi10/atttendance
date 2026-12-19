@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { brand } from '../brand'
+import { PasswordField } from '../PasswordField'
 import { SecondFactor } from '../SecondFactor'
 import { ResetRequest } from '../ResetRequest'
 import { createRecoveryFlow, parseRecoveryFragment } from './recovery'
@@ -61,8 +62,8 @@ export default function ResetPasswordPage() {
   if (stage === 'invalid') return <RecoveryCard><p role="alert">{message}</p><ResetRequest /><a href="/">Return to portal</a></RecoveryCard>
   if (stage === 'mfa' && recovery.current) return <RecoveryCard><SecondFactor auth={recovery.current.client} allowEnrollment={false} onVerified={() => { void save() }} /></RecoveryCard>
   return <RecoveryCard><h1>Choose a new password</h1><form onSubmit={submit}>
-    <label>New password<input type="password" autoComplete="new-password" required minLength={8} value={password} onChange={e => setPassword(e.target.value)} /></label>
-    <label>Confirm password<input type="password" autoComplete="new-password" required minLength={8} value={confirmation} onChange={e => setConfirmation(e.target.value)} /></label>
+    <PasswordField label="New password" autoComplete="new-password" required minLength={8} value={password} onChange={e => setPassword(e.target.value)} />
+    <PasswordField label="Confirm password" autoComplete="new-password" required minLength={8} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
     {message && <p role="alert">{message}</p>}
     <button disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>
   </form></RecoveryCard>

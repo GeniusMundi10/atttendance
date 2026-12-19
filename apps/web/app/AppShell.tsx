@@ -5,6 +5,7 @@ import { ViewTransition, createContext, useContext, useEffect, useRef, useState,
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { brand, brandNames } from './brand'
+import { PasswordField } from './PasswordField'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 import { PullToRefresh } from './PullToRefresh'
@@ -199,7 +200,7 @@ function SignIn({ auth, notice = '' }: { auth: SupabaseClient; notice?: string }
     <form onSubmit={submit}>
       {creating && <label>Full name<input autoComplete="name" required maxLength={120} value={name} onChange={e => setName(e.target.value)} /></label>}
       <label>Work email<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <label>Password<input type="password" autoComplete={creating ? 'new-password' : 'current-password'} required minLength={8} value={password} onChange={e => setPassword(e.target.value)} /></label>
+      <PasswordField label="Password" autoComplete={creating ? 'new-password' : 'current-password'} required minLength={8} value={password} onChange={e => setPassword(e.target.value)} />
       <button disabled={busy}>{busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</button>
     </form>
     {message && <p className="form-error" role="alert">{message}</p>}

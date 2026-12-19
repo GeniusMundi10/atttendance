@@ -177,7 +177,7 @@ Next.js employee and admin portal. `next.config.mjs`
 ### apps/web/app
 
 - Shell: `layout.tsx` · `page.tsx` · `AppShell.tsx` · `Home.tsx` · `brand.ts` · `dates.ts`
-- Parts: `Avatar.tsx` · `DutyStreams.tsx` · `PullHint.tsx` · `PullToRefresh.tsx` · `ResetRequest.tsx` · `SecondFactor.tsx` · `Toast.tsx`
+- Parts: `Avatar.tsx` · `DutyStreams.tsx` · `PasswordField.tsx` · `PullHint.tsx` · `PullToRefresh.tsx` · `ResetRequest.tsx` · `SecondFactor.tsx` · `Toast.tsx`
 - Pages: `corrections/page.tsx` · `history/page.tsx` · `history/DayRow.tsx` · `leave/page.tsx` · `leave/LeavePortal.tsx` · `profile/page.tsx` · `profile/Documents.tsx` · `report/page.tsx` · `schedule/page.tsx` · `schedule/SchedulePortal.tsx` · `settings/page.tsx`
 - Field and onboarding: `field/page.tsx` · `field/FieldCard.tsx` · `field/TodayCard.tsx` · `field/marks.tsx` · `field/DayPicker.tsx` · `field/requests.tsx` · `field/usePunch.ts` · `onboarding/page.tsx` · `onboarding/OnboardingProgress.tsx`
 - Password reset: `reset-password/page.tsx` · `reset-password/recovery.ts`

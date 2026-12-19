@@ -36,6 +36,11 @@ form,label{display:grid;gap:6px}
 form{gap:14px}
 label{font-size:13px;color:#5e5a54;font-weight:600}
 label input,label select,label textarea{font-size:16px;font-weight:400}
+.password-field{display:grid;gap:6px}
+.password-field>div{position:relative}
+.password-field input{font-size:16px;padding-right:52px}
+.password-field button{position:absolute;top:0;bottom:0;right:0;width:48px;min-height:0;padding:0;display:grid;place-items:center;background:none;border:0;color:var(--muted);cursor:pointer}
+.password-field button:hover:not(:disabled){background:none}
 .wide-form{max-width:640px;margin-top:14px}
 .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:16px 0}
 .form-error{color:var(--danger-ink);font-weight:600}
