@@ -52,7 +52,7 @@ function Decision({ request, onDone }: { request: FieldRequest, onDone: () => vo
       <input maxLength={500} placeholder={skip.length ? 'Message (needed to skip)' : 'Message'} value={message} onChange={e => setMessage(e.target.value)} /></label>
     <div className="decide-buttons">
       <button type="button" disabled={busy || approved < 1 || (skip.length > 0 && !message.trim())}
-        onClick={() => void decide({ decision: 'APPROVE', skip, reason: message }, `${name}: ${approvedCredits.toLowerCase()} approved.`)}>Approve {approvedCredits.toLowerCase()}</button>
+        onClick={() => void decide({ decision: 'APPROVE', skip, reason: message }, `${name}: ${approvedCredits.toLowerCase()} approved.`)} aria-label={`Approve ${approvedCredits.toLowerCase()}`}>Approve</button>
       <button type="button" className="secondary" disabled={busy || !message.trim()} onClick={() => void decide({ decision: 'REJECT', reason: message }, `${name}: rejected.`)}>Reject</button>
     </div></div>
   </div>
