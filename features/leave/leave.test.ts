@@ -216,7 +216,10 @@ test('ranges, short-leave start, batch decisions and attachments',{
     const nextMonth=add(today.slice(0,7)+'-28',5).slice(0,7)+'-01'
     const start=add(nextMonth,-4)>today?add(nextMonth,-4):add(today,1), end=add(start,9)
 
-    await assert.rejects(apply({workDate:today,leaveType:'PAID'}),code('date_out_of_window'))
+    // The window opens on the 1st of last month; the day before it is refused, ranges included.
+    const lastFirst=add(today.slice(0,7)+'-01',-1).slice(0,7)+'-01', before=add(lastFirst,-1)
+    await assert.rejects(apply({workDate:before,leaveType:'PAID'}),code('date_out_of_window'))
+    await assert.rejects(apply({workDate:before,toDate:add(before,4),leaveType:'UNPAID'}),code('date_out_of_window'))
     await assert.rejects(apply({workDate:add(today,61),leaveType:'PAID'}),code('date_out_of_window'))
     await assert.rejects(apply({workDate:start,toDate:end,leaveType:'PAID'}),code('range_only_unpaid'))
     await assert.rejects(apply({workDate:start,toDate:end,leaveType:'UNPAID',portion:'FIRST_HALF'}),code('invalid_portion'))
@@ -292,6 +295,54 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await confirmAttachment(a,pending.actor,(await listLeaveRequests(a,pending.actor))[2]!.id)
     assert.ok((await listLeaveRequests(a,pending.actor)).filter(r=>r.batchId===pb.batchId).every(r=>r.hasAttachment))
     assert.match((await attachmentDownloadUrl(a,mgr.actor,pb.id)).url,/^https:\/\/synthetic\.test/)
+
+    // Past dates: yesterday (short leave) and the first working day of last month (paid) are allowed.
+    const pa=await person('Past')
+    let yesterday=add(today,-1); while (dow(yesterday)===0) yesterday=add(yesterday,-1)
+    await tx(()=>applyForPaidLeave(a,pa.actor,{workDate:yesterday,note:'Forgot',leaveType:'SHORT',shortHours:1,shortStart:'10:00'}))
+    const firstDay=workday(lastFirst)
+    await tx(()=>applyForPaidLeave(a,pa.actor,{workDate:firstDay,note:'Forgot',leaveType:'PAID'}))
+
+    // Acting for someone: ADMIN only, same company, reason required, approved and logged, window and optional wait skipped.
+    const adm=await person('Adm'), tgt=await person('Target'), hrp=await person('Hr')
+    await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[adm.id])
+    await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')",[hrp.id])
+    const admA=await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:adm.id,aal:'aal1'})
+    const hrA=await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:hrp.id,aal:'aal2'})
+    const gbA=await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:gbOp.id,aal:'aal1'})
+    const forTgt=(actor:typeof admA,input:Record<string,unknown>&{workDate:string})=>tx(()=>applyForPaidLeave(a,actor,{note:'',leaveType:'PAID',forEmployeeId:tgt.id,reason:'Told by phone',...input}))
+    await assert.rejects(forTgt(hrA,{workDate:before}),code('admin_only'))
+    await assert.rejects(forTgt(emp.actor,{workDate:before}),code('admin_only'))
+    await assert.rejects(forTgt(gbA,{workDate:before}),AccessDeniedError)
+    await assert.rejects(forTgt(admA,{workDate:before,reason:'  '}),code('reason_required'))
+    await assert.rejects(forTgt(admA,{workDate:before,reason:'x'.repeat(501)}),code('invalid_note'))
+    await assert.rejects(forTgt(admA,{workDate:before,forEmployeeId:adm.id}),code('self_decision_forbidden'))
+    await assert.rejects(forTgt(admA,{workDate:before,forEmployeeId:'nope'}),code('invalid_id'))
+    await assert.rejects(forTgt(admA,{workDate:sunday}),code('not_scheduled_work_date'))
+    const old=workday(add(before,-3))
+    const made=await forTgt(admA,{workDate:old})
+    const row=(await listLeaveRequests(a,tgt.actor))[0]!
+    assert.deepEqual([row.id,row.status,row.decidedBy,row.decisionReason,row.note],[made.id,'APPROVED','Adm','Told by phone','Told by phone'])
+    const logged=await a.query('SELECT actor_employee_id,from_status,to_status,is_override,reason FROM leave_decisions WHERE request_id=$1',[made.id])
+    assert.deepEqual(logged.rows,[{actor_employee_id:adm.id,from_status:'PENDING',to_status:'APPROVED',is_override:true,reason:'Told by phone'}])
+    const bal=await a.query('SELECT reserved::float8 AS r,used::float8 AS u FROM leave_balances WHERE employee_id=$1 AND month_start=$2',[tgt.id,old.slice(0,7)+'-01'])
+    assert.deepEqual(bal.rows,[{r:0,u:1}])
+    await assert.rejects(forTgt(admA,{workDate:old,leaveType:'UNPAID'}),code('date_already_requested'))
+    await assert.rejects(forTgt(admA,{workDate:workday(add(old,1))}),code('no_paid_day_available'))
+    // The optional-holiday wait does not bind an Admin.
+    const fest=workday(add(today,3)), site=randomUUID()
+    await a.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)',[site,'Office'])
+    await a.query(`INSERT INTO schedule_holidays(id,site_id,shift_id,holiday_date,name,classification)
+      VALUES ($1,$2,'6f1d0c1e-5a52-4f0e-9a39-0a1b8f3c2d01',$3,'Festival','RESTRICTED')`,[randomUUID(),site,fest])
+    await a.query('UPDATE access_employees SET joined_on=$2 WHERE id=$1',[tgt.id,today])
+    await assert.rejects(tx(()=>applyForPaidLeave(a,tgt.actor,{workDate:fest,note:'Mine',leaveType:'OPTIONAL'})),code('optional_holiday_not_yet'))
+    assert.equal((await forTgt(admA,{workDate:fest,leaveType:'OPTIONAL'})).days[0],fest)
+    // Reading someone's requests and balance: ADMIN or HR of that company only.
+    assert.equal((await listLeaveRequests(a,hrA,tgt.id)).length,2)
+    assert.equal((await getLeaveBalance(a,admA,tgt.id)).used,0)
+    await assert.rejects(listLeaveRequests(a,emp.actor,tgt.id),code('admin_only'))
+    await assert.rejects(listLeaveRequests(a,gbA,tgt.id),AccessDeniedError)
+    await assert.rejects(getLeaveBalance(a,hrA,tgt.id),code('admin_only'))
   } finally {
     globalThis.fetch=realFetch
     for (const [k,v] of [['NEXT_PUBLIC_SUPABASE_URL',env.url],['SUPABASE_SECRET_KEY',env.key]] as const) { if (v===undefined) delete process.env[k]; else process.env[k]=v }
