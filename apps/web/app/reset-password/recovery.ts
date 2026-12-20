@@ -8,10 +8,16 @@ export function parseRecoveryFragment(hash: string): string | null {
 }
 
 type Outcome = { status: 'success' | 'invalid' | 'retry' | 'mfa' | 'validation'; message?: string }
-const invalid: Outcome = { status: 'invalid', message: 'This link is invalid or has expired. Request a new reset email.' }
+const invalid: Outcome = { status: 'invalid', message: 'This link or code is invalid or has expired. Request a new reset.' }
 const retry: Outcome = { status: 'retry', message: 'Could not complete your reset. Check your connection and try again.' }
 
-export function createRecoveryFlow(auth: SupabaseClient['auth'], tokenHash: string) {
+type Credentials = { token_hash: string, type: 'recovery' } | { email: string, token: string, type: 'recovery' }
+/** The email link: verify its token_hash once, then set the password. */
+export const createRecoveryFlow = (auth: SupabaseClient['auth'], tokenHash: string) => recoveryFlow(auth, { token_hash: tokenHash, type: 'recovery' })
+/** A 6-digit code read out by an Admin: the same flow, verified with email + code. */
+export const createCodeRecoveryFlow = (auth: SupabaseClient['auth'], email: string, code: string) => recoveryFlow(auth, { email: email.trim(), token: code.trim(), type: 'recovery' })
+
+function recoveryFlow(auth: SupabaseClient['auth'], credentials: Credentials | null) {
   let verified = false
   let finished = false
   let busy = false
@@ -24,11 +30,11 @@ export function createRecoveryFlow(auth: SupabaseClient['auth'], tokenHash: stri
     busy = true
     try {
       if (!verified) {
-        const { data, error } = await auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' })
+        const { data, error } = await auth.verifyOtp(credentials!)
         if (error && (!error.status || error.status === 429 || error.status >= 500)) return retry
         if (error || !data.session) { finished = true; return invalid }
         verified = true
-        tokenHash = ''
+        credentials = null
       }
       const assurance = await auth.mfa.getAuthenticatorAssuranceLevel()
       if (assurance.error || !assurance.data.currentLevel) return retry
