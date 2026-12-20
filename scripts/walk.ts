@@ -11,6 +11,8 @@ import { migrate } from './migrate.ts'
 
 // WALK_HOST=<this computer's Wi-Fi address> serves both parts on that address, so a phone on the same Wi-Fi can open it.
 const HOST = process.env.WALK_HOST || '127.0.0.1'
+// With WALK_HOST both servers listen everywhere, so localhost keeps working on this computer too.
+const LISTEN = process.env.WALK_HOST ? '0.0.0.0' : '127.0.0.1'
 const AUTH = `http://${HOST}:54999`, issuer = AUTH + '/auth/v1'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const database = await startDatabase()
@@ -65,9 +67,9 @@ createServer(async (request, response) => {
     .setIssuer(issuer).setAudience('authenticated').setSubject(person.id).setExpirationTime(expires).sign(keys.privateKey)
   send(200, { access_token: token, token_type: 'bearer', expires_in: 3600, expires_at: expires, refresh_token: key,
     user: { id: person.id, email, aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {} } })
-}).listen(54999, HOST)
+}).listen(54999, LISTEN)
 
-web = spawn(process.execPath, [root + 'node_modules/next/dist/bin/next', 'dev', 'apps/web', '-p', '3005', '-H', HOST], {
+web = spawn(process.execPath, [root + 'node_modules/next/dist/bin/next', 'dev', 'apps/web', '-p', '3005', '-H', LISTEN], {
   cwd: root, stdio: 'inherit',
   env: { ...process.env, DATABASE_URL: database.url, NEXT_PUBLIC_SUPABASE_URL: AUTH, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'walk-only', SUPABASE_SECRET_KEY: '' },
 })
