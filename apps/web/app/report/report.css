@@ -108,3 +108,7 @@
 .rp-trail em.approved{color:#14552f}.rp-trail em.pending{color:var(--orange)}.rp-trail em.rejected{color:var(--danger-ink)}
 .rp-change{font-variant-numeric:tabular-nums}
 .rp-trail .muted{font-size:12px}
+/* Rounded like the app's accordions: the picked day's line, and the breakdown group (first and last rows round the ends). */
+.rp-dayline{border-radius:14px}
+.rp-bd details:first-of-type{border-top-left-radius:14px;border-top-right-radius:14px}
+.rp-bd details:last-of-type{border-bottom-left-radius:14px;border-bottom-right-radius:14px}
