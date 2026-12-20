@@ -10,11 +10,11 @@ async function serve(request:Request, action:Action, id?:string):Promise<Respons
   const subject=await portalIdentity(request)
   return transaction(async client=>{
     const actor=await resolveAuthenticatedSubject(client,subject)
-    if (action==='balance' && request.method==='GET') return json({balance:await getLeaveBalance(client,actor)})
-    if (action==='requests' && request.method==='GET') return json({requests:await listLeaveRequests(client,actor)})
+    if (action==='balance' && request.method==='GET') return json({balance:await getLeaveBalance(client,actor,new URL(request.url).searchParams.get('employeeId')??undefined)})
+    if (action==='requests' && request.method==='GET') return json({requests:await listLeaveRequests(client,actor,new URL(request.url).searchParams.get('employeeId')??undefined)})
     if (action==='requests' && request.method==='POST') {
       const data=await body(request)
-      const result=await applyForPaidLeave(client,actor,{workDate:data.workDate,toDate:data.toDate,note:data.note,leaveType:data.leaveType,portion:data.portion,shortHours:data.shortHours,shortStart:data.shortStart})
+      const result=await applyForPaidLeave(client,actor,{workDate:data.workDate,toDate:data.toDate,note:data.note,leaveType:data.leaveType,portion:data.portion,shortHours:data.shortHours,shortStart:data.shortStart,forEmployeeId:data.forEmployeeId,reason:data.reason})
       return json(result,201)
     }
     if (action==='decision' && request.method==='POST' && id) {

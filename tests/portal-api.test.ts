@@ -7,6 +7,8 @@ import { startDatabase } from './database.ts'
 import { api } from '../platform/api.ts'
 import { database } from '../platform/db.ts'
 import { migrate } from '../scripts/migrate.ts'
+import * as leaveBalance from '../apps/web/app/api/leave/balance/route.ts'
+import * as leaveRequests from '../apps/web/app/api/leave/requests/route.ts'
 
 test('manager, credits, request and approval through the HTTP routes', async t => {
   const cluster = await startDatabase()
@@ -32,10 +34,13 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   async function call(as: string, path: string, body?: unknown) {
     const token = await new SignJWT({ role: 'authenticated', aal: 'aal1' }).setProtectedHeader({ alg: 'ES256', kid: 'portal' })
       .setIssuer(issuer).setAudience('authenticated').setSubject(as).setExpirationTime('5m').sign(keys.privateKey)
-    const response = await api(new Request('http://portal.invalid/api/' + path, {
+    const request = new Request('http://portal.invalid/api/' + path, {
       method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-    }), path.split('?')[0]!.split('/'))
+    })
+    // Leave is served by its own Next routes, not the shared API table.
+    const leave = path.startsWith('leave/balance') ? leaveBalance.GET : path.startsWith('leave/requests') ? (body ? leaveRequests.POST : leaveRequests.GET) : null
+    const response = leave ? await leave(request) : await api(request, path.split('?')[0]!.split('/'))
     const data = await response.json() as any
     assert.ok(response.ok, `${path}: ${response.status} ${data.error}`)
     return data
@@ -90,4 +95,18 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   const monday = (await call(employee, `schedule/days/${employee}?from=2026-12-14&to=2026-12-14`)).days[0]
   assert.deepEqual([monday.startTime, monday.requiredMinutes, monday.halfDayMinutes], ['11:00', 360, 180])
   assert.equal((await call(admin, 'schedule/today?date=2026-12-14')).team[employee].startTime, '11:00')
+
+  // Leave on someone's behalf, over HTTP: forEmployeeId and reason reach the server; only an Admin may use them.
+  let past = '', back = 100
+  do past = new Date(Date.now() + 330 * 60000 - back++ * 86400000).toISOString().slice(0, 10)
+  while ([0, 6].includes(new Date(past + 'T00:00:00Z').getUTCDay()))
+  const asLeave = { workDate: past, leaveType: 'PAID', forEmployeeId: employee, reason: 'Told by phone' }
+  const refused = (as: string, path: string, body?: unknown) => call(as, path, body).then(() => 'ok', (e: Error) => e.message)
+  assert.match(await refused(manager, 'leave/requests', asLeave), /403 admin_only/)
+  assert.match(await refused(admin, 'leave/requests', { ...asLeave, reason: '' }), /400 reason_required/)
+  assert.match(await refused(employee, `leave/requests?employeeId=${employee}`), /403 admin_only/)
+  await call(admin, 'leave/requests', asLeave)
+  const [made] = (await call(admin, `leave/requests?employeeId=${employee}`)).requests
+  assert.deepEqual([made.workDate, made.status, made.decidedBy, made.decisionReason], [past, 'APPROVED', 'Person', 'Told by phone'])
+  assert.equal((await call(admin, `leave/balance?employeeId=${employee}`)).balance.credit, 1)
 })
