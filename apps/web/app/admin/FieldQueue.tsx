@@ -47,14 +47,14 @@ function Decision({ request, onDone }: { request: FieldRequest, onDone: () => vo
       </li>
     })}</ul>
     <p className="info">Credits are already held for {pending.length === 1 ? 'this day' : 'these days'}. A day you skip goes back to {name.split(' ')[0]}.</p>
-    <label>Message to employee <span className="muted" style={{ fontWeight: 400 }}>· {skip.length ? 'needed because you skip a day' : 'needed to reject'}</span>
-      <input maxLength={500} value={message} onChange={e => setMessage(e.target.value)} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="decide"><label><span className="sr-only">Message to employee, {skip.length ? 'needed because you skip a day' : 'needed to reject'}</span>
+      <input maxLength={500} placeholder={skip.length ? 'Message (needed to skip)' : 'Message'} value={message} onChange={e => setMessage(e.target.value)} /></label>
     <div className="decide-buttons">
-      <button type="button" style={{ flex: 1.5 }} disabled={busy || approved < 1 || (skip.length > 0 && !message.trim())}
+      <button type="button" disabled={busy || approved < 1 || (skip.length > 0 && !message.trim())}
         onClick={() => void decide({ decision: 'APPROVE', skip, reason: message }, `${name}: ${approvedCredits.toLowerCase()} approved.`)}>Approve {approvedCredits.toLowerCase()}</button>
-      <button type="button" className="secondary" disabled={busy || !message.trim()} onClick={() => void decide({ decision: 'REJECT', reason: message }, `${name}: rejected.`)}>Reject all</button>
-    </div>
+      <button type="button" className="secondary" disabled={busy || !message.trim()} onClick={() => void decide({ decision: 'REJECT', reason: message }, `${name}: rejected.`)}>Reject</button>
+    </div></div>
   </div>
 }
 

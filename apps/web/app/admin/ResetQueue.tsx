@@ -62,12 +62,12 @@ export function ResetQueue({ requests, onChanged }: { requests: ResetRequest[], 
         open={open === r.id} leaving={false} stale={Date.now() - Date.parse(r.createdAt) > 2 * 86400000} onToggle={() => { setOpen(o => o === r.id ? null : r.id); setError('') }}>
         <p>{r.email ?? 'No email on file'}</p>
         {r.note && <p className="muted small">{r.note}</p>}
-        <label>Reason to reject<input maxLength={500} value={reasons[r.id] ?? ''} onChange={e => setReasons(c => ({ ...c, [r.id]: e.target.value }))} /></label>
         {open === r.id && error && <p className="form-error" role="alert">{error}</p>}
+        <div className="decide"><label><span className="sr-only">Reason to reject</span><input maxLength={500} placeholder="Reason" value={reasons[r.id] ?? ''} onChange={e => setReasons(c => ({ ...c, [r.id]: e.target.value }))} /></label>
         <div className="decide-buttons">
-          <button type="button" disabled={busy} onClick={() => void issue(r)}>Approve and show code</button>
+          <button type="button" disabled={busy} onClick={() => void issue(r)}>Approve</button>
           <button type="button" className="secondary" disabled={busy || !reasons[r.id]?.trim()} onClick={() => void reject(r)}>Reject</button>
-        </div>
+        </div></div>
       </RequestCard>)}</ul>}
   </>
 }
