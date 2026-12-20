@@ -41,7 +41,5 @@ export function DayPicker({ days, picked, mode, today, onChange }: { days: DayIn
         })}
       </div>
     </div>
-    <p className="cal-key">{(Object.keys(PORTION_CHIP) as Portion[]).map(p => <span key={p} className={'m-' + p}><i className="wfh-dot" />{PORTION_CHIP[p]}</span>)}</p>
-    <p className="cal-legend">Grey days are not available.</p>
   </div>
 }

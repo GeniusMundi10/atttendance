@@ -159,9 +159,9 @@ function Field() {
         : waitingToday ? stamp('wait', 'Waiting for admin approval',
           <button type="button" className="field-big in" disabled><Icon name="lock" size={20} />Check in</button>,
           <p className="field-note muted" style={{ margin: '0 0 12px' }}>This page updates by itself once it is approved.</p>)
-        : me.options.length > 0 && <div className="card next-card">
+        : me.options.length > 0 && nextDay && <div className="card next-card">
           <span className="tile wfh-tile" style={{ width: 44, height: 44, borderRadius: 14 }}><Icon name="home" size={22} /></span>
-          <span className="who"><b>{none}</b><small>{nextDay ? `Next approved day: ${dayLong(nextDay)}` : 'Apply below for the days you need.'}</small></span>
+          <span className="who"><b>{none}</b><small>Next approved day: {dayLong(nextDay)}</small></span>
         </div>}
       {message && <p className="form-error" role="alert">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -173,14 +173,13 @@ function Field() {
           <Icon name="chevron" size={16} />
         </button>}
         {(applying || forId) && <form className="card field-apply" onSubmit={apply}>
-          <h2>Apply</h2>
           {forId && <p className="field-for">Applying for {forName || 'this person'}</p>}
           {me.options.length > 1 && <label>Type<select value={kind.kind} onChange={e => { setPicked(e.target.value as Kind); setChosen({}) }}>{me.options.map(o => <option key={o.kind} value={o.kind}>{KIND_LABELS[o.kind]}</option>)}</select></label>}
           <div className="mode-pick" role="radiogroup" aria-label="Mode for the next day you tap">
             {MODES.map(p => <button key={p} type="button" role="radio" aria-checked={mode === p} className={'m-' + p} onClick={() => setMode(p)}><i className="wfh-dot" />{PORTION_CHIP[p]}</button>)}
           </div>
           <DayPicker days={calendar} picked={chosen} mode={mode} today={today} onChange={setChosen} />
-          {dates.length === 0 ? <p className="wfh-sum-line">{kind.balance} {kind.balance === 1 ? 'day' : 'days'} left</p> : <table className="wfh-sum">
+          {dates.length > 0 && <table className="wfh-sum">
             <thead><tr><th scope="col">Mode</th><th scope="col">Dates</th><th scope="col">Uses</th></tr></thead>
             <tbody>{rows.map(({ p, days }) => <tr key={p} className={'m-' + p}>
               <th scope="row"><i className="wfh-dot" />{PORTION_CHIP[p]}</th>
