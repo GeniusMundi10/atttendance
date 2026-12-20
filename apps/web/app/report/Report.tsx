@@ -189,12 +189,18 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
       <h3>Breakdown</h3>
       {breakdown.map(([label, n, why, days, act]) => <details key={label}>
         <summary><span>{label}{why && <small>{why}</small>}</span><b>{num(n)}</b><Icon name="chevron" size={14} /></summary>
-        <ul className="rp-dates">{days.map(d => <li key={d.date}>
-          <button type="button" onClick={() => setPicked(d.date)}>{dayName.format(new Date(d.date + 'T00:00:00Z'))}</button>
-          {mine && act && d.date < today && !kinds[d.date] && (act === 'leave' && d.date < leaveFrom ? null : act === 'fix'
-            ? <Link className="regularize" href={'/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) })}>Regularize</Link>
-            : <Link className="regularize" href={'/leave?' + new URLSearchParams({ date: d.date })}>Apply leave</Link>)}
-        </li>)}</ul>
+        {/* Own History: each date that can be acted on is itself the link (one hint line, no button per date). */}
+        {(() => {
+          const href = (d: ReportDay) => !mine || !act || d.date >= today || kinds[d.date] || (act === 'leave' && d.date < leaveFrom) ? null
+            : act === 'fix' ? '/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) }) : '/leave?' + new URLSearchParams({ date: d.date })
+          const label = (d: ReportDay) => dayName.format(new Date(d.date + 'T00:00:00Z'))
+          return <>
+            {days.some(href) && <p className="rp-hint">Tap a date to {act === 'fix' ? 'regularize it' : 'apply leave'}.</p>}
+            <p className="rp-dates">{days.map(d => { const to = href(d)
+              return to ? <Link key={d.date} className="act" href={to}>{label(d)}<Icon name="chevron" size={12} /></Link>
+                : <button key={d.date} type="button" onClick={() => setPicked(d.date)}>{label(d)}</button> })}</p>
+          </>
+        })()}
       </details>)}
     </div>}
     <div className="rec-folds"><Fold title="How days are counted">
