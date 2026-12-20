@@ -214,14 +214,20 @@ function Portal() {
     <p className="page-lead">{forId?`Applying for ${forName||'this employee'}. It is approved straight away and logged.`:'From the 1st of last month up to 60 days ahead.'}</p>
 
     <form onSubmit={apply} className="card leave-form">
-      <div className="leave-types" role="radiogroup" aria-label="Leave type">
-        {([
-          ['PAID','Paid',paidLeft===0,balance?`${paidLeft} of ${balance.credit} left`:'…'],
-          ['UNPAID','Without pay',paidLeft>0,paidLeft>0?'After paid leave':'Any length'],
-          ['SHORT','Short',(balance?.shortHoursLeft??0)<0.5,balance?`${balance.shortHoursLeft} of 8 h left`:'…'],
-          ['OPTIONAL','Optional holiday',(balance?.optionalHolidayLeft??0)<1||(!forId&&!!balance?.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)),!balance?'…':balance.optionalHolidayLeft<1?'Used this year':balance.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)?`From ${dayOf(balance.optionalHolidayFrom)}`:'1 a year'],
-        ] as [LeaveType,string,boolean,string][]).map(([type,name,off,left])=><button type="button" key={type} role="radio" aria-checked={leaveType===type} className={leaveType===type?'on':undefined} disabled={off} onClick={()=>setLeaveType(type)}><b>{name}</b><span>{left}</span></button>)}
-      </div>
+      {(()=>{
+        const types:[LeaveType,string,boolean,string][]=[
+          ['PAID','Paid',paidLeft===0,balance?`${paidLeft} of ${balance.credit} paid ${balance.credit===1?'day':'days'} left this month`:''],
+          ['SHORT','Short',(balance?.shortHoursLeft??0)<0.5,balance?`${balance.shortHoursLeft} of 8 h short leave left this month`:''],
+          ['OPTIONAL','Optional',(balance?.optionalHolidayLeft??0)<1||(!forId&&!!balance?.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)),!balance?'':balance.optionalHolidayLeft<1?'Optional holiday used this year':balance.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)?`Optional holiday from ${dayOf(balance.optionalHolidayFrom)}`:'1 optional holiday a year'],
+          ['UNPAID','Unpaid',paidLeft>0,'Without pay, any length'],
+        ]
+        return <div>
+          <div className="segmented four" role="radiogroup" aria-label="Leave type">
+            {types.map(([type,name,off])=><button type="button" key={type} role="radio" aria-checked={leaveType===type} className={leaveType===type?'on':undefined} disabled={off} onClick={()=>setLeaveType(type)}>{name}</button>)}
+          </div>
+          <p className="muted small type-left">{types.find(t=>t[0]===leaveType)?.[3]}</p>
+        </div>
+      })()}
       {(leaveType==='PAID'||leaveType==='UNPAID')&&!range&&<div className="segmented" role="radiogroup" aria-label="Length">
         {([['FULL','Full day'],['FIRST_HALF','1st half'],['SECOND_HALF','2nd half']] as [Portion,string][]).map(([p,t])=><button type="button" key={p} role="radio" aria-checked={portion===p} className={portion===p?'on':undefined} onClick={()=>setPortion(p)}>{t}</button>)}
       </div>}
