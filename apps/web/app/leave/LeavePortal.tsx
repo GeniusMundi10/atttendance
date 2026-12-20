@@ -235,7 +235,7 @@ function Portal() {
             <label>From<input type="time" step={1800} required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
             <label>Until<input type="time" step={1800} required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
           </div>
-          {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft} h left this month</p>)}
+          {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
         </>:<>
           <label>From<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
           {shortStart&&<p className="muted small">Until {addHours(shortStart,shortHours)}</p>}
