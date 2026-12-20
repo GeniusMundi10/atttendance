@@ -75,6 +75,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Database schema | the feature's migrations folder, then `scripts/migrate.ts` |
 | Brand name, logo, colours, header wordmark ("HR Flow" and the "By <company>" line), browser tab title and icon (`apps/web/app/layout.tsx`), phone app name and ELT launcher icon / splash (`apps/mobile/android/app/build.gradle`, `apps/mobile/capacitor.config.ts`, `apps/mobile/android/app/src/elt/res/`) | `apps/web/app/brand.ts`, `apps/web/app/AppShell.tsx`, `apps/web/app/layout.tsx`, `apps/web/app/styles.css`, `apps/web/public/elt.png` |
 | Trying a screen locally | `scripts/walk.ts` |
+| Zoho People import (employees, punch history export) | `scripts/zoho-discover.ts`, `scripts/zoho-export.ts`, `scripts/zoho-import.ts` |
 | Deployment and secrets | `DEPLOYMENT.md` |
 
 ## Traps
@@ -92,6 +93,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - On the hosted database, `.env.local` needs `SUPABASE_SECRET_KEY` or every list that signs profile photos (`/api/profile/directory`, `/api/employees-admin`) answers `storage_unavailable` (503). The Admin home and the person page (`apps/web/app/admin/employee/page.tsx`) open without the directory; the People list does not.
 - `tests/portal.test.mjs` fails now and then with "other side closed" (about 3 runs in 5 on a Windows machine, with or without your change). Run `npm run test:portal` again before suspecting your code.
 - A work from home credit balance can be a half (2.5): never format it as a whole number or compare it with `.length` of days. Use `unitsOf` / `unitsText` in `apps/web/app/field/requests.tsx`.
+- Zoho People API: ids are 17 digits (parse them as strings), refusals can be HTTP 200 with `{"error"}`, regularization silently ignores `sdate`/`edate`, and `getAttendanceEntries` refuses a former employee's `empId` or email ("Invalid User") but accepts their record id as `erecno`. `dateFormat` also formats the answer: a date-only one strips punch times and makes some days 500, so leave it off `getAttendanceEntries`.
 
 ## Rules that must not break
 
@@ -166,7 +168,7 @@ Shifts, assignments, holiday calendars, late grace, and each person's own start 
 
 ### scripts
 
-`migrate.ts` · `test-features.ts` · `check-codemap.mjs` · `dev-web.mjs` · `dev-db.mjs` · `walk.ts` · `schedule-whatsapp.sql`
+`migrate.ts` · `test-features.ts` · `check-codemap.mjs` · `dev-web.mjs` · `dev-db.mjs` · `walk.ts` · `zoho-discover.ts` · `zoho-export.ts` · `zoho-import.ts` · `schedule-whatsapp.sql`
 
 ## Apps
 
