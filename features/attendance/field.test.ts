@@ -345,6 +345,61 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     assert.equal(marked.marks[half]?.[day(0)], 'WFH')
     assert.equal(marked.marks[emp]?.[day(0)], 'WFH')
     assert.deepEqual(marked.halves, { [half]: { [day(0)]: 'FIRST_HALF' } })
+
+    // Mixed modes in one application: each day has its own portion; credits are the sum (1 + 0.5 + 0.5 = 2).
+    const mixer = async (name: string, role?: string, company?: string) => {
+      const id = randomUUID()
+      await db.query('INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,$3)', [id, name, company ?? 'ELT'])
+      await db.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', ['issuer', id, id])
+      await db.query('INSERT INTO access_employee_sites(employee_id,site_id) VALUES ($1,$2)', [id, site])
+      if (role) await db.query('INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,$2)', [id, role])
+      return id
+    }
+    const mix = await mixer('Mixed Modes'), mixA = await as(mix)
+    await setFieldEnabled(db, adminA, mix, { kind: 'WFH', enabled: true })
+    await allocateCredits(db, adminA, mix, give(3))
+    const mixLeft = async () => (await readFieldSettings(db, adminA, mix)).balances.WFH
+    const free: string[] = []
+    for (let i = 3; free.length < 8; i++) if (await isWorkingDay(db, mix, day(i))) free.push(day(i))
+    const [x1, x2, x3, x4, x5, x6, x7, x8] = free as [string, string, string, string, string, string, string, string]
+    const modes = (...d: [string, string][]) => ({ kind: 'WFH', note: 'Mixed', days: d.map(([date, portion]) => ({ date, portion })) })
+    await assert.rejects(applyFieldRequest(db, mixA, modes([x1, 'FULL'], [x1, 'FIRST_HALF'])), status(400, 'duplicate_date'))
+    await assert.rejects(applyFieldRequest(db, mixA, modes([x1, 'MORNING'])), status(400, 'invalid_portion'))
+    const mixed = (await applyFieldRequest(db, mixA, modes([x3, 'SECOND_HALF'], [x1, 'FULL'], [x2, 'FIRST_HALF']))).id
+    assert.equal(await mixLeft(), 1)
+    assert.deepEqual((await listFieldRequests(db, mixA)).find(r => r.id === mixed)!.days.map(d => [d.date, d.portion]),
+      [[x1, 'FULL'], [x2, 'FIRST_HALF'], [x3, 'SECOND_HALF']])
+    // Over the balance with halves: 1 left, a whole day plus a half needs 1.5
+    await assert.rejects(applyFieldRequest(db, mixA, modes([x4, 'FULL'], [x5, 'FIRST_HALF'])), status(409, 'no_credits'))
+    await applyFieldRequest(db, mixA, modes([x4, 'FIRST_HALF'], [x5, 'SECOND_HALF']))
+    assert.equal(await mixLeft(), 0)
+    // The old body (workDates + one portion) still works
+    await allocateCredits(db, adminA, mix, give(2))
+    await applyFieldRequest(db, mixA, { kind: 'WFH', workDates: [x6], portion: 'FIRST_HALF', note: 'Old body' })
+    assert.equal(await mixLeft(), 1.5)
+
+    // Acting for someone: Admin only, same company, reason required, approved at once, credits used
+    const hr = await mixer('HR Person', 'HR'), hrA = await resolveAuthenticatedSubject(db, { authProvider: 'issuer', authSubject: hr, aal: 'aal2' })
+    const stranger = await mixer('Other Company', undefined, 'GROWBRO')
+    const behalf = (over: Record<string, unknown> = {}) => ({ ...modes([x7, 'FULL'], [x8, 'SECOND_HALF']), forEmployeeId: mix, reason: 'Left a message with the manager', ...over })
+    await assert.rejects(applyFieldRequest(db, hrA, behalf()), status(403, 'admin_only'))
+    await assert.rejects(applyFieldRequest(db, mixA, behalf()), status(403, 'admin_only'))
+    await assert.rejects(applyFieldRequest(db, adminA, behalf({ reason: ' ' })), status(400, 'reason_required'))
+    await assert.rejects(applyFieldRequest(db, adminA, behalf({ forEmployeeId: stranger })), AccessDeniedError)
+    const done = (await applyFieldRequest(db, adminA, behalf())).id
+    assert.equal(await mixLeft(), 0)
+    const [filed] = (await listFieldRequests(db, adminA, 'decided')).filter(r => r.id === done)
+    assert.deepEqual([filed!.employeeId, filed!.status, filed!.decidedBy, filed!.reason], [mix, 'APPROVED', 'Admin', 'Left a message with the manager'])
+    // No date window for the Admin, but still no duplicates and no credits from nowhere
+    await allocateCredits(db, adminA, mix, give(1))
+    await assert.rejects(applyFieldRequest(db, adminA, behalf({ ...modes([x7, 'FIRST_HALF']) })), status(409, 'date_already_requested'))
+    const past: string[] = []
+    for (let i = 1; past.length < 1; i++) if (await isWorkingDay(db, mix, day(-i))) past.push(day(-i))
+    await applyFieldRequest(db, adminA, behalf({ ...modes([past[0]!, 'FULL']) }))
+    assert.equal(await mixLeft(), 0)
+    // The calendar of another person is for the Admin only
+    assert.equal((await fieldDays(db, adminA, mix)).length, 121)
+    await assert.rejects(fieldDays(db, hrA, mix), AccessDeniedError)
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()

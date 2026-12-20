@@ -1,23 +1,27 @@
 'use client'
 // PURPOSE: Work from home and field work for the employee: check in or out on an approved day, apply for several days
 // at once, follow pending and upcoming requests, and open History.
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, useAuth, useLive } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { KIND_LABELS, todayPunches, type DayPunch } from './FieldCard'
 import { TodayCard } from './TodayCard'
 import { DayPicker } from './DayPicker'
-import { MyRequests, PORTION_TEXT, dayLong, istToday, unitsOf } from './requests'
+import { MyRequests, PORTION_CHIP, dayLong, istToday, unitsOf } from './requests'
 import { useFieldPunch } from './usePunch'
 import './field.css'
 import { toast } from '../Toast'
-import type { DayInfo, FieldMe, FieldRequest, Kind, Portion } from '../../../../features/attendance/field.ts'
+import type { DayInfo, FieldMe, FieldRequest, FieldSettings, Kind, Portion } from '../../../../features/attendance/field.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const dayLabel = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 
 const errors: Record<string, string> = {
   date_out_of_window: 'Choose days from today up to 60 days ahead.',
+  admin_only: 'Only an Admin can apply for someone else.',
+  reason_required: 'Add the reason for applying on their behalf.',
+  duplicate_date: 'A day was picked twice. Try again.',
   not_working_day: 'One of those days is already off (weekly off or holiday). Pick working days.',
   on_leave: 'You have leave on one of those days, or in that half of the day.',
   invalid_portion: 'Choose a full day, the first half or the second half.',
@@ -30,8 +34,24 @@ const errors: Record<string, string> = {
 }
 const said = (e: unknown) => e instanceof ApiError ? errors[e.code] ?? 'That did not go through. Try again.' : 'That did not go through. Try again.'
 
-export default function Page() {
+/** An Admin applying for someone: that person's switches and balances stand in for `/api/field/me`. */
+async function forPerson(id: string, token: string, signal: AbortSignal): Promise<{ me: FieldMe, name: string }> {
+  const [s, e] = await Promise.all([api<FieldSettings>('/api/field/employees/' + id, token, { signal }), api<{ displayName: string }>('/api/employees-admin/' + id, token, { signal })])
+  const options = (['WFH', 'FIELD'] as const).filter(k => s.enabled[k]).map(kind => ({ kind, balance: s.balances[kind] }))
+  return { me: { access: null, portion: null, options, toDecide: 0 }, name: e.displayName }
+}
+const mine = (token: string, signal: AbortSignal) => api<FieldMe>('/api/field/me', token, { signal }).then(me => ({ me, name: '' }))
+
+const MODES = Object.keys(PORTION_CHIP) as Portion[]
+const PART_TEXT: Record<Portion, string> = { FULL: 'full', FIRST_HALF: 'first half', SECOND_HALF: 'second half' }
+
+export default function Page() { return <Suspense fallback={<p className="muted">Loading…</p>}><Field /></Suspense> }
+
+function Field() {
   const { token } = useAuth()
+  const router = useRouter()
+  const forId = useSearchParams().get('for') ?? ''
+  const [forName, setForName] = useState('')
   const [me, setMe] = useState<FieldMe | null>(null)
   const [requests, setRequests] = useState<FieldRequest[]>([])
   const [history, setHistory] = useState<FieldRequest[] | null>(null)
@@ -44,9 +64,10 @@ export default function Page() {
   const [view, setView] = useState<'main' | 'history'>('main')
   const [applying, setApplying] = useState(false)
   const [picked, setPicked] = useState<Kind | ''>('')
-  const [dates, setDates] = useState<string[]>([])
-  const [portion, setPortion] = useState<Portion>('FULL')
+  const [chosen, setChosen] = useState<Record<string, Portion>>({})
+  const [mode, setMode] = useState<Portion>('FULL')
   const [note, setNote] = useState('')
+  const [why, setWhy] = useState('')
   const [n, setN] = useState(0)
   const reload = () => setN(v => v + 1)
   useOnRefresh(reload)
@@ -56,15 +77,15 @@ export default function Page() {
   useEffect(() => {
     const c = new AbortController()
     Promise.all([
-      api<FieldMe>('/api/field/me', token, { signal: c.signal }),
+      forId ? forPerson(forId, token, c.signal) : mine(token, c.signal),
       api<{ requests: FieldRequest[] }>('/api/field/requests?scope=open', token, { signal: c.signal }),
-      api<{ days: DayInfo[] }>('/api/field/days', token, { signal: c.signal }),
+      api<{ days: DayInfo[] }>('/api/field/days' + (forId ? '?employeeId=' + forId : ''), token, { signal: c.signal }),
       todayPunches(token, c.signal),
       view === 'history' ? api<{ requests: FieldRequest[] }>('/api/field/requests?scope=history', token, { signal: c.signal }) : Promise.resolve(null),
-    ]).then(([m, r, d, p, h]) => { setMe(m); setRequests(r.requests.filter(x => x.mine)); setCalendar(d.days); setPunches(p); if (h) setHistory(h.requests.filter(x => x.mine)); setNow(Date.now()); setMessage('') })
+    ]).then(([m, r, d, p, h]) => { setMe(m.me); if (m.name) setForName(m.name); setRequests(forId ? [] : r.requests.filter(x => x.mine)); setCalendar(d.days); setPunches(p); if (h) setHistory(h.requests.filter(x => x.mine)); setNow(Date.now()); setMessage('') })
       .catch(() => { if (!c.signal.aborted) setMessage('Could not load this page. Pull down to try again.') })
     return () => c.abort()
-  }, [token, n, view])
+  }, [token, n, view, forId])
 
   async function send(path: string, body: object, done: string) {
     if (busy) return
@@ -79,13 +100,21 @@ export default function Page() {
   const waitingToday = !me?.access && requests.some(r => r.days.some(d => d.date === today && d.status === 'PENDING'))
   const nextDay = requests.flatMap(r => r.days).filter(d => d.status === 'APPROVED' && d.date > today).map(d => d.date).sort()[0]
   const title = me?.access ? KIND_LABELS[me.access] : me && me.options.length === 1 ? KIND_LABELS[me.options[0]!.kind] : 'Work from home & field work'
-  const cost = dates.length * unitsOf(portion)
+  const dates = Object.keys(chosen).sort()
+  const cost = dates.reduce((t, d) => t + unitsOf(chosen[d]!), 0)
+  const count = (p: Portion) => dates.filter(d => chosen[d] === p).length
+  const parts = MODES.filter(p => count(p)).map(p => `${count(p)} ${PART_TEXT[p]}`)
   const left = kind ? kind.balance - cost : 0
   const none = me && me.options.length === 1 ? `No ${KIND_LABELS[me.options[0]!.kind].toLowerCase()} today` : 'No work from home or field work today'
 
   async function apply(e: FormEvent) {
     e.preventDefault()
-    if (kind && await send('requests', { kind: kind.kind, workDates: dates, portion, note }, 'Sent to your Admin.')) { setDates([]); setPortion('FULL'); setNote(''); setApplying(false) }
+    if (!kind) return
+    const days = dates.map(date => ({ date, portion: chosen[date]! }))
+    if (await send('requests', forId ? { kind: kind.kind, days, note, forEmployeeId: forId, reason: why } : { kind: kind.kind, days, note }, forId ? 'Approved and recorded.' : 'Sent to your Admin.')) {
+      setChosen({}); setMode('FULL'); setNote(''); setWhy(''); setApplying(false)
+      if (forId) router.push('/admin/employee?id=' + forId)
+    }
   }
   const openHistory = () => { setHistory(null); setView('history') }
   const cancel = (id: string) => void send(`requests/${id}/cancel`, {}, 'Request cancelled.')
@@ -114,9 +143,9 @@ export default function Page() {
   </section>
 
   return <section className="home">
-    <h1>{title}</h1>
+    <h1>{forId ? 'Apply for days' : title}</h1>
     {!me ? <p className="muted">{message || 'Loading…'}</p> : <>
-      {me.access ? <TodayCard kind={me.access} portion={me.portion} punches={punches} approvedBy={approvedToday?.decidedBy ?? ''} check={check} />
+      {forId ? null : me.access ? <TodayCard kind={me.access} portion={me.portion} punches={punches} approvedBy={approvedToday?.decidedBy ?? ''} check={check} />
         : waitingToday ? stamp('wait', 'Waiting for admin approval',
           <button type="button" className="field-big in" disabled><Icon name="lock" size={20} />Check in</button>,
           <p className="field-note muted" style={{ margin: '0 0 12px' }}>This page updates by itself once it is approved.</p>)
@@ -128,25 +157,27 @@ export default function Page() {
       {error && <p className="form-error" role="alert">{error}</p>}
 
       {kind ? <>
-        <button type="button" className="link-row" style={{ width: '100%', textAlign: 'left' }} aria-expanded={applying} onClick={() => setApplying(a => !a)}>
+        {!forId && <button type="button" className="link-row" style={{ width: '100%', textAlign: 'left' }} aria-expanded={applying} onClick={() => setApplying(a => !a)}>
           <span className="tile"><Icon name={applying ? 'up' : 'plus'} size={18} /></span>
           <span className="who"><b>Apply for days</b><small>{me.options.map(o => `${KIND_LABELS[o.kind]} · ${o.balance} ${o.balance === 1 ? 'day' : 'days'} left`).join(' · ')}</small></span>
           <Icon name="chevron" size={16} />
-        </button>
-        {applying && <form className="card field-apply" onSubmit={apply}>
+        </button>}
+        {(applying || forId) && <form className="card field-apply" onSubmit={apply}>
           <h2>Apply</h2>
-          {me.options.length > 1 && <label>Type<select value={kind.kind} onChange={e => { setPicked(e.target.value as Kind); setDates([]) }}>{me.options.map(o => <option key={o.kind} value={o.kind}>{KIND_LABELS[o.kind]}</option>)}</select></label>}
-          <label>Length<select value={portion} onChange={e => setPortion(e.target.value as Portion)}>
-            {(Object.keys(PORTION_TEXT) as Portion[]).map(p => <option key={p} value={p}>{PORTION_TEXT[p]}</option>)}
-          </select></label>
-          <div><label style={{ marginBottom: 6 }}>Days</label><DayPicker days={calendar} picked={dates} today={today} onChange={setDates} /></div>
-          <div className="field-chips"><span className="field-chip" style={left < 0 ? { background: '#fbe7e3', color: 'var(--danger-ink)' } : undefined}>{dates.length === 0 ? `${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left` : left < 0 ? `You have only ${kind.balance} left` : `${dates.length} ${portion === 'FULL' ? (dates.length === 1 ? 'day' : 'days') : (dates.length === 1 ? 'half day' : 'half days')} selected · ${left} left after`}</span></div>
+          {forId && <p className="field-for">Applying for {forName || 'this person'}</p>}
+          {me.options.length > 1 && <label>Type<select value={kind.kind} onChange={e => { setPicked(e.target.value as Kind); setChosen({}) }}>{me.options.map(o => <option key={o.kind} value={o.kind}>{KIND_LABELS[o.kind]}</option>)}</select></label>}
+          <div className="mode-pick" role="radiogroup" aria-label="Mode for the next day you tap">
+            {MODES.map(p => <button key={p} type="button" role="radio" aria-checked={mode === p} className={'m-' + p} onClick={() => setMode(p)}><i className="wfh-dot" />{PORTION_CHIP[p]}</button>)}
+          </div>
+          <DayPicker days={calendar} picked={chosen} mode={mode} today={today} onChange={setChosen} />
+          <div className="field-chips"><span className="field-chip" style={left < 0 ? { background: '#fbe7e3', color: 'var(--danger-ink)' } : undefined}>{dates.length === 0 ? `${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left` : left < 0 ? `You have only ${kind.balance} left` : `${parts.join(' · ')} · uses ${cost} of ${kind.balance} ${kind.balance === 1 ? 'day' : 'days'}`}</span></div>
           <label>Reason<textarea rows={2} required maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
-          <button type="submit" disabled={busy || dates.length === 0 || left < 0}>{dates.length > 1 ? `Send for approval · ${dates.length} days` : 'Send for approval'}</button>
+          {forId && <label>Reason for applying on their behalf<textarea rows={2} required maxLength={500} value={why} onChange={e => setWhy(e.target.value)} /></label>}
+          <button type="submit" disabled={busy || dates.length === 0 || left < 0}>{forId ? 'Approve and record' : dates.length > 1 ? `Send for approval · ${dates.length} days` : 'Send for approval'}</button>
         </form>}
-      </> : !me.access && !requests.length && <p className="muted">Work from home and field work are not enabled for you. Your Admin enables them after management approval.</p>}
+      </> : !me.access && !requests.length && <p className="muted">{forId ? 'Work from home and field work are not enabled for this person.' : 'Work from home and field work are not enabled for you. Your Admin enables them after management approval.'}</p>}
 
-      {(requests.length > 0 || me.options.length > 0 || me.access) && <>
+      {!forId && (requests.length > 0 || me.options.length > 0 || me.access) && <>
         <div className="sec-head"><h2>Pending and upcoming</h2><button type="button" className="hide" onClick={openHistory}><Icon name="history" size={14} /> History</button></div>
         {requests.length ? <MyRequests requests={requests} busy={busy} onCancel={cancel} /> : <p className="muted">Nothing pending.</p>}
       </>}
