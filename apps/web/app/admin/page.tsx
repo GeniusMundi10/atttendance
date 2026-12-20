@@ -4,7 +4,6 @@ import { ViewTransition, startTransition, useEffect, useState, type CSSPropertie
 import Link from 'next/link'
 import './polish.css'
 import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
-import { duration } from '../Home'
 import { dayText } from '../dates'
 import { LeaveRequests, type LeaveRequest } from '../leave/LeavePortal'
 import { Avatar, DEPARTMENT_LABELS } from '../Avatar'
@@ -13,19 +12,22 @@ import { DocumentsReview } from './DocumentsReview'
 import { ExpiringDocs } from './ExpiringDocs'
 import { FieldPunches } from './FieldPunches'
 import { Fold, RequestCard } from './Cards'
-import { FieldHistory, FieldQueue } from './FieldQueue'
+import { FieldQueue } from './FieldQueue'
+import { RequestHistory, historyLoader } from './RequestHistory'
+import { ResetQueue, type ResetRequest } from './ResetQueue'
+import { AttendanceLookup } from './Records'
 import { OnboardingRow } from './OnboardingRow'
 import { PeopleList } from './PeopleList'
 import { PolicyEditor } from './PolicyEditor'
 import { PresentBreakdown } from './PresentBreakdown'
 import { useOnRefresh } from '../PullToRefresh'
-import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
+import type { EffectiveDay, Receipt } from '../history/DayRow'
 import { clockText, digest, type Status } from './digest'
 import type { TeamDay } from '../../../../features/schedule/schedule.ts'
 import type { Department, DirectoryEntry } from '../../../../features/access/profile.ts'
 import type { FieldRequest } from '../../../../features/attendance/field.ts'
 import { toast } from '../Toast'
-import { FieldIcon, markText, monthEnd, useFieldMarks } from '../field/marks'
+import { useFieldMarks } from '../field/marks'
 
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
@@ -33,26 +35,23 @@ type Signup = { requestId: string, email: string, displayName: string, createdAt
 type AdminCandidate = { employeeId: string, employeeCode: string, displayName: string, email: string | null, role: 'HR' | 'ADMIN' | null }
 type Employee = { employeeId: string, displayName: string }
 type Correction = { dayId: string, employeeId: string, date: string, proposedIn: string | null, proposedOut: string | null, reason: string, revision: number }
-type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts' | 'wfh'
+type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts' | 'wfh' | 'reset'
 type Dir = Record<string, DirectoryEntry>
-type View = 'home' | 'people' | 'records' | 'fieldhistory'
-type Mode = 'month' | 'employee' | 'day'
+type View = 'home' | 'people' | 'records' | 'history'
 type Attendance = Record<string, { days: EffectiveDay[], punches: Receipt[] }>
 
-const monthShort = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 const dateChip = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const timeOnly = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 let lastUpdated = '' // when the queues last loaded, so a revisit shows it at once
-const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' | 'home' }[] = [
+const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock' }[] = [
   { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', icon: 'fix' },
   { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
-  { key: 'wfh', label: 'WFH/Field', icon: 'home' },
+  { key: 'wfh', label: 'WFH/Field', icon: 'home' }, { key: 'reset', label: 'Password', icon: 'lock' },
 ]
 const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in yet' }, { key: 'late', label: 'Late' }, { key: 'in', label: 'Present' }, { key: 'leave', label: 'On leave' }]
 /** Waiting more than two days since it was submitted. */
 const isStale = (iso?: string | null) => !!iso && Date.now() - new Date(iso).getTime() > 2 * 24 * 60 * 60 * 1000
-const present = (days: EffectiveDay[]) => { const n = days.filter(d => d.in).length; return `${n} ${n === 1 ? 'day' : 'days'} present` }
 
 function DepartmentFilter({ value, onChange }: { value: string, onChange: (value: string) => void }) {
   return <label className="dept-filter">Department<select value={value} onChange={e => onChange(e.target.value)}>
@@ -61,62 +60,8 @@ function DepartmentFilter({ value, onChange }: { value: string, onChange: (value
   </select></label>
 }
 
-function AttendanceLookup({ roster, attendance, dir }: { roster: Employee[], attendance: Attendance | null, dir: Dir }) {
-  const [mode, setMode] = useState<Mode>('month')
-  const [month, setMonth] = useState(() => istToday().slice(0, 7))
-  const [day, setDay] = useState(istToday)
-  const [selected, setSelected] = useState('')
-  const { marks, halves } = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month), mode !== 'month')
-  const employee = selected || roster[0]?.employeeId || ''
-  const inMonth = (id: string) => (attendance?.[id]?.days ?? []).filter(d => d.date.startsWith(month))
-  // Months that have any attendance, plus the current one, newest first.
-  const months = [...new Set([istToday().slice(0, 7), ...Object.values(attendance ?? {}).flatMap(a => a.days.map(d => d.date.slice(0, 7)))])].sort().reverse()
-  const total = (days: EffectiveDay[]) => duration(days.reduce((sum, d) => sum + worked(d), 0))
-
-  return <>
-    <div className="segmented" role="tablist" aria-label="Lookup by">
-      {(['month', 'employee', 'day'] as const).map(m => <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : undefined} onClick={() => setMode(m)}>
-        {m === 'month' ? 'Month' : m === 'employee' ? 'Employee' : 'Day'}</button>)}
-    </div>
-    <div className="lookup-controls">
-      {mode === 'employee' && <label>Employee<select value={employee} onChange={e => setSelected(e.target.value)}>{roster.map(e => <option key={e.employeeId} value={e.employeeId}>{e.displayName}</option>)}</select></label>}
-      {mode !== 'day' ? <label>Month<select value={month} onChange={e => setMonth(e.target.value)}>
-        {months.map(m => <option key={m} value={m}>{monthShort.format(new Date(m + '-15T12:00:00+05:30'))}</option>)}
-      </select></label>
-        : <label>Day<input type="date" value={day} onChange={e => setDay(e.target.value)} /></label>}
-    </div>
-    {attendance === null ? <p className="muted">Loading…</p> : roster.length === 0 ? <p className="muted">No employees yet.</p>
-      : mode === 'month' ? <ul className="recent">{roster.map(e => {
-        const days = inMonth(e.employeeId)
-        return <li key={e.employeeId} className="tappable"><button type="button" onClick={() => { setSelected(e.employeeId); setMode('employee') }}>
-          <Avatar name={e.displayName} photoUrl={dir[e.employeeId]?.photoUrl} size={28} />
-          <span className="day">{e.displayName}</span>
-          <span className="range">{present(days)}</span>
-          <span className="hours">{total(days)}</span>
-        </button></li>
-      })}</ul>
-      : mode === 'employee' ? (() => {
-        const days = inMonth(employee)
-        return days.length ? <>
-          <p className="muted small">{present(days)} · {total(days)} worked</p>
-          <div className="day-rows">{days.map(d => <DayRow key={d.date} slim day={d} punches={attendance[employee]?.punches ?? []} kind={marks[employee]?.[d.date]} half={halves[employee]?.[d.date]} />)}</div>
-        </> : <p className="muted">No attendance this month.</p>
-      })()
-      : <div className="day-rows">{roster.map(e => {
-        const d = attendance[e.employeeId]?.days.find(x => x.date === day)
-        const m = marks[e.employeeId]?.[day], h = halves[e.employeeId]?.[day], notYet = m && day === istToday()
-        return d ? <DayRow key={e.employeeId} slim day={d} punches={attendance[e.employeeId]!.punches} name={e.displayName} kind={m} half={h} />
-          : <div key={e.employeeId} className="day-row slim absent-row">
-            <span className="slim-label">{e.displayName}</span>
-            <span className="slim-times muted">{notYet ? 'Not in yet' : 'No punch'}</span>
-            <b className={'slim-hours ' + (notYet ? 'soon' : 'absent') + (m ? ' wf' + (m === 'FIELD' ? ' fd' : '') : '')} title={m ? markText(m, h) : undefined}>{m && <FieldIcon kind={m} half={h} />}{notYet ? 'Not in' : 'Absent'}</b>
-          </div>
-      })}</div>}
-  </>
-}
-
 /** Four options in one thin strip; the white pill slides under the open one and hides when none is open. */
-function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' | 'home', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
+function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
   const index = Math.max(0, items.findIndex(i => i.key === current))
   // The count is keyed so React remounts it on change and the pop animation replays.
   return <div className="strip" role="group" aria-label={label} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
@@ -148,6 +93,7 @@ export default function AdminPage() {
   const [corrections, setCorrections] = useState<Correction[]>(() => cached<{ days: Correction[] }>('/api/corrections/requests?scope=review')?.days ?? [])
   const [leave, setLeave] = useState<LeaveRequest[]>(() => cached<{ requests: LeaveRequest[] }>('/api/leave/requests')?.requests ?? [])
   const [field, setField] = useState<FieldRequest[]>(() => cached<{ requests: FieldRequest[] }>('/api/field/requests?scope=pending')?.requests ?? [])
+  const [resets, setResets] = useState<ResetRequest[]>(() => cached<{ requests: ResetRequest[] }>('/api/password-reset/requests?scope=pending')?.requests ?? [])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
@@ -156,6 +102,7 @@ export default function AdminPage() {
   const [liveFace, setLiveFace] = useState(0)
   const [liveCorrection, setLiveCorrection] = useState(0)
   const [liveField, setLiveField] = useState(0)
+  const [liveReset, setLiveReset] = useState(0)
   const [livePunch, setLivePunch] = useState(0)
   const [updatedAt, setUpdatedAt] = useState(lastUpdated)
   const [view, setView] = useState<View>('home')
@@ -180,6 +127,7 @@ export default function AdminPage() {
   useLive(['face'], () => setLiveFace(n => n + 1))
   useLive(['correction'], () => setLiveCorrection(n => n + 1))
   useLive(['field'], () => setLiveField(n => n + 1))
+  useLive(['reset'], () => setLiveReset(n => n + 1))
   useLive(['punch'], () => setLivePunch(n => n + 1), 15000) // the heaviest call
 
   function fail(error: unknown, fallback: string) {
@@ -206,9 +154,11 @@ export default function AdminPage() {
       }),
       api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal }).catch(() => ({ people: [] as DirectoryEntry[] })),
       api<{ requests: FieldRequest[] }>('/api/field/requests?scope=pending', token, { signal }).catch(() => ({ requests: [] as FieldRequest[] })),
-    ]).then(([s, q, e, t, g, a, c, d, f]) => {
+      // Admin only; HR gets no password panel.
+      operatorRole === 'ADMIN' ? api<{ requests: ResetRequest[] }>('/api/password-reset/requests?scope=pending', token, { signal }).catch(() => ({ requests: [] as ResetRequest[] })) : Promise.resolve({ requests: [] as ResetRequest[] }),
+    ]).then(([s, q, e, t, g, a, c, d, f, r]) => {
       if (signal.aborted) return
-      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people); setField(f.requests)
+      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people); setField(f.requests); setResets(r.requests)
       if (!fromMemory || !lastUpdated) lastUpdated = timeOnly.format(new Date())
       setUpdatedAt(lastUpdated)
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
@@ -243,6 +193,13 @@ export default function AdminPage() {
       .then(f => { if (!controller.signal.aborted) setField(f.requests) }).catch(() => {})
     return () => controller.abort()
   }, [liveField])
+  useEffect(() => {
+    if (!operator || !liveReset || operatorRole !== 'ADMIN') return
+    const controller = new AbortController()
+    api<{ requests: ResetRequest[] }>('/api/password-reset/requests?scope=pending', token, { signal: controller.signal })
+      .then(r => { if (!controller.signal.aborted) setResets(r.requests) }).catch(() => {})
+    return () => controller.abort()
+  }, [liveReset])
   useEffect(() => {
     if (!roster.length) return
     const controller = new AbortController()
@@ -284,7 +241,7 @@ export default function AdminPage() {
   const fieldQueue = field.filter(r => r.canDecide)
   const counts: Record<ReqKey, number> = {
     leave: new Set(leave.filter(r => r.status === 'PENDING' && (r.canDecide || r.canOverride)).map(r => r.batchId ?? r.id)).size,
-    fixes: corrections.length, face: faceCount, accounts: signups.length, wfh: fieldQueue.length,
+    fixes: corrections.length, face: faceCount, accounts: signups.length, wfh: fieldQueue.length, reset: resets.length,
   }
   // Corrections carry only the day they are about, not a submitted date, so they never get the stale dot.
   const stale: Record<ReqKey, boolean> = {
@@ -293,11 +250,14 @@ export default function AdminPage() {
     face: (queue?.reregistrationRequests ?? []).some(r => isStale(r.createdAt)),
     accounts: signups.some(s => isStale(s.createdAt)),
     wfh: false,
+    reset: resets.some(r => isStale(r.createdAt)),
   }
   const pickReq = (key: string) => { const same = openStrip === 'req' && reqKey === key; setReqKey(key as ReqKey); setOpenCard(null); setOpenStrip(same ? null : 'req') }
   const pickAtt = (key: string) => { const same = openStrip === 'att' && attKey === key; setAttKey(key as Status); setShowAll(false); setOpenStrip(same ? null : 'att') }
   const hide = () => setOpenStrip(null)
   const toggleCard = (id: string) => setOpenCard(current => current === id ? null : id)
+  const reqs = REQ.filter(r => r.key !== 'reset' || operatorRole === 'ADMIN')
+  const loader = historyLoader(reqKey, token, nameOf)
   const stamp = (iso: string) => timeOnly.format(new Date(iso))
 
   const reqPanels: Record<ReqKey, ReactNode> = {
@@ -326,6 +286,7 @@ export default function AdminPage() {
       <div className="decide-buttons"><button disabled={busy} onClick={() => void act('/api/hr/signups/' + encodeURIComponent(s.requestId) + '/approve', r => `${s.displayName} approved as ${String(r.employeeCode)}. They can register their face now.`, undefined, s.requestId)}>Approve</button></div>
     </RequestCard>)}</ul> : <p className="muted empty">No accounts are waiting.</p>,
     wfh: <FieldQueue requests={fieldQueue} onChanged={() => setReload(n => n + 1)} />,
+    reset: <ResetQueue requests={resets} onChanged={() => setReload(n => n + 1)} />,
   }
 
   // Admin's sections switch inside one route, so they animate like a page change.
@@ -365,10 +326,10 @@ export default function AdminPage() {
     </details>}
   </section>)
 
-  if (view === 'fieldhistory') return page(<section className="admin">
+  if (view === 'history') return page(<section className="admin">
     <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Admin</button>
-    <h1>WFH / Field history</h1>
-    <FieldHistory />
+    <h1>{reqs.find(r => r.key === reqKey)!.label} history</h1>
+    <RequestHistory key={reqKey} load={loader} />
   </section>)
 
   if (view === 'records') {
@@ -397,11 +358,11 @@ export default function AdminPage() {
 
     <div className="digest">
       <p className="digest-cap">Awaiting your approval</p>
-      <Strip label="Requests" items={REQ.map(r => ({ ...r, count: counts[r.key], stale: stale[r.key] }))} current={reqKey} shown={openStrip === 'req'} onPick={pickReq} />
+      <Strip label="Requests" items={reqs.map(r => ({ ...r, count: counts[r.key], stale: stale[r.key] }))} current={reqKey} shown={openStrip === 'req'} onPick={pickReq} />
       <Fold open={openStrip === 'req'}>
         <div className="panel">
-          <PanelHead title={REQ.find(r => r.key === reqKey)!.label + ' requests'} sub={counts[reqKey] ? counts[reqKey] + ' waiting' : 'all clear'} onHide={hide} onHistory={reqKey === 'wfh' ? () => go('fieldhistory') : undefined} />
-          {REQ.map(r => <div key={r.key} hidden={r.key !== reqKey}>{reqPanels[r.key]}</div>)}
+          <PanelHead title={REQ.find(r => r.key === reqKey)!.label + ' requests'} sub={counts[reqKey] ? counts[reqKey] + ' waiting' : 'all clear'} onHide={hide} onHistory={() => go('history')} />
+          {reqs.map(r => <div key={r.key} hidden={r.key !== reqKey}>{reqPanels[r.key]}</div>)}
         </div>
       </Fold>
       <hr />
