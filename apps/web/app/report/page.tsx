@@ -1,10 +1,10 @@
 'use client'
-// PURPOSE: Monthly attendance report card (/report): one person's days and totals with late days in red, a team table for
-// HR, Admin and managers, and Excel (CSV) downloads of both.
+// PURPOSE: Monthly attendance report card (/report): payable days up front, the month as a calendar coloured by day status,
+// the few totals that matter (the rest only when not zero), a team list for HR, Admin and managers, and Excel (CSV) downloads.
 import Link from 'next/link'
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ApiError, api, useAuth } from '../AppShell'
+import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals } from '../../../../features/reports/report.ts'
 import { Fold } from '../admin/Fold'
@@ -14,6 +14,14 @@ type TeamRow = Omit<MonthReport, 'days'>
 const istMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7)
 const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const dayName = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const shift = (month: string, by: number) => { const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)); return d.toISOString().slice(0, 7) }
+/** Calendar colour group for a day: present, leave, absent, part (half day / short hours / missed punch), off, or none yet. */
+const TONE: Partial<Record<ReportDay['status'], string>> = {
+  PRESENT: 'ok', SHORT_HOURS: 'part', HALF_DAY: 'part', MISSED_PUNCH: 'part', ABSENT: 'bad', UNPAID_LEAVE: 'bad', HALF_UNPAID_LEAVE: 'part',
+  PAID_LEAVE: 'leave', HALF_PAID_LEAVE: 'leave', OPTIONAL_HOLIDAY: 'leave', HOLIDAY: 'off', WEEKLY_OFF: 'off',
+}
+const num = (n: number) => String(Math.round(n * 100) / 100)
 const hours = (m: number | null) => m === null ? '' : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 const STATUS: Record<ReportDay['status'], string> = {
   PRESENT: 'Present', SHORT_HOURS: 'Short hours', HALF_DAY: 'Half day', ABSENT: 'Absent', MISSED_PUNCH: 'Missed punch',
@@ -78,46 +86,70 @@ function Report() {
 
   return <section className="report">
     <h1>Monthly report</h1>
-    <div className="report-bar">
-      <label>Month<input type="month" value={month} max={istMonth()} onChange={e => e.target.value && setMonth(e.target.value)} /></label>
+    <div className="rp-bar">
+      <div className="rp-month" role="group" aria-label="Month">
+        <button type="button" aria-label="Previous month" onClick={() => setMonth(m => shift(m, -1))}><Icon name="chevron" size={18} /></button>
+        <strong aria-live="polite">{monthName.format(new Date(month + '-01T00:00:00Z'))}</strong>
+        <button type="button" aria-label="Next month" disabled={month >= istMonth()} onClick={() => setMonth(m => shift(m, 1))}><Icon name="chevron" size={18} /></button>
+      </div>
       {employeeId && <Link href={'/report?month=' + month}>All employees</Link>}
     </div>
     {message && <p className="form-error" role="alert">{message}</p>}
     {!card && !message && <p className="muted">Loading…</p>}
     {!employeeId && team && team.length > 1 && <div className="card">
-      <div className="report-head"><h2>Everyone</h2><button type="button" className="secondary" onClick={() => exportTeam(team)}>Download Excel</button></div>
-      <table className="report-days">
-        <thead><tr><th>Employee</th><th>Present</th><th>Late</th><th>Short</th><th>Absent</th><th>Payable</th></tr></thead>
-        <tbody>{team.map(r => <tr key={r.employeeId} className={r.totals.lateCount > 3 ? 'late' : undefined}>
-          <td><Link href={`/report?month=${month}&employeeId=${r.employeeId}`}>{r.displayName}</Link></td>
-          <td>{r.totals.present}</td><td>{r.totals.lateCount}</td><td>{r.totals.shortHoursDays}</td><td>{r.totals.totalAbsentDays}</td><td>{r.totals.payableDays}</td>
-        </tr>)}</tbody>
-      </table>
+      <div className="rp-head"><h2>Everyone</h2><button type="button" className="rp-dl" aria-label="Download everyone as Excel" onClick={() => exportTeam(team)}><Icon name="download" size={18} /></button></div>
+      <ul className="rp-team">{team.map(r => <li key={r.employeeId}><Link href={`/report?month=${month}&employeeId=${r.employeeId}`}>
+        <span className="who"><b>{r.displayName}</b><small>{num(r.totals.present)} present · <span className={r.totals.lateCount > 3 ? 'warn' : undefined}>{r.totals.lateCount} late</span> · {num(r.totals.totalAbsentDays)} absent</small></span>
+        <span className="rp-pay"><b>{num(r.totals.payableDays)}</b><small>payable</small></span>
+        <Icon name="chevron" size={16} />
+      </Link></li>)}</ul>
     </div>}
-    {card && <div className="card">
-      <div className="report-head">
-        <div><strong>{card.displayName}</strong> <span className="muted">{card.employeeCode}</span></div>
-        <button type="button" className="secondary" onClick={() => exportCard(card)}>Download Excel</button>
-      </div>
-      {card.totals.lateCount > 3 && <p className="late-alert" role="alert">{card.totals.lateCount} late arrivals this month: {card.totals.lateDeduction} day deducted.</p>}
-      <dl className="report-totals">{TOTALS.map(([k, full, label]) => <div key={k} title={full}><dd>{card.totals[k]}</dd><dt>{label}</dt></div>)}</dl>
-      <div className="rec-folds">
-      <Fold title="Days" sub={`${card.days.filter(d => d.status !== 'UPCOMING').length} days so far`}>
-      <table className="report-days">
-        <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th></tr></thead>
-        <tbody>{card.days.filter(d => d.status !== 'UPCOMING').map(d => <tr key={d.date} className={d.late ? 'late' : d.absentDays ? 'absent' : undefined}>
-          <td>{dayName.format(new Date(d.date + 'T00:00:00Z'))}</td>
-          <td>{STATUS[d.status]}{d.holidayName ? ` · ${d.holidayName}` : ''}{d.late ? ' · Late' : ''}{d.shortLeaveHours ? ` · ${d.shortLeaveHours} h short leave` : ''}</td>
-          <td>{d.in ? time.format(new Date(d.in)) : ''}</td><td>{d.out ? time.format(new Date(d.out)) : ''}</td><td>{hours(d.workedMinutes)}</td>
-        </tr>)}</tbody>
-      </table>
-      </Fold>
-      <Fold title="How days are counted">
-        <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved.</p>
-      </Fold>
-      </div>
-    </div>}
+    {card && <PersonCard card={card} onExport={() => exportCard(card)} />}
   </section>
+}
+
+/** One person's month: payable days, the four totals that matter, the month as a calendar, and anything else that is not zero. */
+function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => void }) {
+  const t = card.totals
+  const [picked, setPicked] = useState<string | null>(null)
+  useEffect(() => setPicked(null), [card])
+  const first = new Date(card.month + '-01T00:00:00Z'), lead = (first.getUTCDay() + 6) % 7
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  const day = card.days.find(d => d.date === picked)
+  const leave = t.paidLeave + t.unpaidLeave + t.optionalHolidays
+  const cut = t.lateDeduction + t.shortHoursDeduction
+  const extra: [string, number][] = ([['Half days', t.halfDays], ['Missed punches', t.missedPunches], ['Short-hours days', t.shortHoursDays],
+    ['Paid leave', t.paidLeave], ['Without pay', t.unpaidLeave], ['Optional holiday', t.optionalHolidays], ['Holidays', t.holidays], ['Weekly offs', t.weeklyOffs]] as [string, number][]).filter(([, n]) => n > 0)
+  const detail = (d: ReportDay) => [dayName.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status] || 'Upcoming', d.holidayName,
+    d.in && d.out ? `${time.format(new Date(d.in))} – ${time.format(new Date(d.out))}` : d.in ? `In ${time.format(new Date(d.in))}` : null,
+    d.workedMinutes !== null ? hours(d.workedMinutes) : null, d.late ? 'Late' : null, d.shortLeaveHours ? `${d.shortLeaveHours} h short leave` : null].filter(Boolean).join(' · ')
+  return <div className="card">
+    <div className="rp-head">
+      <div className="who"><b>{card.displayName}</b><small className="employee-code">{card.employeeCode}</small></div>
+      <button type="button" className="rp-dl" aria-label="Download this month as Excel" onClick={onExport}><Icon name="download" size={18} /></button>
+    </div>
+    <p className="rp-hero"><b>{num(t.payableDays)}</b><span>payable {t.payableDays === 1 ? 'day' : 'days'} of {t.calendarDays}</span></p>
+    {cut > 0 && <p className="rp-cut">Includes {num(cut)} {cut === 1 ? 'day' : 'days'} cut: {[t.lateDeduction && `${t.lateCount} late arrivals`, t.shortHoursDeduction && `${t.shortHoursDays} short-hours days`].filter(Boolean).join(' and ')} (3 of each are free).</p>}
+    <dl className="rp-stats">
+      <div><dd>{num(t.present)}</dd><dt>Present</dt></div>
+      <div><dd className={t.totalAbsentDays ? 'bad' : undefined}>{num(t.totalAbsentDays)}</dd><dt>Absent</dt></div>
+      <div><dd className={t.lateCount > 3 ? 'warn' : undefined}>{t.lateCount}</dd><dt>Late</dt></div>
+      <div><dd>{num(leave)}</dd><dt>Leave</dt></div>
+    </dl>
+    <div className="rp-cal" role="grid" aria-label={'Days of ' + monthName.format(first)}>
+      {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((l, i) => <b key={i} aria-hidden="true">{l}</b>)}
+      {Array.from({ length: lead }, (_, i) => <span key={'b' + i} />)}
+      {card.days.map(d => <button key={d.date} type="button" aria-pressed={picked === d.date} aria-label={detail(d)}
+        className={[TONE[d.status] ?? 'none', d.date === today && 'today', d.late && 'late'].filter(Boolean).join(' ')}
+        onClick={() => setPicked(p => p === d.date ? null : d.date)}>{Number(d.date.slice(8))}</button>)}
+    </div>
+    <p className="rp-key"><i className="ok" />Present<i className="part" />Part day<i className="bad" />Absent<i className="leave" />Leave<i className="off" />Off</p>
+    <p className="rp-day" aria-live="polite">{day ? detail(day) : 'Tap a day to see it.'}</p>
+    {extra.length > 0 && <p className="rp-extra">{extra.map(([label, n]) => <span key={label}>{label} <b>{num(n)}</b></span>)}</p>}
+    <div className="rec-folds"><Fold title="How days are counted">
+      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
+    </Fold></div>
+  </div>
 }
 
 export default function Page() {
