@@ -454,16 +454,16 @@ tr:last-child td{border-bottom:0}
 .digest .leave-note{color:var(--ink)}
 .digest .leave-note b{color:#5e5a54}
 .digest .status.pending{display:none}
-/* Message, Approve and Reject: three equal cells in one row. */
-.digest .decide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:6px;margin-top:8px;padding-top:0;border-top:0}
-.digest .decide label{margin:0;padding:5px 0}
+/* Message, Approve and Reject in one row; the message gets a little more room. */
+.digest .decide{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6px;margin-top:8px;padding-top:0;border-top:0}
+.digest .decide label{margin:0;padding:4px 0}
 .digest .decide .decide-buttons{display:contents}
-.digest .decide input{min-height:34px;height:34px;padding:0 12px;border-radius:6px;font-size:12.5px}
+.digest .decide input{min-height:36px;height:36px;padding:0 12px;border-radius:6px;font-size:13.5px}
 .digest .rq-body label{margin-top:6px;font-size:12px}
 .digest .own-note{margin:6px 0 0;font-size:12px}
 .digest .decide-buttons{margin-top:6px}
 /* Small pills: 34 px to the eye, 44 px to the finger (the transparent border is part of the tap area). */
-.digest .rq-body .decide-buttons button{flex:none;min-height:44px;padding:0 6px;border:5px solid transparent;background-clip:padding-box;border-radius:11px;font-size:12.5px;font-weight:700;letter-spacing:.01em}
+.digest .rq-body .decide-buttons button{flex:none;min-height:44px;padding:0 6px;border:4px solid transparent;background-clip:padding-box;border-radius:10px;font-size:12.5px;font-weight:700;letter-spacing:.01em}
 .digest .rq-body .decide-buttons button.secondary{background:var(--surface);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
 @media(hover:hover){.digest .rq-body .decide-buttons button.secondary:hover:not(:disabled){background:var(--hover);color:var(--ink)}}
 .digest .rq-body .decide-buttons button:active:not(:disabled){transform:scale(.96)}
