@@ -1,6 +1,7 @@
 'use client'
 // PURPOSE: Admin only, on a person's page: set their own shift start and end time from a date (or return them to their shift's
 // timings). Late status, worked hours, reports and the Admin dashboard all measure from these.
+import { Fold } from './Fold'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
@@ -49,8 +50,7 @@ export function ShiftTimings({ employeeId }: { employeeId: string }) {
   }
   const save = (e: FormEvent) => { e.preventDefault(); void send(start, end, 'Shift timings saved.') }
 
-  return <div className="card">
-    <h2>Shift timings</h2>
+  return <Fold title="Shift timings" sub={!data ? '' : data.current ? 'Own timings · ' + span(data.current.startTime, data.current.endTime) : data.shift.name}>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!data ? !error && <p className="muted">Loading…</p> : <>
       <div className="field-row">
@@ -71,5 +71,5 @@ export function ShiftTimings({ employeeId }: { employeeId: string }) {
       {data.entries.length > 0 && <ul className="emp-history">{data.entries.map(e => <li key={e.effectiveFrom}>
         {e.startTime && e.endTime ? span(e.startTime, e.endTime) : 'Shift timings'} from {when.format(new Date(e.effectiveFrom + 'T12:00:00+05:30'))} · {e.by}</li>)}</ul>}
     </>}
-  </div>
+  </Fold>
 }

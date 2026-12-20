@@ -1,6 +1,7 @@
 'use client'
 // PURPOSE: Admin only, on a person's page: switch work from home / field work on, and add or take back day credits
 // against the management approval that arrived by email.
+import { Fold } from './Fold'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
@@ -47,8 +48,7 @@ export function FieldSettings({ employeeId }: { employeeId: string }) {
     if (await send('/credits', { kind, amount: Number(amount), reference }, 'Credits updated.')) { setAmount(''); setReference('') }
   }
 
-  return <div className="card">
-    <h2>Work from home &amp; field work</h2>
+  return <Fold title="Work from home & field work" sub={!data ? '' : KINDS.filter(k => data.enabled[k]).map(k => `${KIND_LABELS[k]} · ${data.balances[k]} left`).join(' · ') || 'Off'}>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!data ? !error && <p className="muted">Loading…</p> : <>
       {KINDS.map(k => <div key={k} className="field-row">
@@ -66,5 +66,5 @@ export function FieldSettings({ employeeId }: { employeeId: string }) {
       </form>
       {data.ledger.length > 0 && <ul className="emp-history">{data.ledger.map((l, i) => <li key={i}>{l.by} {l.amount > 0 ? 'added' : 'took back'} {Math.abs(l.amount)} {KIND_LABELS[l.kind]} · {l.reference} · {when.format(new Date(l.at))}</li>)}</ul>}
     </>}
-  </div>
+  </Fold>
 }

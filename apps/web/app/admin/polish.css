@@ -16,7 +16,11 @@
 /* Leave cards use the request-card rows without a toggle, so their head is not a button. */
 div.rq-head { cursor: default; }
 /* Folded cards (Admin access): the summary is the card header. */
-.fold-card>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.fold-card>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
 .fold-card>summary::-webkit-details-marker{display:none}
 .fold-card>summary h2{margin:0}
+.fold-title{display:grid;gap:2px;min-width:0}
+.fold-title .muted{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold-icon{flex:none;display:grid;color:var(--muted)}
+.fold-card[open]>summary .fold-icon{transform:rotate(90deg)}
 .fold-card[open]>summary{margin-bottom:12px}

@@ -9,6 +9,7 @@ import { Avatar, DEPARTMENT_LABELS } from '../../Avatar'
 import Documents from '../../profile/Documents'
 import { FieldSettings } from '../FieldSettings'
 import { ShiftTimings } from '../ShiftTimings'
+import { Fold } from '../Fold'
 import '../../field/field.css'
 import { WORK_LABELS, type EmployeeDetail } from '../people-types'
 import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
@@ -198,18 +199,17 @@ function Employee() {
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
 
-      {operatorRole === 'ADMIN' && <div className="card">
-        <h2>Apply for them</h2>
+      {operatorRole === 'ADMIN' && <Fold title="Apply for them" sub="Leave, work from home or a correction">
         <div className="controls">
           <Link className="link-btn secondary" href={'/leave?for=' + encodeURIComponent(id)}>Leave</Link>
           <Link className="link-btn secondary" href={'/field?for=' + encodeURIComponent(id)}>Work from home</Link>
           <Link className="link-btn secondary" href={'/corrections?for=' + encodeURIComponent(id)}>Correction</Link>
         </div>
         <p className="muted small">Recorded as approved by you, with your reason.</p>
-      </div>}
+      </Fold>}
 
-      <form className="card emp-form" onSubmit={save}>
-        <h2>Details</h2>
+      <Fold title="Details" sub={[form.department && DEPARTMENT_LABELS[form.department as keyof typeof DEPARTMENT_LABELS], form.jobTitle].filter(Boolean).join(' · ') || 'Name, email, department, manager, dates'}>
+      <form className="emp-form" onSubmit={save}>
         <label>Full name<input required maxLength={120} value={form.displayName} onChange={set('displayName')} /></label>
         <label>Email (sign-in)<input type="email" value={form.email} onChange={set('email')} /></label>
         <label>WhatsApp number<input type="tel" placeholder="+91 98765 43210" value={form.whatsappNumber} onChange={set('whatsappNumber')} /></label>
@@ -227,12 +227,12 @@ function Employee() {
         <label>Joining date<input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></label>
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
+      </Fold>
 
       {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={'timings-' + id} employeeId={id} />}
       {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={'field-' + id} employeeId={id} />}
 
-      <div className="card">
-        <h2>Status</h2>
+      <Fold title="Status" sub={emp.active ? 'Active' : 'Inactive'}>
         {emp.active ? !deactivating ? <button type="button" className="secondary" onClick={() => setDeactivating(true)}>Deactivate</button> : <form className="emp-form" onSubmit={ev => { ev.preventDefault(); if (statusReason.trim()) setStatusConfirm(true) }}>
           <label>Reason (kept for audit)<textarea rows={2} required maxLength={500} value={statusReason} onChange={e => { setStatusReason(e.target.value); setStatusConfirm(false) }} /></label>
           <div className="controls"><button type="submit" className="secondary" disabled={!statusReason.trim() || busy}>Review</button><button type="button" className="secondary" onClick={() => { setDeactivating(false); setStatusConfirm(false) }}>Cancel</button></div>
@@ -245,19 +245,16 @@ function Employee() {
           <p>{emp.active ? "They won't be able to sign in or punch at the kiosk. Their history is kept." : 'They will be able to sign in and punch again.'}</p>
           <div className="controls"><button disabled={busy} onClick={() => void setActive(!emp.active)}>{emp.active ? 'Confirm deactivate' : 'Confirm reactivate'}</button><button className="secondary" disabled={busy} onClick={() => setStatusConfirm(false)}>Cancel</button></div>
         </div>}
-      </div>
+      </Fold>
 
-      <div className="card">
-        <h2>Onboarding</h2>
-        {onboarding && <p className="muted">{onboarding.doneCount} of {onboarding.total} done</p>}
+      <Fold title="Onboarding" sub={onboarding ? `${onboarding.doneCount} of ${onboarding.total} done` : 'Not started'}>
         <div className="controls"><button type="button" disabled={busy} onClick={() => void onboard('start')}>Start onboarding</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => void onboard('stop')}>Stop</button></div>
-      </div>
+      </Fold>
 
-      <div className="card"><h2>Documents</h2><Documents key={id} employeeId={id} operator /></div>
+      <Fold title="Documents" sub="Uploaded files and review"><Documents key={id} employeeId={id} operator /></Fold>
 
-      <details className="card fold-card" ref={resetRef}>
-        <summary><h2>Face registration</h2><span className="muted">{emp.faceRegistered ? 'Registered' : 'Not registered'}</span></summary>
+      <Fold title="Face registration" sub={emp.faceRegistered ? 'Registered' : 'Not registered'} foldRef={resetRef}>
         <form className="wide-form" onSubmit={(ev: FormEvent) => { ev.preventDefault(); if (resetReason.trim()) setResetConfirm(true) }}>
           <label htmlFor="reset-reason">Reason (kept for audit)<textarea id="reset-reason" rows={2} required value={resetReason} onChange={e => { setResetReason(e.target.value); setResetConfirm(false) }} /></label>
           <button type="submit" className="secondary" disabled={!resetReason.trim() || busy}>Review reset</button>
@@ -267,12 +264,11 @@ function Employee() {
           <p>This will retire the employee’s face templates across all sites and invalidate pending enrollment codes and claims. Attendance, corrections, and leave history stay unchanged.</p>
           <div className="controls"><button onClick={() => void reset()} disabled={busy}>{busy ? 'Resetting…' : 'Confirm reset'}</button><button className="secondary" onClick={() => setResetConfirm(false)} disabled={busy}>Cancel</button></div>
         </div>}
-      </details>
+      </Fold>
 
-      <div className="card">
-        <h2>History</h2>
+      <Fold title="History" sub={emp.history.length ? `${emp.history.length} ${emp.history.length === 1 ? 'change' : 'changes'}` : 'No changes yet'}>
         {emp.history.length ? <ul className="emp-history">{emp.history.map((h, i) => <li key={i}>{sentence(h)}</li>)}</ul> : <p className="muted">No changes yet.</p>}
-      </div>
+      </Fold>
     </>}
   </section>
 }

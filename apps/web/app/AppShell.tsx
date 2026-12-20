@@ -369,7 +369,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
               <button type="button" onClick={signOut}><Icon name="logout" size={20} />Sign out</button>
             </div>
           </details>
-          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.logo} alt="" height={28} /><span className="wordmark-text"><b>HR <span>Flow</span></b><small>By {brand.name}</small></span></Link>
+          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.logo} alt="" height={40} /><span className="wordmark-text"><b>HR <span>Flow</span></b><small>By {brand.name}</small></span></Link>
           {me && <Link href="/profile" className="me-link" aria-label="Your profile"><span className="me-name">{me.displayName.split(' ')[0]}</span><span className="me-initials" aria-hidden="true">{initials}</span></Link>}
         </header>
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
