@@ -23,7 +23,7 @@ export function PresentBreakdown({ rows, today, marks, halves, dir, stamp }: { r
     const entry = dir[r.employeeId]
     const sub = [r.field && 'Field work', r.half && PORTION_TEXT[r.half], entry?.department && DEPARTMENT_LABELS[entry.department as Department], entry?.jobTitle].filter(Boolean).join(' · ')
     return <li key={r.employeeId} style={{ '--i': index } as CSSProperties}>
-      <Avatar name={r.name} photoUrl={entry?.photoUrl} />
+      <Avatar name={r.name} photoUrl={entry?.photoUrl} size={30} />
       <span className="who"><b>{r.name}</b>{sub && <small>{sub}</small>}</span>
       <span className="when"><b>{r.at ? stamp(r.at) : '—'}</b><em className="pill in">On time</em></span>
     </li>

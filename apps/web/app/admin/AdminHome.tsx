@@ -383,7 +383,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
               : attKey === 'in' ? <PresentBreakdown rows={rows} today={today} marks={todayMarks} halves={todayHalves} dir={dir} stamp={stamp} />
               : <ul className="people-rows">
               {visible.map((r, index) => <li key={r.employeeId} style={{ '--i': index } as CSSProperties}>
-                <Avatar name={r.name} photoUrl={dir[r.employeeId]?.photoUrl} />
+                <Avatar name={r.name} photoUrl={dir[r.employeeId]?.photoUrl} size={30} />
                 <span className="who"><b>{r.name}</b>{(dir[r.employeeId]?.department || dir[r.employeeId]?.jobTitle) && <small>{[dir[r.employeeId]!.department && DEPARTMENT_LABELS[dir[r.employeeId]!.department as Department], dir[r.employeeId]!.jobTitle].filter(Boolean).join(' · ')}</small>}</span>
                 <span className="when"><b>{r.at ? stamp(r.at) : attKey === 'leave' ? 'Today' : 'Expected ' + clockText(r.start)}</b>
                   <em className={'pill ' + attKey}>{attKey === 'late' ? `${r.minutesLate} min late` : attKey === 'leave' ? 'On leave' : 'Not in yet'}</em></span>
