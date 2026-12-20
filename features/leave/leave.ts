@@ -267,7 +267,10 @@ async function attachmentTarget(client:QueryClient,actor:Actor,id:string,view:bo
   if (!owner || (!view && row.status!=='PENDING')) {
     const ok=view && !owner && (await client.query(`SELECT 1 FROM access_operator_roles WHERE employee_id=$1 AND active AND role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of($2)
       UNION ALL SELECT 1 FROM access_manager_reports WHERE manager_id=$1 AND report_id=$2 AND active`,[actorId,row.employee_id])).rows.length>0
-    if (!ok) throw new LeaveError('attachment_not_allowed',403)
+    // An Admin who filed this leave for someone else (already approved) may attach the document.
+    const filed=!view && !owner && (await client.query(`SELECT 1 FROM access_operator_roles r WHERE r.employee_id=$1 AND r.active AND r.role='ADMIN' AND access_company_of($1)=access_company_of($2)
+      AND (SELECT d.is_override AND d.actor_employee_id=$1 FROM leave_decisions d WHERE d.request_id=$3 ORDER BY d.decided_at DESC,d.id DESC LIMIT 1)`,[actorId,row.employee_id,id])).rows.length>0
+    if (!ok && !filed) throw new LeaveError('attachment_not_allowed',403)
   }
   return {...row,path:`${row.employee_id}/${row.batch_id??id}`}
 }

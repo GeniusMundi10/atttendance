@@ -386,6 +386,7 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     await assert.rejects(applyFieldRequest(db, mixA, behalf()), status(403, 'admin_only'))
     await assert.rejects(applyFieldRequest(db, adminA, behalf({ reason: ' ' })), status(400, 'reason_required'))
     await assert.rejects(applyFieldRequest(db, adminA, behalf({ forEmployeeId: stranger })), AccessDeniedError)
+    await assert.rejects(applyFieldRequest(db, adminA, behalf({ forEmployeeId: adminA.employeeId })), status(403, 'self_decision_forbidden'))
     const done = (await applyFieldRequest(db, adminA, behalf())).id
     assert.equal(await mixLeft(), 0)
     const [filed] = (await listFieldRequests(db, adminA, 'decided')).filter(r => r.id === done)

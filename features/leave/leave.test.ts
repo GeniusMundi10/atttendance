@@ -337,6 +337,12 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await a.query('UPDATE access_employees SET joined_on=$2 WHERE id=$1',[tgt.id,today])
     await assert.rejects(tx(()=>applyForPaidLeave(a,tgt.actor,{workDate:fest,note:'Mine',leaveType:'OPTIONAL'})),code('optional_holiday_not_yet'))
     assert.equal((await forTgt(admA,{workDate:fest,leaveType:'OPTIONAL'})).days[0],fest)
+    // The Admin who filed may attach a document to the approved request; another Admin and HR may not.
+    const adm2=await person('Adm2'); await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[adm2.id])
+    const adm2A=await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:adm2.id,aal:'aal1'})
+    assert.match((await attachmentUploadUrl(a,admA,made.id)).uploadUrl,/^https:\/\/synthetic\.test\/storage\/v1\//)
+    await assert.rejects(attachmentUploadUrl(a,adm2A,made.id),code('attachment_not_allowed'))
+    await assert.rejects(attachmentUploadUrl(a,hrA,made.id),code('attachment_not_allowed'))
     // Reading someone's requests and balance: ADMIN or HR of that company only.
     assert.equal((await listLeaveRequests(a,hrA,tgt.id)).length,2)
     assert.equal((await getLeaveBalance(a,admA,tgt.id)).used,0)

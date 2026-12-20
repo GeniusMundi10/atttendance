@@ -24,6 +24,7 @@ const errors:Record<string,string>={monthly_correction_limit:"You have used all 
   stale_correction_revision:'This date was already decided. Pull down to see its latest status.',
   mfa_required:'mfa_required',access_denied:'You cannot review this date.',
   proposed_time_wrong_date:'Proposed times must fall on the selected IST date.',
+  self_decision_forbidden: 'You cannot approve your own request. Apply as yourself instead.',
   override_reason_required:'Enter a reason for the decision.'}
 // "In 09:42 → 09:30": the first punch in and last punch out as recorded, then as corrected.
 function change(day:Day,action:'IN'|'OUT') {

@@ -95,6 +95,7 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
     if (actingAs.operatorRole !== 'ADMIN') throw new CorrectionError(403, 'admin_only');
     if (typeof raw.forEmployeeId !== 'string' || !UUID.test(raw.forEmployeeId)) throw new CorrectionError(400, 'invalid_employee_id');
     if (typeof raw.reason !== 'string' || raw.reason.trim().length < 1) throw new CorrectionError(400, 'reason_required');
+    if (raw.forEmployeeId === actingAs.employeeId) throw new CorrectionError(403, 'self_decision_forbidden');
     await assertSameCompany(client, actor, raw.forEmployeeId);
   }
   const employee = onBehalf ? { ...actingAs, employeeId: raw.forEmployeeId as string } : actingAs;
@@ -112,8 +113,9 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
   });
   if (new Set(days.map(day => day.date)).size !== days.length) throw new CorrectionError(400, 'duplicate_dates');
   const months = [...new Set(days.map(day => `${day.date.slice(0, 7)}-01`))].sort();
-  for (const month of onBehalf ? [] : months) {
+  for (const month of months) {
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('correction:month:' || $1 || ':' || $2, 0))", [employee.employeeId, month]);
+    if (onBehalf) continue;
     const count = await client.query<{ count: number }>(
       `SELECT count(DISTINCT work_date)::int AS count FROM correction_days
        WHERE employee_id=$1 AND work_date >= $2::date AND work_date < ($2::date + interval '1 month')

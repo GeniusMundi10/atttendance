@@ -271,6 +271,7 @@ export async function applyFieldRequest(db: QueryClient, actor: Actor, input: Re
     if (me.operatorRole !== 'ADMIN') throw new HttpError(403, 'admin_only')
     const admin = await authorizeAdmin(db, actor)
     if (typeof input.forEmployeeId !== 'string' || !UUID.test(input.forEmployeeId)) throw invalid()
+    if (input.forEmployeeId === me.employeeId) throw new HttpError(403, 'self_decision_forbidden')
     if (typeof input.reason !== 'string' || !input.reason.trim()) throw new HttpError(400, 'reason_required')
     if (input.reason.trim().length > 500) throw invalid()
     const target = await db.query('SELECT 1 FROM access_employees WHERE id = $1 AND active AND company = $2', [input.forEmployeeId, admin.company])

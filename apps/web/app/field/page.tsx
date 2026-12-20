@@ -20,6 +20,7 @@ const dayLabel = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'nume
 const errors: Record<string, string> = {
   date_out_of_window: 'Choose days from today up to 60 days ahead.',
   admin_only: 'Only an Admin can apply for someone else.',
+  self_decision_forbidden: 'You cannot approve your own request. Apply as yourself instead.',
   reason_required: 'Add the reason for applying on their behalf.',
   duplicate_date: 'A day was picked twice. Try again.',
   not_working_day: 'One of those days is already off (weekly off or holiday). Pick working days.',

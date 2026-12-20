@@ -102,6 +102,7 @@ test('correction HTTP flow requires employee ownership and scoped, MFA protected
   assert.equal((await request(ids.hr, '/api/corrections/requests', 'POST', { ...extra('2026-11-16'), forEmployeeId: ids.employee, reason: 'Fix' }, 'aal2')).status, 403);
   assert.equal((await request(ids.employee, '/api/corrections/requests', 'POST', { ...extra('2026-11-16'), forEmployeeId: ids.employee, reason: 'Fix' })).status, 403);
   assert.equal((await request(admin, '/api/corrections/requests', 'POST', { ...extra('2026-11-16'), forEmployeeId: ids.employee })).status, 400);
+  assert.equal((await request(admin, '/api/corrections/requests', 'POST', { ...extra('2026-11-16'), forEmployeeId: admin, reason: 'Mine' })).status, 403);
   assert.equal((await request(gbAdmin, '/api/corrections/requests', 'POST', { ...extra('2026-11-16'), forEmployeeId: ids.employee, reason: 'Fix' })).status, 403);
   assert.equal((await request(admin, '/api/corrections/requests', 'POST', { ...extra('2026-11-16'), forEmployeeId: 'nope', reason: 'Fix' })).status, 400);
   const onBehalf = await request(admin, '/api/corrections/requests', 'POST', { days: ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'].flatMap(d => extra(d).days), forEmployeeId: ids.employee, reason: 'Kiosk was down' });
