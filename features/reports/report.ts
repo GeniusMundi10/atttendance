@@ -1,5 +1,5 @@
 // PURPOSE: Monthly attendance report card under the Attendance & Leave Policy: each day's status, late and
-// short-hours counts with their 0.25-day deductions after three free occasions each, and month totals.
+// short-hours counts with their 0.25-day deductions after three free occasions each, month totals, and the month's correction trail.
 import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, resolveAuthenticatedSubject, TEAM_LIMIT } from '../access/access.ts'
 import type { Actor, QueryClient } from '../access/access.ts'
 import { listEffectiveDaysByEmployee, type EffectiveDay } from '../corrections/corrections.ts'
@@ -21,7 +21,13 @@ export type ReportTotals = {
   missedPunches: number, paidLeave: number, unpaidLeave: number, optionalHolidays: number, holidays: number, weeklyOffs: number,
   lateCount: number, lateDeduction: number, shortHoursDeduction: number, totalAbsentDays: number, payableDays: number
 }
-export type MonthReport = { employeeId: string, employeeCode: string, displayName: string, month: string, days: ReportDay[], totals: ReportTotals }
+/** One correction date in the month, whatever its status: what the kiosk had, what was asked, why, and who decided. */
+export type CorrectionTrail = {
+  date: string, status: 'PENDING' | 'APPROVED' | 'REJECTED', originalIn: string | null, originalOut: string | null,
+  proposedIn: string | null, proposedOut: string | null, reason: string, filedAt: string,
+  decidedBy: string | null, decisionNote: string | null, decidedAt: string | null
+}
+export type MonthReport = { employeeId: string, employeeCode: string, displayName: string, month: string, days: ReportDay[], totals: ReportTotals, corrections: CorrectionTrail[] }
 
 const istMinutes = (iso: string) => Math.floor(((Date.parse(iso) + 330 * 60000) % 86400000) / 60000)
 const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
@@ -107,11 +113,25 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
   const leave = (await client.query<{ employee_id: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
     `SELECT employee_id, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours::float8 AS short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
       WHERE status = 'APPROVED' AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
+  const iso = (v: unknown) => v ? new Date(v as string).toISOString() : null
+  const trail = (await client.query(
+    `SELECT d.employee_id, to_char(d.work_date,'YYYY-MM-DD') AS work_date, d.status, d.proposed_in_at, d.proposed_out_at, r.reason, r.created_at,
+        e.display_name AS decided_by, d.decision_reason, d.decided_at,
+        (SELECT min(p.recorded_at) FROM attendance_punches p WHERE p.employee_id = d.employee_id AND p.action = 'IN'
+           AND (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date = d.work_date) AS original_in,
+        (SELECT max(p.recorded_at) FROM attendance_punches p WHERE p.employee_id = d.employee_id AND p.action = 'OUT'
+           AND (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date = d.work_date) AS original_out
+      FROM correction_days d JOIN correction_requests r ON r.request_id = d.request_id LEFT JOIN access_employees e ON e.id = d.decided_by
+      WHERE d.employee_id = ANY($1::uuid[]) AND d.work_date BETWEEN $2::date AND $3::date ORDER BY d.work_date, r.created_at`, [ids, from, to])).rows
   const out: MonthReport[] = []
   for (const p of people) {
     const mine = leave.filter(l => l.employee_id === p.id).map(l => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
     const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], mine, grace, p.joinedOn)
-    out.push({ employeeId: p.id, employeeCode: p.code, displayName: p.name, month, ...built })
+    const corrections: CorrectionTrail[] = trail.filter(t => t.employee_id === p.id).map(t => ({
+      date: String(t.work_date), status: t.status as CorrectionTrail['status'], originalIn: iso(t.original_in), originalOut: iso(t.original_out),
+      proposedIn: iso(t.proposed_in_at), proposedOut: iso(t.proposed_out_at), reason: String(t.reason), filedAt: iso(t.created_at)!,
+      decidedBy: t.decided_by ? String(t.decided_by) : null, decisionNote: t.decision_reason ? String(t.decision_reason) : null, decidedAt: iso(t.decided_at) }))
+    out.push({ employeeId: p.id, employeeCode: p.code, displayName: p.name, month, ...built, corrections })
   }
   return out
 }

@@ -13,6 +13,14 @@ import { markText, monthEnd, useFieldMarks } from '../field/marks'
 import './report.css'
 
 type TeamRow = Omit<MonthReport, 'days'>
+type Trail = MonthReport['corrections'][number]
+const CSTATUS: Record<Trail['status'], string> = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected' }
+const at = (iso: string | null) => iso ? time.format(new Date(iso)) : ''
+const stamp = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
+/** Applied / approved / pending / rejected counts for a month's correction trail. */
+const tally = (c: Trail[]) => ({ applied: c.length, approved: c.filter(x => x.status === 'APPROVED').length, pending: c.filter(x => x.status === 'PENDING').length, rejected: c.filter(x => x.status === 'REJECTED').length })
+const TRAIL_HEAD = ['Date', 'Status', 'Kiosk in', 'Kiosk out', 'Corrected in', 'Corrected out', 'Reason', 'Filed on', 'Decided by', 'Decision note', 'Decided on']
+const trailRow = (t: Trail) => [t.date, CSTATUS[t.status], at(t.originalIn), at(t.originalOut), at(t.proposedIn), at(t.proposedOut), t.reason, stamp(t.filedAt), t.decidedBy ?? '', t.decisionNote ?? '', stamp(t.decidedAt)]
 const istMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7)
 const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const dayName = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -89,14 +97,19 @@ export function Report({ mine = false }: { mine?: boolean }) {
 
   const exportCard = (r: MonthReport) => download(`attendance-${r.employeeCode}-${r.month}.csv`, [
     ['Employee', r.displayName], ['Code', r.employeeCode], ['Month', r.month], [],
-    ['Date', 'Status', 'In', 'Out', 'Worked', 'Late', 'Short hours', 'Short leave (h)', 'Absent (days)', 'Holiday'],
+    ['Date', 'Status', 'In', 'Out', 'Worked', 'Late', 'Short hours', 'Short leave (h)', 'Absent (days)', 'Holiday', 'Correction'],
     ...r.days.map(d => [d.date, STATUS[d.status], d.in ? time.format(new Date(d.in)) : '', d.out ? time.format(new Date(d.out)) : '',
-      hours(d.workedMinutes), d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours || '', d.absentDays || '', d.holidayName ?? '']),
+      hours(d.workedMinutes), d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours || '', d.absentDays || '', d.holidayName ?? '',
+      r.corrections.filter(c => c.date === d.date).map(c => CSTATUS[c.status]).join(', ')]),
     [], ...TOTALS.map(([k, label]) => [label, r.totals[k]]),
+    ...Object.entries(tally(r.corrections)).map(([k, n]) => ['Corrections ' + k, n]),
+    [], ['Correction trail'], TRAIL_HEAD, ...r.corrections.map(trailRow),
   ])
   const exportTeam = (rows: TeamRow[]) => download(`attendance-team-${month}.csv`, [
-    ['Code', 'Employee', ...TOTALS.map(([, label]) => label)],
-    ...rows.map(r => [r.employeeCode, r.displayName, ...TOTALS.map(([k]) => r.totals[k])]),
+    ['Code', 'Employee', ...TOTALS.map(([, label]) => label), 'Corrections applied', 'Corrections approved', 'Corrections pending', 'Corrections rejected'],
+    ...rows.map(r => { const n = tally(r.corrections); return [r.employeeCode, r.displayName, ...TOTALS.map(([k]) => r.totals[k]), n.applied, n.approved, n.pending, n.rejected] }),
+    [], ['Correction trail'], ['Code', 'Employee', ...TRAIL_HEAD],
+    ...rows.flatMap(r => r.corrections.map(t => [r.employeeCode, r.displayName, ...trailRow(t)])),
   ])
 
   return <section className="report">
@@ -116,7 +129,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
     {!employeeId && team && team.length > 1 && <div className="card">
       <div className="rp-head"><h2>Everyone</h2><button type="button" className="rp-dl" aria-label="Download everyone as Excel" onClick={() => exportTeam(team)}><Icon name="download" size={18} /></button></div>
       <ul className="rp-team">{team.map(r => <li key={r.employeeId}><Link href={`/report?month=${month}&employeeId=${r.employeeId}`}>
-        <span className="who"><b>{r.displayName}</b><small>{num(r.totals.present)} present · <span className={r.totals.lateCount > 3 ? 'warn' : undefined}>{r.totals.lateCount} late</span> · {num(r.totals.totalAbsentDays)} absent</small></span>
+        <span className="who"><b>{r.displayName}</b><small>{num(r.totals.present)} present · <span className={r.totals.lateCount > 3 ? 'warn' : undefined}>{r.totals.lateCount} late</span> · {num(r.totals.totalAbsentDays)} absent{r.corrections.length > 0 && ` · ${r.corrections.length} correction${r.corrections.length === 1 ? '' : 's'}`}</small></span>
         <span className="rp-pay"><b>{num(r.totals.payableDays)}</b><small>payable</small></span>
         <Icon name="chevron" size={16} />
       </Link></li>)}</ul>
@@ -207,7 +220,7 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
     </div>}
     {day && (where(day) || day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
       <p className="rp-daynote">{[whereText(day), day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${day.shortLeaveHours} h short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
-    {breakdown.length > 0 && <div className="rp-bd">
+    {(breakdown.length > 0 || card.corrections.length > 0) && <div className="rp-bd">
       <h3>Breakdown</h3>
       {breakdown.map(([label, n, why, days, act]) => <details key={label}>
         <summary><span>{label}{why && <small>{why}</small>}</span><b>{num(n)}</b><Icon name="chevron" size={14} /></summary>
@@ -229,6 +242,15 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
           </>
         })()}
       </details>)}
+      {card.corrections.length > 0 && (() => { const n = tally(card.corrections)
+        return <details className="rp-trail">
+          <summary><span>Corrections<small>{[n.approved && `${n.approved} approved`, n.pending && `${n.pending} pending`, n.rejected && `${n.rejected} rejected`].filter(Boolean).join(' · ')}</small></span><b>{n.applied}</b><Icon name="chevron" size={14} /></summary>
+          <ul>{card.corrections.map(c => <li key={c.date + c.filedAt}>
+            <p><button type="button" onClick={() => setPicked(c.date)}>{dayName.format(new Date(c.date + 'T00:00:00Z'))}</button><em className={c.status.toLowerCase()}>{CSTATUS[c.status]}</em></p>
+            <p className="rp-change">{c.originalIn || c.originalOut ? `${at(c.originalIn) || '—'} – ${at(c.originalOut) || '—'}` : 'No kiosk punch'} <span aria-label="changed to">→</span> <b>{at(c.proposedIn) || '—'} – {at(c.proposedOut) || '—'}</b></p>
+            <p className="muted">{c.reason}{c.decidedBy && ` · ${CSTATUS[c.status].toLowerCase()} by ${c.decidedBy}`}{c.decisionNote && c.decisionNote !== c.reason && `: ${c.decisionNote}`}</p>
+          </li>)}</ul>
+        </details> })()}
     </div>}
     <div className="rec-folds"><Fold title="How days are counted">
       <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>

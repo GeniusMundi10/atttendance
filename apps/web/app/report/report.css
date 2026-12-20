@@ -96,3 +96,13 @@
 .rp-news>span>span{flex:none;padding-right:48px;white-space:nowrap;color:var(--ink);animation:rp-news 28s linear infinite}
 @keyframes rp-news{to{transform:translateX(-100%)}}
 @media(prefers-reduced-motion:reduce){.rp-news>span>span{animation:none;white-space:normal}.rp-news>span>span+span{display:none}}
+/* Corrections trail: one entry per date, kiosk times → corrected times, reason and who decided. */
+.rp-trail ul{list-style:none;margin:0;padding:0 12px 6px}
+.rp-trail li{display:grid;gap:3px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.rp-trail li p{margin:0}
+.rp-trail li p:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rp-trail li button{min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:12.5px;font-weight:600}
+.rp-trail em{font-style:normal;font-size:12px;font-weight:700}
+.rp-trail em.approved{color:#14552f}.rp-trail em.pending{color:var(--orange)}.rp-trail em.rejected{color:var(--danger-ink)}
+.rp-change{font-variant-numeric:tabular-nums}
+.rp-trail .muted{font-size:12px}
