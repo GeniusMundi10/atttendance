@@ -2,7 +2,7 @@
 // PURPOSE: Let a signed-in employee apply for leave under the policy (paid, unpaid, short leave, optional holiday; full or half days)
 // and see their requests; LeaveRequests also serves Admin for decisions. Multi-day leave without pay arrives as one batch (one card, one decision);
 // an optional attachment (pdf/jpg/png, 5 MB) goes to Storage through a signed URL after the request is created.
-import { Suspense, useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
 import { dayLabel } from '../Home'
@@ -56,6 +56,23 @@ const toMinutes=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3,5))
 // Short leave times in half hours, 7:00 AM to 10:00 PM.
 const SLOTS=Array.from({length:31},(_,i)=>String(7+Math.floor(i/2)).padStart(2,'0')+(i%2?':30':':00'))
 const ampm=(t:string)=>{const h=Number(t.slice(0,2));return `${h%12||12}:${t.slice(3)} ${h<12?'AM':'PM'}`}
+/** A time list that opens right under its field (a native select's popup can't be placed). */
+function TimePick({label,value,options,disabled,onPick}:{label:string,value:string,options:[string,string][],disabled?:boolean,onPick:(v:string)=>void}) {
+  const [open,setOpen]=useState(false)
+  const box=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if (!open) return
+    const away=(e:Event)=>{if (!box.current?.contains(e.target as Node)) setOpen(false)}
+    const esc=(e:KeyboardEvent)=>{if (e.key==='Escape') setOpen(false)}
+    document.addEventListener('pointerdown',away);document.addEventListener('keydown',esc)
+    box.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
+    return ()=>{document.removeEventListener('pointerdown',away);document.removeEventListener('keydown',esc)}
+  },[open])
+  return <div className="tpick" ref={box}><span>{label}</span>
+    <button type="button" className="tpick-field" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={()=>setOpen(o=>!o)}>{options.find(o=>o[0]===value)?.[1]??'Choose'}<Icon name="chevron" size={16}/></button>
+    {open&&<ul role="listbox" aria-label={label}>{options.map(([v,t])=><li key={v}><button type="button" role="option" aria-selected={v===value} onClick={()=>{onPick(v);setOpen(false)}}>{t}</button></li>)}</ul>}
+  </div>
+}
 const MAX_FILE=5*1024*1024
 const dayOf=(d:string)=>dayLabel.format(new Date(d+'T12:00:00+05:30'))
 const done=['Request submitted for approval.','Decision recorded.']
@@ -233,12 +250,8 @@ function Portal() {
       </div>}
       {leaveType==='SHORT'&&<>
         <div className="sl-times">
-          <label>From<select required value={shortStart} onChange={e=>{const v=e.target.value;setShortStart(v);if (shortEnd&&(toMinutes(shortEnd)<=toMinutes(v)||toMinutes(shortEnd)-toMinutes(v)>Math.min(3,hoursLeft)*60)) setShortEnd('')}}>
-            <option value="" disabled>Choose</option>{SLOTS.slice(0,-1).map(t=><option key={t} value={t}>{ampm(t)}</option>)}
-          </select></label>
-          <label>Until<select required disabled={!shortStart} value={shortEnd} onChange={e=>setShortEnd(e.target.value)}>
-            <option value="" disabled>Choose</option>{SLOTS.filter(t=>{const d=(toMinutes(t)-toMinutes(shortStart))/60;return d>=0.5&&d<=Math.min(3,hoursLeft)}).map(t=><option key={t} value={t}>{ampm(t)} · {(toMinutes(t)-toMinutes(shortStart))/60} h</option>)}
-          </select></label>
+          <TimePick label="From" value={shortStart} options={SLOTS.slice(0,-1).map(t=>[t,ampm(t)])} onPick={v=>{setShortStart(v);if (shortEnd&&(toMinutes(shortEnd)<=toMinutes(v)||toMinutes(shortEnd)-toMinutes(v)>Math.min(3,hoursLeft)*60)) setShortEnd('')}}/>
+          <TimePick label="Until" value={shortEnd} disabled={!shortStart} options={SLOTS.filter(t=>{const d=(toMinutes(t)-toMinutes(shortStart))/60;return d>=0.5&&d<=Math.min(3,hoursLeft)}).map(t=>[t,`${ampm(t)} · ${(toMinutes(t)-toMinutes(shortStart))/60} h`])} onPick={setShortEnd}/>
         </div>
         {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
       </>}
