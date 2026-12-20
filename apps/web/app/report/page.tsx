@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation'
 import { ApiError, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals } from '../../../../features/reports/report.ts'
+import { Fold } from '../admin/Fold'
 import './report.css'
 
 type TeamRow = Omit<MonthReport, 'days'>
@@ -19,11 +20,12 @@ const STATUS: Record<ReportDay['status'], string> = {
   PAID_LEAVE: 'Paid leave', UNPAID_LEAVE: 'Leave without pay', HALF_PAID_LEAVE: 'Half paid leave', HALF_UNPAID_LEAVE: 'Half LWP',
   OPTIONAL_HOLIDAY: 'Optional holiday', HOLIDAY: 'Holiday', WEEKLY_OFF: 'Weekly off', TODAY: 'Today', UPCOMING: '', NOT_SCHEDULED: 'Not scheduled', NOT_JOINED: 'Before joining',
 }
-const TOTALS: [keyof ReportTotals, string][] = [
-  ['workingDays', 'Working days'], ['present', 'Present'], ['halfDays', 'Half days'], ['absent', 'Absent'], ['missedPunches', 'Missed punches'],
-  ['paidLeave', 'Paid leave'], ['unpaidLeave', 'Leave without pay'], ['optionalHolidays', 'Optional holiday'], ['holidays', 'Holidays'],
-  ['weeklyOffs', 'Weekly offs'], ['lateCount', 'Late arrivals'], ['lateDeduction', 'Late deduction (days)'], ['shortHoursDays', 'Short-hours days'],
-  ['shortHoursDeduction', 'Short-hours deduction (days)'], ['totalAbsentDays', 'Total absent (days)'], ['payableDays', 'Payable days'],
+// [field, full name for the download, short label for the four-across tiles]
+const TOTALS: [keyof ReportTotals, string, string][] = [
+  ['workingDays', 'Working days', 'Working'], ['present', 'Present', 'Present'], ['absent', 'Absent', 'Absent'], ['payableDays', 'Payable days', 'Payable'],
+  ['halfDays', 'Half days', 'Half days'], ['missedPunches', 'Missed punches', 'Missed'], ['paidLeave', 'Paid leave', 'Paid'], ['unpaidLeave', 'Leave without pay', 'Unpaid'],
+  ['optionalHolidays', 'Optional holiday', 'Optional'], ['holidays', 'Holidays', 'Holidays'], ['weeklyOffs', 'Weekly offs', 'Weekly off'], ['totalAbsentDays', 'Total absent (days)', 'Total absent'],
+  ['lateCount', 'Late arrivals', 'Late'], ['lateDeduction', 'Late deduction (days)', 'Late cut'], ['shortHoursDays', 'Short-hours days', 'Short hours'], ['shortHoursDeduction', 'Short-hours deduction (days)', 'Short cut'],
 ]
 
 /** Excel opens UTF-8 CSV with a byte-order mark; quotes every cell so names with commas stay in one column. */
@@ -82,23 +84,6 @@ function Report() {
     </div>
     {message && <p className="form-error" role="alert">{message}</p>}
     {!card && !message && <p className="muted">Loading…</p>}
-    {card && <div className="card">
-      <div className="report-head">
-        <div><strong>{card.displayName}</strong> <span className="muted">{card.employeeCode}</span></div>
-        <button type="button" className="secondary" onClick={() => exportCard(card)}>Download Excel</button>
-      </div>
-      {card.totals.lateCount > 3 && <p className="late-alert" role="alert">{card.totals.lateCount} late arrivals this month: {card.totals.lateDeduction} day deducted.</p>}
-      <dl className="report-totals">{TOTALS.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{card.totals[k]}</dd></div>)}</dl>
-      <table className="report-days">
-        <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th></tr></thead>
-        <tbody>{card.days.filter(d => d.status !== 'UPCOMING').map(d => <tr key={d.date} className={d.late ? 'late' : d.absentDays ? 'absent' : undefined}>
-          <td>{dayName.format(new Date(d.date + 'T00:00:00Z'))}</td>
-          <td>{STATUS[d.status]}{d.holidayName ? ` · ${d.holidayName}` : ''}{d.late ? ' · Late' : ''}{d.shortLeaveHours ? ` · ${d.shortLeaveHours} h short leave` : ''}</td>
-          <td>{d.in ? time.format(new Date(d.in)) : ''}</td><td>{d.out ? time.format(new Date(d.out)) : ''}</td><td>{hours(d.workedMinutes)}</td>
-        </tr>)}</tbody>
-      </table>
-      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved.</p>
-    </div>}
     {!employeeId && team && team.length > 1 && <div className="card">
       <div className="report-head"><h2>Everyone</h2><button type="button" className="secondary" onClick={() => exportTeam(team)}>Download Excel</button></div>
       <table className="report-days">
@@ -108,6 +93,29 @@ function Report() {
           <td>{r.totals.present}</td><td>{r.totals.lateCount}</td><td>{r.totals.shortHoursDays}</td><td>{r.totals.totalAbsentDays}</td><td>{r.totals.payableDays}</td>
         </tr>)}</tbody>
       </table>
+    </div>}
+    {card && <div className="card">
+      <div className="report-head">
+        <div><strong>{card.displayName}</strong> <span className="muted">{card.employeeCode}</span></div>
+        <button type="button" className="secondary" onClick={() => exportCard(card)}>Download Excel</button>
+      </div>
+      {card.totals.lateCount > 3 && <p className="late-alert" role="alert">{card.totals.lateCount} late arrivals this month: {card.totals.lateDeduction} day deducted.</p>}
+      <dl className="report-totals">{TOTALS.map(([k, full, label]) => <div key={k} title={full}><dd>{card.totals[k]}</dd><dt>{label}</dt></div>)}</dl>
+      <div className="rec-folds">
+      <Fold title="Days" sub={`${card.days.filter(d => d.status !== 'UPCOMING').length} days so far`}>
+      <table className="report-days">
+        <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th></tr></thead>
+        <tbody>{card.days.filter(d => d.status !== 'UPCOMING').map(d => <tr key={d.date} className={d.late ? 'late' : d.absentDays ? 'absent' : undefined}>
+          <td>{dayName.format(new Date(d.date + 'T00:00:00Z'))}</td>
+          <td>{STATUS[d.status]}{d.holidayName ? ` · ${d.holidayName}` : ''}{d.late ? ' · Late' : ''}{d.shortLeaveHours ? ` · ${d.shortLeaveHours} h short leave` : ''}</td>
+          <td>{d.in ? time.format(new Date(d.in)) : ''}</td><td>{d.out ? time.format(new Date(d.out)) : ''}</td><td>{hours(d.workedMinutes)}</td>
+        </tr>)}</tbody>
+      </table>
+      </Fold>
+      <Fold title="How days are counted">
+        <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved.</p>
+      </Fold>
+      </div>
     </div>}
   </section>
 }
