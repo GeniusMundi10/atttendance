@@ -443,9 +443,12 @@ tr:last-child td{border-bottom:0}
 .digest .who small.wrap{white-space:normal}
 .digest .rq-ask{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 2px;font-size:13.5px;color:var(--ink)}
 .digest .rq-ask b{font-weight:700}
-.digest .rq-meta{flex:none;display:grid;justify-items:end;gap:3px;text-align:right}
-.digest .rq-meta small{font-size:11px;color:#5e5a54}
-.digest .rq-meta small.old{color:#b53d12;font-weight:600}
+.digest .rq-meta{flex:none;align-self:flex-start;display:grid;justify-items:end;text-align:right}
+.digest .who small.applied{font-size:11.5px;color:#5e5a54}
+.digest .who small.applied.old{color:#b53d12;font-weight:600}
+/* A card's icon is as tall as its two lines (name and the line under it). */
+.digest .rq-head .tile{width:38px;height:38px;border-radius:10px}
+.digest .rq-head .tile svg{width:18px;height:18px}
 .digest .rq-meta .kind{padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 .digest .rq-meta .kind.paid{background:var(--green-soft);color:#14552f;box-shadow:none}
 .digest .rq-meta .kind.unpaid{background:var(--orange-soft);color:#b53d12;box-shadow:none}

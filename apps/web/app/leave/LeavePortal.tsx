@@ -168,10 +168,10 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=kindText(request)+(group.length>1?` · ${group.length} working days`:'')
           if(mine) return <span className="who"><b>{dates}</b><small>{kind}</small></span>
           const old=request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*864e5
-          // Name on the left; the type and when they applied sit top right.
-          return <><span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b></span>
-            <span className="rq-meta"><span className={'kind '+request.leaveType.toLowerCase()}>{tagText(request)}</span>
-              <small className={'applied'+(old?' old':'')}><span className="sr-only">Applied </span>{appliedAt.format(new Date(request.createdAt))}{old&&<span className="sr-only">, waiting over 2 days</span>}</small></span></>})()}
+          // Name with when they applied under it; the type sits top right.
+          return <><span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b>
+              <small className={'applied'+(old?' old':'')}>Applied {appliedAt.format(new Date(request.createdAt))}{old&&<span className="sr-only">, waiting over 2 days</span>}</small></span>
+            <span className="rq-meta"><span className={'kind '+request.leaveType.toLowerCase()}>{tagText(request)}</span></span></>})()}
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
       </div>
       <div className="rq-body">
