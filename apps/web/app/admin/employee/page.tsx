@@ -198,6 +198,16 @@ function Employee() {
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
 
+      {operatorRole === 'ADMIN' && <div className="card">
+        <h2>Apply for them</h2>
+        <div className="controls">
+          <Link className="link-btn secondary" href={'/leave?for=' + encodeURIComponent(id)}>Leave</Link>
+          <Link className="link-btn secondary" href={'/field?for=' + encodeURIComponent(id)}>Work from home</Link>
+          <Link className="link-btn secondary" href={'/corrections?for=' + encodeURIComponent(id)}>Correction</Link>
+        </div>
+        <p className="muted small">Recorded as approved by you, with your reason.</p>
+      </div>}
+
       <form className="card emp-form" onSubmit={save}>
         <h2>Details</h2>
         <label>Full name<input required maxLength={120} value={form.displayName} onChange={set('displayName')} /></label>

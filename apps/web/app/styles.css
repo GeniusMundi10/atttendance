@@ -257,6 +257,20 @@ html{overscroll-behavior-y:contain}
 .day-row>summary::-webkit-details-marker{display:none}
 .day-rows{border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .day-rows .day-row{margin:0 10px}
+.strip .strip-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel .leave-tools{display:none}
+a.link-btn.secondary{background:var(--surface);color:var(--ink);border:1px solid var(--line);min-height:44px;padding:8px 16px;font-weight:600}
+.rec-totals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.rec-totals div{display:grid;gap:2px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.rec-totals span{font-size:13px;color:var(--muted)}
+.rec-totals b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+@media(max-width:420px){.rec-totals{grid-template-columns:repeat(2,1fr)}}
+.rec-list{margin:0 0 12px;padding:0;list-style:none;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+.rec-list li{display:grid;gap:2px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.rec-list li:last-child{border-bottom:0}
+.code-dialog{width:min(92vw,380px);padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink)}
+.code-dialog::backdrop{background:rgba(0,0,0,.4)}
+.code-digits{margin:8px 0;font-size:40px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums}
 .name-tile strong{font-size:18px}
 .name-tile span{max-width:46px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Slim one-line day row (Admin lists) */
