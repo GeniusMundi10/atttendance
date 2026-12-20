@@ -109,7 +109,7 @@ function Corrections() {
     <form className="card cx-form" onSubmit={submit}>
       <div className="cx-days">
         {drafts.map((day,index)=><div className={'cx-day'+(index?' more':'')} key={index}>
-          <div className="cx-top"><label><span>Date</span><input type="date" required aria-label={`Date ${index+1}`} value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
+          <div className="cx-top"><label><span>{drafts.length>1?`Date ${index+1}`:'Date'}</span><input type="date" required aria-label={`Date ${index+1}`} value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
             {drafts.length>1&&<button type="button" className="cx-del" aria-label={`Remove date ${index+1}`} onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}><Icon name="trash" size={18}/></button>}</div>
           <label><span>In</span><input type="time" aria-label={`In time ${index+1}`} value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
           <label><span>Out</span><input type="time" aria-label={`Out time ${index+1}`} value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label>
