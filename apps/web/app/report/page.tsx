@@ -121,13 +121,16 @@ function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => voi
   const day = card.days.find(d => d.date === picked)
   const leave = t.paidLeave + t.unpaidLeave + t.optionalHolidays
   const cut = t.lateDeduction + t.shortHoursDeduction
-  const breakdown: [string, number, string][] = ([
-    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent'], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected'],
-    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked'], ['Late arrivals', t.lateCount, 'After shift start + grace'],
-    ['Late cut', t.lateDeduction, 'Days, after the 3 free'], ['Short-hours cut', t.shortHoursDeduction, 'Days, after the 3 free'],
-    ['Paid leave', t.paidLeave, ''], ['Leave without pay', t.unpaidLeave, ''], ['Optional holiday', t.optionalHolidays, ''],
-    ['Holidays', t.holidays, ''], ['Weekly offs', t.weeklyOffs, ''],
-  ] as [string, number, string][]).filter(([, n]) => n > 0)
+  // Each row: label, total, what it means, and the days behind it (opened on tap). Cuts list the days after the 3 free.
+  const on = (...st: ReportDay['status'][]) => card.days.filter(d => st.includes(d.status))
+  const late = card.days.filter(d => d.late), short = card.days.filter(d => d.shortHours)
+  const breakdown: [string, number, string, ReportDay[]][] = ([
+    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY')], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH')],
+    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short], ['Late arrivals', t.lateCount, 'After shift start + grace', late],
+    ['Late cut', t.lateDeduction, 'Days, after the 3 free', late.slice(3)], ['Short-hours cut', t.shortHoursDeduction, 'Days, after the 3 free', short.slice(3)],
+    ['Paid leave', t.paidLeave, '', on('PAID_LEAVE', 'HALF_PAID_LEAVE')], ['Leave without pay', t.unpaidLeave, '', on('UNPAID_LEAVE', 'HALF_UNPAID_LEAVE')],
+    ['Optional holiday', t.optionalHolidays, '', on('OPTIONAL_HOLIDAY')], ['Holidays', t.holidays, '', on('HOLIDAY')], ['Weekly offs', t.weeklyOffs, '', on('WEEKLY_OFF')],
+  ] as [string, number, string, ReportDay[]][]).filter(([, n]) => n > 0)
   const tones: [string, string][] = [['ok', 'Present'], ['part', 'Part day'], ['bad', 'Absent'], ['leave', 'Leave'], ['off', 'Off']]
   const toneCount = (tone: string) => card.days.filter(d => TONE[d.status] === tone).length
   const detail = (d: ReportDay) => [dayName.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status] || 'Upcoming', d.holidayName,
@@ -165,10 +168,14 @@ function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => voi
     </div>}
     {day && (day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
       <p className="rp-daynote">{[day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${day.shortLeaveHours} h short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
-    {breakdown.length > 0 && <div className="rec-folds rp-bd"><Fold title="Breakdown" sub={breakdown.slice(0, 3).map(([l, n]) => `${num(n)} ${l.toLowerCase()}`).join(' · ')}>
-    <table className="rp-tab rp-breakdown">
-      <tbody>{breakdown.map(([label, n, why]) => <tr key={label}><th scope="row">{label}{why && <small>{why}</small>}</th><td>{num(n)}</td></tr>)}</tbody>
-    </table></Fold></div>}
+    {breakdown.length > 0 && <div className="rp-bd">
+      <h3>Breakdown</h3>
+      {breakdown.map(([label, n, why, days]) => <details key={label}>
+        <summary><span>{label}{why && <small>{why}</small>}</span><b>{num(n)}</b><Icon name="chevron" size={14} /></summary>
+        <p className="rp-dates">{days.map(d => <button key={d.date} type="button" onClick={() => setPicked(d.date)}>
+          {dayName.format(new Date(d.date + 'T00:00:00Z'))}</button>)}</p>
+      </details>)}
+    </div>}
     <div className="rec-folds"><Fold title="How days are counted">
       <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
     </Fold></div>

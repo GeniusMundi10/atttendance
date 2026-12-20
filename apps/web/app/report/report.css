@@ -38,16 +38,6 @@
 .rp-key li{display:grid;justify-items:center;gap:3px;font-size:11px;color:var(--muted)}
 .rp-key i{width:14px;height:14px;border-radius:4px}
 .rp-key b{color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}
-.rp-tab{display:table;width:100%;margin:14px 0 0;border-collapse:collapse;font-size:14px;border:1px solid var(--line);border-radius:0}
-.rp-tab caption{caption-side:top;text-align:left;padding:0 0 6px;font-size:13px;font-weight:700;color:var(--ink)}
-.rp-tab th,.rp-tab td{min-width:0;padding:9px 12px;border-top:1px solid var(--line);text-align:left;text-transform:none;letter-spacing:normal;font-size:14px;background:var(--surface)}
-.rp-tab tr:first-child th,.rp-tab tr:first-child td{border-top:0}
-.rp-tab th{width:42%;color:var(--muted);font-weight:600}
-.rp-tab th small{display:block;font-size:11.5px;font-weight:500}
-.rp-tab td{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.rp-tab td.bad{color:var(--danger-ink)}
-.rp-breakdown th{width:auto}
-.rp-breakdown td{width:56px;text-align:right}
 .rp-dot{display:inline-block;flex:none;width:10px;height:10px;margin-right:6px;border-radius:3px;align-self:center}
 .rp-dayline{margin:12px 0 0;padding:10px 12px;border:1px solid var(--line)}
 .rp-dayline .slim-label{align-items:center}
@@ -64,5 +54,18 @@
 .rp-pay small{font-size:11px;color:var(--muted)}
 .rp-team a>svg{flex:none;color:var(--muted)}
 .rp-dayline .slim-label:has(b){width:80px}
+/* Breakdown: square-cornered rows; each opens to the days behind its number, and a day jumps the line above to it. */
 .rp-bd{margin-top:14px}
-.rp-bd .rp-tab{margin:0 0 12px}
+.rp-bd h3{margin:0 0 6px;font-size:13px;font-weight:700}
+.rp-bd details{border:1px solid var(--line);border-top:0;background:var(--surface)}
+.rp-bd details:first-of-type{border-top:1px solid var(--line)}
+.rp-bd summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 12px;cursor:pointer;list-style:none}
+.rp-bd summary::-webkit-details-marker{display:none}
+.rp-bd summary span{flex:1;display:grid;color:var(--muted);font-weight:600;font-size:14px}
+.rp-bd summary small{font-size:11.5px;font-weight:500}
+.rp-bd summary b{font-variant-numeric:tabular-nums}
+.rp-bd summary svg{flex:none;color:var(--muted);transition:transform .15s}
+.rp-bd details[open] summary svg{transform:rotate(90deg)}
+.rp-dates{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0 12px 12px}
+.rp-dates button{min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:12.5px;font-weight:600}
+@media(hover:hover){.rp-dates button:hover:not(:disabled){background:var(--hover);border-color:var(--line)}}
