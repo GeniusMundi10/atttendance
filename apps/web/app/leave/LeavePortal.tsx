@@ -211,7 +211,7 @@ function Portal() {
   useEffect(()=>{if (hoursLeft>=0.5&&shortHours>hoursLeft) setShortHours(hoursLeft)},[hoursLeft,shortHours])
   return <section className="leave">
     <h1>Leave</h1>
-    <p className="page-lead">{forId?`Applying for ${forName||'this employee'}. It is approved straight away and logged.`:'Apply for a working day from the 1st of last month up to 60 days ahead. Sundays and holidays are already off.'}</p>
+    <p className="page-lead">{forId?`Applying for ${forName||'this employee'}. It is approved straight away and logged.`:'From the 1st of last month up to 60 days ahead.'}</p>
 
     <form onSubmit={apply} className="card leave-form">
       <label>Leave type<select value={leaveType} onChange={e=>setLeaveType(e.target.value as LeaveType)}>
@@ -249,7 +249,7 @@ function Portal() {
       <button disabled={busy||customBad||(leaveType==='PAID'&&paidLeft===0)}>{busy?'Submitting…':`Apply for ${typeText[leaveType].toLowerCase()}`}</button>
       <Message message={message}/>
     </form>
-    <p className="muted small">One paid day is credited each month; unused paid leave is encashed and does not carry forward. Short leave: 8 hours a month, from half an hour up to 3 hours at a time.</p>
+    <p className="muted small">One paid day a month; unused paid leave is encashed, not carried forward.</p>
 
     {!forId&&<><h2>My requests</h2>
     <LeaveRequests mine refresh={reload}/></>}

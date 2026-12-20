@@ -43,7 +43,7 @@ function explain(error:unknown) {const code=error instanceof Error?error.message
 export default function CorrectionsPage() {return <Suspense fallback={<p>Loading…</p>}><Corrections/></Suspense>}
 
 function Corrections() {
-  const {token,requireMfa}=useAuth()
+  const {token,requireMfa,operator}=useAuth()
   const router=useRouter()
   const forId=useSearchParams().get('for')
   const [forName,setForName]=useState('')
@@ -105,12 +105,12 @@ function Corrections() {
   const edit=(index:number,field:keyof Draft,value:string)=>setDrafts(current=>current.map((item,i)=>i===index?{...item,[field]:value}:item))
   useEffect(()=>{if (needMfa) requireMfa()},[needMfa])
   return <section><h1>Attendance corrections</h1>
-    {forId?<p>Applying for {forName||'…'}</p>:<p>Select up to {limit??'…'} distinct IST dates per calendar month. Pending and approved dates use a slot; rejected dates release it.</p>}
+    {forId?<p>Applying for {forName||'…'}</p>:<p>Up to {limit??'…'} dates a month. Rejected dates don&apos;t count.</p>}
     <form className="wide-form" onSubmit={submit}><h2>{forId?'Record a correction':'Request a correction'}</h2>
       {drafts.map((day,index)=><div className="date-row" key={index}>
-        <label>IST date<input type="date" required value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
-        <label>Proposed in (IST)<input type="time" value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
-        <label>Proposed out (IST)<input type="time" value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label>
+        <label>Date<input type="date" required value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
+        <label>In<input type="time" value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
+        <label>Out<input type="time" value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label>
         {drafts.length>1&&<button className="secondary" type="button" onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}>Remove</button>}
       </div>)}
       <button type="button" className="secondary" disabled={drafts.length>=31} onClick={()=>setDrafts(current=>[...current,empty()])}>Add date</button>
@@ -125,6 +125,7 @@ function Corrections() {
     </article>):<p>No correction dates pending.</p>}
     <button type="button" className="hide" onClick={()=>setHistory(h=>({...h,mine:!h.mine}))}><Icon name="history" size={14}/> History</button>
     {history.mine&&(old.mine.length?old.mine.map(day=><Decided key={day.dayId} day={day}/>):<p>Nothing decided yet.</p>)}
+    {(operator||review.length>0)&&<>
     <h2>Dates awaiting your review</h2>{review.length?review.map(day=><article className="status-card" key={day.dayId}>
       <strong>{dayText(day.date)}</strong><p>Employee: <span className="ref">{day.employeeId}</span></p><p>Request: {day.reason}</p>
       <p>Proposed in {day.proposedIn?timeText(day.proposedIn):'no change'} · out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
@@ -133,6 +134,7 @@ function Corrections() {
     </article>):<p>No dates await your review.</p>}
     <button type="button" className="hide" onClick={()=>setHistory(h=>({...h,review:!h.review}))}><Icon name="history" size={14}/> History</button>
     {history.review&&(old.review.length?old.review.map(day=><Decided key={day.dayId} day={day}/>):<p>Nothing decided yet.</p>)}
+    </>}
     </>}
   </section>
 }

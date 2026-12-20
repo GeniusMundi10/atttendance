@@ -181,7 +181,7 @@ export function Home() {
     {faceStatus && !faceStatus.registered && <div className="card setup">
       <div className="setup-head">
         <span className="icon-tile big"><Icon name="face" size={34} /></span>
-        <div><h2>Set up Face Check-in</h2><p>Complete the steps below to enable quick and secure check-in/out at the kiosk.</p></div>
+        <h2>Set up Face Check-in</h2>
       </div>
       <ol className="steps">
         <li className="done"><span>1</span><div><strong>Account approved</strong></div></li>
@@ -216,11 +216,6 @@ export function Home() {
       <div><strong>Face recognition enabled</strong><p>{faceStatus.reregistrationRequested ? 'Re-registration requested. HR will reset your face.' : 'Use the kiosk to check in or check out.'}</p></div>
       <Link href="/settings">Need help?</Link>
     </div>}
-
-    <div className="quick">
-      <Link href="/leave" className="quick-link"><Icon name="leave" size={24} /><span>Apply for leave</span><Icon name="chevron" size={18} /></Link>
-      <Link href="/corrections" className="quick-link"><Icon name="fix" size={24} /><span>Attendance correction</span><Icon name="chevron" size={18} /></Link>
-    </div>
 
     <div className="section-head"><h2>Recent attendance</h2>{days.length > 0 && <Link href="/history">View all<Icon name="chevron" size={16} /></Link>}</div>
     {days.length ? <div className="day-rows">{days.slice(0, 5).map(day => <DayRow key={day.date} day={day} punches={punches ?? []} />)}</div>

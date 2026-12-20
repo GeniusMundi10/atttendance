@@ -190,16 +190,15 @@ function Employee() {
         <div><h1>{emp.displayName}<FieldTag kind={mark} half={half} /></h1>
           <span className="muted">{emp.employeeCode}</span>
           <div className="chips">
-            <span className={'chip ' + (emp.active ? 'ok' : 'warn')}>{emp.active ? 'Active' : 'Inactive'}</span>
+            {!emp.active && <span className="chip warn">Inactive</span>}
             {mark && <span className="chip ok">{markText(mark, half)} today</span>}
             {emp.operatorRole && <span className="chip">{emp.operatorRole === 'ADMIN' ? 'Admin' : 'HR'}</span>}
-            <span className="chip">{emp.faceRegistered ? 'Face registered' : 'No face registered'}</span>
           </div></div>
       </div>
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
 
-      {operatorRole === 'ADMIN' && <Fold title="Apply for them" sub="Leave, work from home or a correction">
+      {operatorRole === 'ADMIN' && <Fold title="Apply for them">
         <div className="controls">
           <Link className="link-btn secondary" href={'/leave?for=' + encodeURIComponent(id)}>Leave</Link>
           <Link className="link-btn secondary" href={'/field?for=' + encodeURIComponent(id)}>Work from home</Link>
@@ -208,7 +207,7 @@ function Employee() {
         <p className="muted small">Recorded as approved by you, with your reason.</p>
       </Fold>}
 
-      <Fold title="Details" sub={[form.department && DEPARTMENT_LABELS[form.department as keyof typeof DEPARTMENT_LABELS], form.jobTitle].filter(Boolean).join(' · ') || 'Name, email, department, manager, dates'}>
+      <Fold title="Details" sub={[form.department && DEPARTMENT_LABELS[form.department as keyof typeof DEPARTMENT_LABELS], form.jobTitle].filter(Boolean).join(' · ') || form.email}>
       <form className="emp-form" onSubmit={save}>
         <label>Full name<input required maxLength={120} value={form.displayName} onChange={set('displayName')} /></label>
         <label>Email (sign-in)<input type="email" value={form.email} onChange={set('email')} /></label>
@@ -252,7 +251,7 @@ function Employee() {
           <button type="button" className="secondary" disabled={busy} onClick={() => void onboard('stop')}>Stop</button></div>
       </Fold>
 
-      <Fold title="Documents" sub="Uploaded files and review"><Documents key={id} employeeId={id} operator /></Fold>
+      <Fold title="Documents"><Documents key={id} employeeId={id} operator /></Fold>
 
       <Fold title="Face registration" sub={emp.faceRegistered ? 'Registered' : 'Not registered'} foldRef={resetRef}>
         <form className="wide-form" onSubmit={(ev: FormEvent) => { ev.preventDefault(); if (resetReason.trim()) setResetConfirm(true) }}>

@@ -53,7 +53,6 @@ export default function HistoryPage() {
 
   return <section className="history">
     <h1>History</h1>
-    <p className="page-lead">View your check-in, check-out and work records</p>
     {message && <p className="form-error" role="alert">{message}</p>}
     {days === null ? <p className="muted">Loading…</p> : days.length === 0 ? <p className="muted">No attendance yet.</p> : <>
       <div className="filters">

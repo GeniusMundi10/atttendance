@@ -50,12 +50,11 @@ function Person({ id, month, days, punches, kinds, halves }: { id: string, month
     {!t ? <p className="muted">Loading…</p> : <div className="rec-totals">{cells.map(([label, value]) => <div key={label}><span>{label}</span><b>{value}</b></div>)}</div>}
     <h2>Days</h2>
     {days.length ? <>
-      <p className="muted small">{present(days)} · {total(days)} worked</p>
+      <p className="muted small">{total(days)} worked</p>
       <div className="day-rows">{days.map(d => <DayRow key={d.date} slim day={d} punches={punches} kind={kinds?.[d.date]} half={halves?.[d.date]} />)}</div>
     </> : <p className="muted">No attendance this month.</p>}
     <h2>Leave</h2>
     {leave === null || !t ? <p className="muted">Loading…</p> : <>
-      <p className="muted small">Paid {num(t.paidLeave)} · Unpaid {num(t.unpaidLeave)} · Short {num(short)} h · Optional {num(t.optionalHolidays)}</p>
       {leave.length ? <ul className="rec-list">{leave.map(r => <li key={r.id}>
         <b>{dayText(r.workDate)}</b><span>{TYPE[r.leaveType] ?? r.leaveType} · {r.leaveType === 'SHORT' ? `${r.shortHours} h` : PORTION[r.portion] ?? r.portion}</span>
         <small className="muted">{[STATUS[r.status] ?? r.status, r.decidedBy && 'by ' + r.decidedBy, r.decisionReason].filter(Boolean).join(' · ')}</small>

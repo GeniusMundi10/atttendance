@@ -196,7 +196,7 @@ function Field() {
           {forId && <label>Reason for applying on their behalf<textarea rows={2} required maxLength={500} value={why} onChange={e => setWhy(e.target.value)} /></label>}
           <button type="submit" disabled={busy || dates.length === 0 || left < 0}>{forId ? 'Approve and record' : dates.length > 1 ? `Send for approval · ${dates.length} days` : 'Send for approval'}</button>
         </form>}
-      </> : !me.access && !requests.length && <p className="muted">{forId ? 'Work from home and field work are not enabled for this person.' : 'Work from home and field work are not enabled for you. Your Admin enables them after management approval.'}</p>}
+      </> : !me.access && !requests.length && <p className="muted">{forId ? 'Work from home and field work are not enabled for this person.' : 'Not switched on for you. Your Admin turns it on after management approval.'}</p>}
 
       {!forId && (requests.length > 0 || me.options.length > 0 || me.access) && <>
         <div className="sec-head"><h2>Pending and upcoming</h2><button type="button" className="hide" onClick={openHistory}><Icon name="history" size={14} /> History</button></div>

@@ -77,8 +77,8 @@ function Strip({ items, current, shown, onPick, label }: { items: { key: string,
   </div>
 }
 
-function PanelHead({ title, sub, onHide, onHistory }: { title: string, sub: string, onHide: () => void, onHistory?: () => void }) {
-  return <div className="panel-head"><div><b>{title}</b>{sub && <span> · {sub}</span>}</div><span className="tools">{onHistory && <button type="button" className="hide" onClick={onHistory}><Icon name="history" size={14} /> History</button>}<button type="button" className="hide" onClick={onHide}>Hide <Icon name="up" size={14} /></button></span></div>
+function PanelHead({ sub, onHide, onHistory }: { sub: string, onHide: () => void, onHistory?: () => void }) {
+  return <div className="panel-head"><div>{sub && <span>{sub}</span>}</div><span className="tools">{onHistory && <button type="button" className="hide" onClick={onHistory}><Icon name="history" size={14} /> History</button>}<button type="button" className="hide" onClick={onHide}>Hide <Icon name="up" size={14} /></button></span></div>
 }
 
 export default function AdminPage() {
@@ -364,7 +364,7 @@ export default function AdminPage() {
       <Strip label="Requests" items={reqs.map(r => ({ ...r, count: counts[r.key], stale: stale[r.key] }))} current={reqKey} shown={openStrip === 'req'} onPick={pickReq} />
       <Fold open={openStrip === 'req'}>
         <div className="panel">
-          <PanelHead title={REQ.find(r => r.key === reqKey)!.label + ' requests'} sub={counts[reqKey] ? counts[reqKey] + ' waiting' : ''} onHide={hide} onHistory={() => go('history')} />
+          <PanelHead sub={counts[reqKey] ? counts[reqKey] + ' waiting' : ''} onHide={hide} onHistory={() => go('history')} />
           {reqs.map(r => <div key={r.key} hidden={r.key !== reqKey}>{reqPanels[r.key]}</div>)}
         </div>
       </Fold>
@@ -373,7 +373,7 @@ export default function AdminPage() {
       <Strip label="Today's attendance" items={ATT.map(a => ({ ...a, count: groups[a.key].length }))} current={attKey} shown={openStrip === 'att'} onPick={pickAtt} />
       <Fold open={openStrip === 'att'}>
         <div className="panel">
-          <PanelHead title={ATT.find(a => a.key === attKey)!.label} sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide} />
+          <PanelHead sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide} />
           <DepartmentFilter value={deptToday} onChange={setDeptToday} />
           {attendance === null ? <p className="muted empty">Loading…</p> : off ? <p className="muted empty">Today is a weekly off, so nobody is expected.</p>
             : rows.length === 0 ? <p className="muted empty">Nobody here.</p>
@@ -395,9 +395,9 @@ export default function AdminPage() {
     <ExpiringDocs />
 
     <div className="nav-rows">
-      <button type="button" onClick={() => go('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b><small>Find anyone, edit details, onboarding, activate or deactivate</small></span><Icon name="chevron" size={16} /></button>
-      <button type="button" onClick={() => go('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b><small>Search and open any employee, day or month</small></span><Icon name="chevron" size={16} /></button>
-      <Link href="/report"><span className="tile"><Icon name="history" size={18} /></span><span className="who"><b>Monthly report</b><small>Late, short hours, deductions and payable days; Excel export</small></span><Icon name="chevron" size={16} /></Link>
+      <button type="button" onClick={() => go('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b></span><Icon name="chevron" size={16} /></button>
+      <button type="button" onClick={() => go('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b></span><Icon name="chevron" size={16} /></button>
+      <Link href="/report"><span className="tile"><Icon name="history" size={18} /></span><span className="who"><b>Monthly report</b></span><Icon name="chevron" size={16} /></Link>
     </div>
   </section>)
 }
