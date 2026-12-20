@@ -73,7 +73,16 @@ html{overscroll-behavior-y:contain}
 /* The header is its own layer (view-transition-name), so it sits above page content for its menu to show over cards. */
 .topbar{position:sticky;top:env(safe-area-inset-top);z-index:20;display:flex;align-items:center;gap:12px;box-sizing:border-box;height:64px;margin:0 -16px;padding:0 16px 8px;background:var(--paper);border-bottom:1px solid var(--line)}
 .wordmark{display:flex;align-items:center;gap:8px;color:var(--ink)}
-.wordmark img{height:48px;width:auto;max-width:100%;object-fit:contain}
+.wordmark{gap:10px}
+.wordmark img{height:40px;width:auto}
+.wordmark-text{display:flex;flex-direction:column;gap:3px;padding-left:10px;border-left:1px solid var(--line)}
+.wordmark b{font-size:20px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.wordmark b span{color:var(--orange)}
+.wordmark small{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.01em;line-height:1}
+.me-link{display:flex;align-items:center;gap:10px;min-height:44px;margin-left:auto;min-width:0;color:var(--ink)}
+.me-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+.me-initials{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--orange-soft);color:var(--orange);font-size:13px;font-weight:700}
+@media(max-width:359px){.me-name{display:none}}
 .tabs{position:fixed;z-index:10;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:0 8px 24px #2620161a}
 .tab-pill{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px) / 5);border-radius:16px;background:var(--orange);will-change:transform;transition:transform .42s cubic-bezier(.22,1,.36,1),opacity .2s}
 .tabs a{position:relative;flex:1;min-width:0;display:grid;justify-items:center;gap:2px;padding:8px 0;border-radius:16px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:-.01em;transition:color .3s ease}

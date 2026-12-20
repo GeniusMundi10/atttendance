@@ -348,6 +348,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   </Centered>
 
   const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, me, meError, reloadMe: () => setMeReload(n => n + 1), signOut, requireMfa: () => setMfa(true) }
+  const initials = me ? me.displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') : ''
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">
@@ -359,7 +360,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
       <main>
         <PullHint />
         <header className="topbar" style={{ viewTransitionName: 'topbar' }}>
-          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.barLogo} alt="" height={48} /></Link>
+          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.barLogo} alt="" height={40} /><span className="wordmark-text"><b>HR <span>Flow</span></b><small>By {brand.name}</small></span></Link>
+          {me && <Link href="/profile" className="me-link" aria-label="Your profile"><span className="me-name">{me.displayName.split(' ')[0]}</span><span className="me-initials" aria-hidden="true">{initials}</span></Link>}
         </header>
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
         <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
