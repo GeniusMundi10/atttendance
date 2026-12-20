@@ -238,36 +238,64 @@ export async function allocateCredits(db: QueryClient, actor: Actor, employeeId:
   return readFieldSettings(db, actor, employeeId)
 }
 
+/** `days:[{date, portion}]`, or the older `workDates` (+ one `portion` for all, default FULL), as one sorted list. */
+function daysOf(input: Record<string, unknown>): { date: string; portion: Portion }[] {
+  const portionOf = (v: unknown) => { if (!PORTIONS.includes(v as Portion)) throw new HttpError(400, 'invalid_portion'); return v as Portion }
+  let out: { date: string; portion: Portion }[]
+  if (input.days !== undefined) {
+    if (!Array.isArray(input.days)) throw invalid()
+    out = input.days.map(d => {
+      if (typeof d !== 'object' || d === null) throw invalid()
+      return { date: validDate((d as Record<string, unknown>).date), portion: portionOf((d as Record<string, unknown>).portion) }
+    })
+    if (new Set(out.map(d => d.date)).size !== out.length) throw new HttpError(400, 'duplicate_date')
+  } else {
+    const portion = portionOf(input.portion === undefined ? 'FULL' : input.portion)
+    out = [...new Set((Array.isArray(input.workDates) ? input.workDates : [input.workDate]).map(validDate))].map(date => ({ date, portion }))
+  }
+  if (!out.length || out.length > MAX_REQUEST_DAYS) throw invalid()
+  return out.sort((x, y) => x.date.localeCompare(y.date))
+}
+
 /**
- * Apply for one or more days (`workDates`; a lone `workDate` still works). All days or none; today is allowed.
- * `portion` (default FULL) is the part of each day: FIRST_HALF or SECOND_HALF holds half a credit per day.
+ * Apply for one or more days (`days`, one portion each; the older `workDates` + `portion` still works). All days or none; today is allowed.
+ * A first or second half holds half a credit. An ADMIN may send `forEmployeeId` + `reason` (same company): the days are then
+ * approved at once by the Admin, credits are still used, and the date window does not apply.
  */
 export async function applyFieldRequest(db: QueryClient, actor: Actor, input: Record<string, unknown>): Promise<{ id: string }> {
   const me = await self(db, actor)
   const kind = kindOf(input.kind), note = text(input.note, 'note_required')
-  const portion = input.portion === undefined ? 'FULL' : input.portion
-  if (!PORTIONS.includes(portion as Portion)) throw new HttpError(400, 'invalid_portion')
-  const raw = Array.isArray(input.workDates) ? input.workDates : [input.workDate]
-  if (!raw.length || raw.length > MAX_REQUEST_DAYS) throw invalid()
-  const dates = [...new Set(raw.map(validDate))].sort()
+  const days = daysOf(input), dates = days.map(d => d.date)
+  let employeeId = me.employeeId, onBehalf = ''
+  if (input.forEmployeeId !== undefined) {
+    if (me.operatorRole !== 'ADMIN') throw new HttpError(403, 'admin_only')
+    const admin = await authorizeAdmin(db, actor)
+    if (typeof input.forEmployeeId !== 'string' || !UUID.test(input.forEmployeeId)) throw invalid()
+    if (typeof input.reason !== 'string' || !input.reason.trim()) throw new HttpError(400, 'reason_required')
+    if (input.reason.trim().length > 500) throw invalid()
+    const target = await db.query('SELECT 1 FROM access_employees WHERE id = $1 AND active AND company = $2', [input.forEmployeeId, admin.company])
+    if (!target.rows.length) throw new AccessDeniedError()
+    employeeId = input.forEmployeeId; onBehalf = input.reason.trim()
+  }
   const today = await istToday(db)
-  for (const d of dates) { const ahead = dayDiff(today, d); if (ahead < 0 || ahead > REQUEST_WINDOW_DAYS) throw new HttpError(400, 'date_out_of_window') }
-  await lock(db, me.employeeId)
-  const on = await db.query(`SELECT ${enabledColumn(kind)} AS enabled FROM access_employees WHERE id = $1`, [me.employeeId])
+  if (!onBehalf) for (const d of dates) { const ahead = dayDiff(today, d); if (ahead < 0 || ahead > REQUEST_WINDOW_DAYS) throw new HttpError(400, 'date_out_of_window') }
+  await lock(db, employeeId)
+  const on = await db.query(`SELECT ${enabledColumn(kind)} AS enabled FROM access_employees WHERE id = $1`, [employeeId])
   if (on.rows[0]?.enabled !== true) throw new HttpError(403, 'not_enabled')
-  const schedule = await scheduleDays(db, me.employeeId, dates[0]!, dates.at(-1)!)
+  const schedule = await scheduleDays(db, employeeId, dates[0]!, dates.at(-1)!)
   if (dates.some(d => schedule.find(s => s.date === d)?.kind !== 'WORKING')) throw new HttpError(400, 'not_working_day')
   // Whole-day leave blocks any portion; half-day leave blocks only the half it covers.
-  const blocking = portion === 'FULL' ? ['FULL'] : ['FULL', portion]
-  const leave = await db.query(`SELECT 1 FROM leave_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status <> 'REJECTED' AND portion = ANY($3::text[]) AND leave_type <> 'SHORT'`, [me.employeeId, dates, blocking])
-  if (leave.rows.length) throw new HttpError(409, 'on_leave')
-  const taken = await db.query(`SELECT 1 FROM attendance_field_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status IN ('PENDING','APPROVED')`, [me.employeeId, dates])
+  const leave = (await db.query(`SELECT work_date::text AS d, portion FROM leave_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status <> 'REJECTED' AND leave_type <> 'SHORT'`, [employeeId, dates])).rows
+  if (days.some(d => leave.some(l => l.d === d.date && (l.portion === 'FULL' || (d.portion !== 'FULL' && l.portion === d.portion))))) throw new HttpError(409, 'on_leave')
+  const taken = await db.query(`SELECT 1 FROM attendance_field_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status IN ('PENDING','APPROVED')`, [employeeId, dates])
   if (taken.rows.length) throw new HttpError(409, 'date_already_requested')
-  if (await balanceOf(db, me.employeeId, kind) < dates.length * creditsOf(portion as Portion)) throw new HttpError(409, 'no_credits')
+  if (await balanceOf(db, employeeId, kind) < days.reduce((n, d) => n + creditsOf(d.portion), 0)) throw new HttpError(409, 'no_credits')
   const batch = randomUUID()
-  for (const [i, workDate] of dates.entries()) await db.query(
-    'INSERT INTO attendance_field_requests (id, batch_id, employee_id, kind, work_date, note, portion) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [dates.length === 1 || i === 0 ? batch : randomUUID(), batch, me.employeeId, kind, workDate, note, portion])
+  for (const [i, d] of days.entries()) await db.query(
+    `INSERT INTO attendance_field_requests (id, batch_id, employee_id, kind, work_date, note, portion, status, decided_by, decided_at, reason)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9::uuid IS NULL THEN NULL ELSE clock_timestamp() END,$10)`,
+    [days.length === 1 || i === 0 ? batch : randomUUID(), batch, employeeId, kind, d.date, note, d.portion,
+      onBehalf ? 'APPROVED' : 'PENDING', onBehalf ? me.employeeId : null, onBehalf])
   return { id: batch }
 }
 
@@ -410,12 +438,23 @@ export async function fieldMarks(db: QueryClient, actor: Actor, query: { from?: 
   return { marks, halves }
 }
 
-/** The next 60 days for the apply calendar: which can be requested, and why not. */
-export async function fieldDays(db: QueryClient, actor: Actor): Promise<DayInfo[]> {
+/**
+ * The next 60 days for the apply calendar: which can be requested, and why not. An ADMIN may pass `employeeId` (same company)
+ * to read another person's calendar for applying on their behalf; that one also reaches 60 days back.
+ */
+export async function fieldDays(db: QueryClient, actor: Actor, forEmployeeId?: string | null): Promise<DayInfo[]> {
   const me = await self(db, actor)
-  const from = await istToday(db), to = new Date(Date.parse(from) + REQUEST_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
-  const schedule = await scheduleDays(db, me.employeeId, from, to)
-  const set = async (sql: string) => new Set((await db.query(sql, [me.employeeId, from, to])).rows.map(x => String(x.d)))
+  let employeeId = me.employeeId, back = 0
+  if (forEmployeeId) {
+    const admin = await authorizeAdmin(db, actor)
+    if (!UUID.test(forEmployeeId)) throw invalid()
+    if (!(await db.query('SELECT 1 FROM access_employees WHERE id = $1 AND active AND company = $2', [forEmployeeId, admin.company])).rows.length) throw new AccessDeniedError()
+    employeeId = forEmployeeId; back = REQUEST_WINDOW_DAYS
+  }
+  const today = await istToday(db), day = (n: number) => new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10)
+  const from = day(-back), to = day(REQUEST_WINDOW_DAYS)
+  const schedule = await scheduleDays(db, employeeId, from, to)
+  const set = async (sql: string) => new Set((await db.query(sql, [employeeId, from, to])).rows.map(x => String(x.d)))
   const leave = await set(`SELECT work_date::text AS d FROM leave_requests WHERE employee_id = $1 AND work_date BETWEEN $2 AND $3 AND status <> 'REJECTED' AND portion = 'FULL' AND leave_type <> 'SHORT'`)
   const taken = await set(`SELECT work_date::text AS d FROM attendance_field_requests WHERE employee_id = $1 AND work_date BETWEEN $2 AND $3 AND status IN ('PENDING','APPROVED')`)
   return schedule.map(s => ({ date: s.date, state: s.kind === 'HOLIDAY' ? 'holiday' : s.kind !== 'WORKING' ? 'off' : leave.has(s.date) ? 'leave' : taken.has(s.date) ? 'requested' : 'open' }))

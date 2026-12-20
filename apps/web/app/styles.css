@@ -3,7 +3,7 @@
 :root{color-scheme:light;--ink:#1a1917;--muted:#6b6660;--paper:#faf7f5;--peach:#fcd6c7;--surface:#fff;--line:#ece5df;
   --orange:#ff6330;--orange-light:#ff8c52;--orange-soft:#fdeee7;--green:#1e9650;--green-soft:#e2f5e9;--hover:#fdf0ea;--radius:16px;
   --shadow:0 1px 2px #26201608;
-  --accent-ink:#9a3c24;--accent-deep:#b33d12;--tint:#fff7f3;--tint2:#fffaf7;--edge:#f2d3c5;--edge2:#f8d3c3;--edge3:#f3c9b6;--danger-ink:#9a3c24}
+  --accent-ink:#9a3c24;--accent-deep:#b33d12;--tint:#fff7f3;--tint2:#fffaf7;--edge:#f2d3c5;--edge2:#f8d3c3;--edge3:#f3c9b6;--danger-ink:#9a3c24;--wfh-full:#E8590C;--wfh-first:#1C7ED6;--wfh-second:#2B8A3E}
 [data-brand=growbro]{--orange:#10b981;--orange-light:#34d399;--orange-soft:#e6f4ea;--hover:#ecfdf5;--ink:#111827;--muted:#6b7280;--paper:#f7faf8;--peach:#bfe6d4;--line:#e5e7eb;
   --accent-ink:#047857;--accent-deep:#065f46;--tint:#f0fdf4;--tint2:#f6fdf9;--edge:#cfeadb;--edge2:#cfeadb;--edge3:#cfeadb}
 *{box-sizing:border-box}

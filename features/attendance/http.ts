@@ -6,7 +6,7 @@ import { resolveAuthenticatedSubject } from '../access/access.ts'
 import type { Actor, QueryClient } from '../access/access.ts'
 import { allocateCredits, applyFieldRequest, cancelFieldRequest, decideFieldRequest, fieldDays, fieldMarks, fieldMe, listFieldPunches, listFieldRequests, readFieldSettings, recordFieldPunch, reviewFieldPunch, setFieldEnabled } from './field.ts'
 
-/** Routes: GET me, GET days, GET|POST punches, POST punches/:id/review, GET requests?scope=pending|open|history, POST requests, POST requests/:id/decision|cancel,
+/** Routes: GET me, GET days[?employeeId=] (Admin: another person's calendar), GET|POST punches, POST punches/:id/review, GET requests?scope=pending|open|history, POST requests, POST requests/:id/decision|cancel,
  *  and for Admin GET employees/:id, POST employees/:id/enabled|credits. */
 export async function fieldApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request)
@@ -25,7 +25,7 @@ export async function fieldApi(request: Request, parts: string[]): Promise<Respo
     return run((tx, x) => reviewFieldPunch(tx, x, id, data.note))
   }
   if (parts.length === 1 && a === 'marks' && get) { const q = new URL(request.url).searchParams; return run((tx, x) => fieldMarks(tx, x, { from: q.get('from'), to: q.get('to') })) }
-  if (parts.length === 1 && a === 'days' && get) return run(async (tx, x) => ({ days: await fieldDays(tx, x) }))
+  if (parts.length === 1 && a === 'days' && get) { const who = new URL(request.url).searchParams.get('employeeId'); return run(async (tx, x) => ({ days: await fieldDays(tx, x, who) })) }
   if (parts.length === 1 && a === 'requests' && get) { const scope = new URL(request.url).searchParams.get('scope') ?? 'open'; return run(async (tx, x) => ({ requests: await listFieldRequests(tx, x, scope as 'open') })) }
   if (parts.length === 1 && a === 'requests' && post) { const data = await body(request); return run((tx, x) => applyFieldRequest(tx, x, data)) }
   if (parts.length === 3 && a === 'requests' && c === 'decision' && post) { const id = uuid(b), data = await body(request); return run((tx, x) => decideFieldRequest(tx, x, id, data)) }

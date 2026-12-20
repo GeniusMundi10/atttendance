@@ -87,6 +87,17 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   await call(admin, `field/requests/${afternoon}/decision`, { decision: 'APPROVE' })
   const marks = await call(admin, `field/marks?from=${halfDay}&to=${halfDay}`)
   assert.deepEqual([marks.marks[employee][halfDay], marks.halves[employee][halfDay]], ['WFH', 'SECOND_HALF'])
+  // Mixed days and an Admin acting for the employee: `days`, `forEmployeeId` and `reason` all reach the server.
+  const extra: string[] = []
+  for (let n = 1; extra.length < 2; n++) {
+    const d = new Date(Date.parse(halfDay + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+    if (![0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay())) extra.push(d)
+  }
+  const onBehalf = (await call(admin, 'field/requests', { kind: 'WFH', note: 'By phone', forEmployeeId: employee, reason: 'Told by phone',
+    days: [{ date: extra[0], portion: 'FULL' }, { date: extra[1], portion: 'FIRST_HALF' }] })).id
+  const [mixed] = (await call(employee, 'field/requests')).requests.filter((r: any) => r.id === onBehalf)
+  assert.deepEqual([mixed.status, mixed.reason, mixed.days.map((d: any) => d.portion)], ['APPROVED', 'Told by phone', ['FULL', 'FIRST_HALF']])
+  assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 0 }])
 
   // Own shift timings, over HTTP: every field reaches the server, and the person's schedule and the team view follow.
   assert.equal((await call(admin, `schedule/timings/${employee}`)).current, null)
