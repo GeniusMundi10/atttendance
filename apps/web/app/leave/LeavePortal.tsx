@@ -53,6 +53,9 @@ const ist=(days:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata
 /** The earliest date leave can be applied for: the 1st of last month. */
 const lastMonthFirst=()=>{const [y,m]=ist(0).split('-').map(Number);return new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,10)}
 const toMinutes=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3,5))
+// Short leave times in half hours, 7:00 AM to 10:00 PM.
+const SLOTS=Array.from({length:31},(_,i)=>String(7+Math.floor(i/2)).padStart(2,'0')+(i%2?':30':':00'))
+const ampm=(t:string)=>{const h=Number(t.slice(0,2));return `${h%12||12}:${t.slice(3)} ${h<12?'AM':'PM'}`}
 const MAX_FILE=5*1024*1024
 const dayOf=(d:string)=>dayLabel.format(new Date(d+'T12:00:00+05:30'))
 const done=['Request submitted for approval.','Decision recorded.']
@@ -230,8 +233,12 @@ function Portal() {
       </div>}
       {leaveType==='SHORT'&&<>
         <div className="sl-times">
-          <label>From<input type="time" step={1800} required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
-          <label>Until<input type="time" step={1800} required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
+          <label>From<select required value={shortStart} onChange={e=>{const v=e.target.value;setShortStart(v);if (shortEnd&&(toMinutes(shortEnd)<=toMinutes(v)||toMinutes(shortEnd)-toMinutes(v)>Math.min(3,hoursLeft)*60)) setShortEnd('')}}>
+            <option value="" disabled>Choose</option>{SLOTS.slice(0,-1).map(t=><option key={t} value={t}>{ampm(t)}</option>)}
+          </select></label>
+          <label>Until<select required disabled={!shortStart} value={shortEnd} onChange={e=>setShortEnd(e.target.value)}>
+            <option value="" disabled>Choose</option>{SLOTS.filter(t=>{const d=(toMinutes(t)-toMinutes(shortStart))/60;return d>=0.5&&d<=Math.min(3,hoursLeft)}).map(t=><option key={t} value={t}>{ampm(t)} · {(toMinutes(t)-toMinutes(shortStart))/60} h</option>)}
+          </select></label>
         </div>
         {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
       </>}
