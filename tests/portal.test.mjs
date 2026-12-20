@@ -9,7 +9,7 @@ import next from 'next'
 const source=name=>readFile(resolve('apps/web/app',name),'utf8')
 
 test('the employee app keeps the account-wide face-enrollment contract',async()=>{
-  const [home,admin,shell,styles,employee]=await Promise.all([source('Home.tsx'),source('admin/page.tsx'),source('AppShell.tsx'),source('styles.css'),source('admin/employee/page.tsx')])
+  const [home,admin,shell,styles,employee]=await Promise.all([source('Home.tsx'),source('admin/AdminHome.tsx'),source('AppShell.tsx'),source('styles.css'),source('admin/employee/page.tsx')])
   assert.match(shell,/api<Me>\('\/api\/me\/face-enrollment'/)
   assert.doesNotMatch(home,/api<[A-Za-z]*>\('\/api\/me\/face-enrollment'\s*,/)
   assert.match(home,/api<IssuedCode>\('\/api\/me\/face-enrollment\/codes'/)
@@ -102,12 +102,12 @@ test('every portal screen reloads on pull-to-refresh',async()=>{
   assert.match(shell,/<PullToRefresh onPull=\{\(\) => setRecheck\(n => n \+ 1\)\}><ViewTransition key=\{path\}[^>]*>\{children\}<\/ViewTransition><\/PullToRefresh>/)
   // No screen keeps its own Refresh or Check again button: pulling down is the one way to reload.
   for (const file of ['Home.tsx','leave/LeavePortal.tsx','AppShell.tsx']) assert.doesNotMatch(await source(file),/>\s*(Refresh|Check again)\s*</,file)
-  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','settings/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/page.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])
+  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/AdminHome.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])
     assert.match(await source(file),/useOnRefresh\(/,file)
 })
 
 test('live updates join private channels and reload only the section that changed',async()=>{
-  const [shell,admin]=await Promise.all([source('AppShell.tsx'),source('admin/page.tsx')])
+  const [shell,admin]=await Promise.all([source('AppShell.tsx'),source('admin/AdminHome.tsx')])
   assert.match(shell,/auth\.realtime\.setAuth\(token\)/)
   assert.match(shell,/config: \{ private: true \}/)
   assert.match(shell,/\{ event: 'changed' \}/)

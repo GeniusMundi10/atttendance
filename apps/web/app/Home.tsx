@@ -55,7 +55,8 @@ function AnalogClock() {
   </svg>
 }
 
-export function Home() {
+/** `brief` (an operator's Home, above the Admin tools) leaves out recent attendance: History has it. */
+export function Home({ brief = false }: { brief?: boolean }) {
   const { token, email, me: faceStatus, meError, reloadMe, requireMfa } = useAuth()
   // Coming back to Home draws the last answers straight away; requests only go out once something changed.
   const historyPath = (id: string) => '/api/employees/' + encodeURIComponent(id) + '/punches'
@@ -215,8 +216,8 @@ export function Home() {
       <div><strong>Re-registration requested</strong><p>HR will reset your face.</p></div>
     </div>}
 
-    <div className="section-head"><h2>Recent attendance</h2>{days.length > 0 && <Link href="/history">View all<Icon name="chevron" size={16} /></Link>}</div>
+    {!brief && <><div className="section-head"><h2>Recent attendance</h2>{days.length > 0 && <Link href="/history">View all<Icon name="chevron" size={16} /></Link>}</div>
     {days.length ? <div className="day-rows">{days.slice(0, 3).map(day => <DayRow key={day.date} day={day} punches={punches ?? []} />)}</div>
-      : <p className="muted">{punches === null ? 'Loading…' : 'No attendance yet.'}</p>}
+      : <p className="muted">{punches === null ? 'Loading…' : 'No attendance yet.'}</p>}</>}
   </section>
 }

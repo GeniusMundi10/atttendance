@@ -236,7 +236,7 @@ const tabs = [
   { href: '/history', label: 'History', icon: 'history' },
   { href: '/leave', label: 'Leave', icon: 'leave' },
   { href: '/corrections', label: 'Corrections', icon: 'fix' },
-  { href: '/settings', label: 'Settings', icon: 'settings' },
+  { href: '/profile', label: 'Profile', icon: 'user' },
 ] as const
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -348,7 +348,6 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   </Centered>
 
   const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, me, meError, reloadMe: () => setMeReload(n => n + 1), signOut, requireMfa: () => setMfa(true) }
-  const initials = me ? me.displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') : ''
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">
@@ -360,18 +359,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
       <main>
         <PullHint />
         <header className="topbar" style={{ viewTransitionName: 'topbar' }}>
-          <details className="menu" key={path}>
-            <summary aria-label="Menu"><Icon name="menu" /></summary>
-            <div className="menu-panel">
-              <p className="menu-email">{value.email}</p>
-              {me?.employeeCode && <p className="menu-id">Employee ID {me.employeeCode}</p>}
-              <Link href="/profile"><Icon name="user" size={20} />Profile</Link>
-              {operator && <Link href="/admin"><Icon name="admin" size={20} />Admin</Link>}
-              <button type="button" onClick={signOut}><Icon name="logout" size={20} />Sign out</button>
-            </div>
-          </details>
-          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.logo} alt="" height={40} /><span className="wordmark-text"><b>HR <span>Flow</span></b><small>By {brand.name}</small></span></Link>
-          {me && <Link href="/profile" className="me-link" aria-label="Your profile"><span className="me-name">{me.displayName.split(' ')[0]}</span><span className="me-initials" aria-hidden="true">{initials}</span></Link>}
+          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.barLogo} alt="" height={48} /></Link>
         </header>
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
         <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>

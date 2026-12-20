@@ -183,7 +183,7 @@ function Employee() {
 
   if (!operator || denied) return <section><h1>Employee</h1><p className="muted">You don't have access to this page.</p></section>
   return <section className="admin">
-    <Link href="/admin" className="back"><Icon name="chevron" size={16} />Admin · People and access</Link>
+    <Link href="/" className="back"><Icon name="chevron" size={16} />Home</Link>
     {!id ? <p className="muted">No one selected.</p> : loadError ? <p className="form-error" role="alert">{loadError}</p> : !emp ? <p className="muted">Loading…</p> : <>
       <div className="emp-head">
         <Avatar name={emp.displayName} photoUrl={emp.photoUrl} size={64} />
