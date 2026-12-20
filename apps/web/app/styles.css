@@ -300,22 +300,10 @@ a.link-btn.secondary{background:var(--surface);color:var(--ink);border:1px solid
 .picker{position:relative;display:flex;align-items:center;color:var(--orange)}
 .picker>svg{position:absolute;left:12px;pointer-events:none}
 .picker select{appearance:none;-webkit-appearance:none;height:46px;min-height:0;padding:0 34px 0 40px;border-radius:14px;font-size:14px;font-weight:700;color:var(--ink);background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff6330' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center/18px;box-shadow:var(--shadow)}
-.month-summary{display:flex;align-items:center;gap:14px;padding:16px;margin-bottom:14px;border-radius:var(--radius);background:var(--orange-soft);color:var(--orange)}
-.month-summary>div{color:var(--ink)}
-.month-summary>div:first-of-type{flex:1}
-.month-summary>div:last-child{padding-left:14px;border-left:1px solid var(--edge3)}
-.month-summary strong{display:block;font-size:18px;line-height:1.2}
-.month-summary p{margin:2px 0 0;color:var(--muted);font-size:13px}
-.month-summary>div:last-child p{margin:0 0 2px}
-.month{margin-bottom:12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);overflow:hidden}
-.month>summary{display:flex;align-items:center;gap:10px;padding:14px 16px;background:var(--orange-soft);color:var(--muted);font-size:14px}
-.month>summary>svg:first-child{color:var(--orange)}
-.month>summary>span{flex:1}
-.month>summary strong{color:var(--ink);font-size:16px}
-.month>summary>svg:last-child,.day-row>summary>svg{flex:none;color:var(--orange);transition:transform .25s}
-.month[open]>summary>svg:last-child,.day-row[open]>summary>svg{transform:rotate(180deg)}
-.month:not([open])>summary{background:var(--tint)}
+.day-row>summary>svg{flex:none;color:var(--orange);transition:transform .25s}
+.day-row[open]>summary>svg{transform:rotate(180deg)}
 .empty{padding:14px 16px;margin:0}
+.month-line{margin:4px 2px 10px;color:var(--muted);font-size:14px}.month-line b{color:var(--ink)}
 .day-row{margin:0 12px;border-bottom:1px solid var(--line)}
 .day-row:last-child{border-bottom:0}
 .day-row>summary{display:flex;align-items:center;gap:10px;padding:12px 0}

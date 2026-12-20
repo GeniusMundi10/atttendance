@@ -11,9 +11,7 @@ type Filter = 'all' | 'corrected' | 'incomplete'
 
 const ist = (date: string) => new Date(date + 'T12:00:00+05:30')
 const fmt = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-IN', { ...options, timeZone: 'Asia/Kolkata' })
-const monthLong = fmt({ month: 'long', year: 'numeric' })
 const monthShort = fmt({ month: 'short', year: 'numeric' })
-const dayShort = fmt({ day: 'numeric', month: 'short' })
 const filters: Record<Filter, (day: EffectiveDay) => boolean> = {
   all: () => true,
   corrected,
@@ -70,23 +68,12 @@ export default function HistoryPage() {
         </label>
       </div>
 
-      <div className="month-summary">
-        <Icon name="leave" size={30} />
-        <div><strong>{monthShort.format(ist(month + '-15'))}</strong><p>Till {dayShort.format(ist(monthDays[0]!.date))}</p></div>
-        <div><p>Total Worked</p><strong>{duration(monthDays.reduce((sum, day) => sum + worked(day), 0))}</strong></div>
-      </div>
-
-      {[...months].map(([key, list]) => {
-        const shown = list.filter(filters[filter])
-        return <details key={key + month} className="month" open={key === month}>
-          <summary>
-            {key !== month && <Icon name="leave" size={20} />}
-            <span><strong>{monthLong.format(ist(key + '-15'))}</strong> ({list.length} {list.length === 1 ? 'Record' : 'Records'})</span>
-            <Icon name="down" size={20} />
-          </summary>
-          {shown.length === 0 ? <p className="muted empty">No matching records.</p> : shown.map(day => <DayRow key={day.date} day={day} punches={punches} kind={own[day.date]} half={ownHalves[day.date]} />)}
-        </details>
-      })}
+      <p className="month-line"><b>{duration(monthDays.reduce((sum, day) => sum + worked(day), 0))}</b> worked · {monthDays.length} {monthDays.length === 1 ? 'day' : 'days'}</p>
+      {(() => {
+        const shown = monthDays.filter(filters[filter])
+        return shown.length === 0 ? <p className="muted">No matching records.</p>
+          : <div className="day-rows">{shown.map(day => <DayRow key={day.date} slim day={day} punches={punches} kind={own[day.date]} half={ownHalves[day.date]} />)}</div>
+      })()}
     </>}
   </section>
 }
