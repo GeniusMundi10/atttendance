@@ -38,7 +38,7 @@
 .rp-key li{display:grid;justify-items:center;gap:3px;font-size:11px;color:var(--muted)}
 .rp-key i{width:14px;height:14px;border-radius:4px}
 .rp-key b{color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}
-.rp-tab{display:table;width:100%;margin:14px 0 0;border-collapse:collapse;font-size:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.rp-tab{display:table;width:100%;margin:14px 0 0;border-collapse:collapse;font-size:14px;border:1px solid var(--line);border-radius:0}
 .rp-tab caption{caption-side:top;text-align:left;padding:0 0 6px;font-size:13px;font-weight:700;color:var(--ink)}
 .rp-tab th,.rp-tab td{min-width:0;padding:9px 12px;border-top:1px solid var(--line);text-align:left;text-transform:none;letter-spacing:normal;font-size:14px;background:var(--surface)}
 .rp-tab tr:first-child th,.rp-tab tr:first-child td{border-top:0}
