@@ -120,8 +120,19 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
   // Where each day was worked: approved work from home / field days from the WFH flow, office for a kiosk day.
   const field = useFieldMarks(card.month + '-01', monthEnd(card.month))
   const kinds = field.marks[card.employeeId] ?? {}, halves = field.halves[card.employeeId] ?? {}
-  const where = (d: ReportDay) => kinds[d.date] === 'FIELD' ? 'pin' : kinds[d.date] ? 'home' : d.in ? 'kiosk' : null
-  const whereText = (d: ReportDay) => kinds[d.date] ? markText(kinds[d.date]!, halves[d.date]) : d.in ? 'Office' : null
+  // Office is the default and is never marked. Work from home / field show only for people who have it: in your own
+  // History, what your profile has switched on; for someone else, the kinds they have approved days of this month.
+  const { token } = useAuth()
+  const [mineKinds, setMineKinds] = useState<string[]>([])
+  useEffect(() => {
+    if (!mine) return
+    const c = new AbortController()
+    api<{ options: { kind: string }[] }>('/api/field/me', token, { signal: c.signal }).then(m => setMineKinds(m.options.map(o => o.kind))).catch(() => {})
+    return () => c.abort()
+  }, [mine, token])
+  const shownKinds = mine ? mineKinds : [...new Set(Object.values(kinds))]
+  const where = (d: ReportDay) => !shownKinds.length || !kinds[d.date] ? null : kinds[d.date] === 'FIELD' ? 'pin' : 'home'
+  const whereText = (d: ReportDay) => where(d) ? markText(kinds[d.date]!, halves[d.date]) : null
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
   // Opens on today (or the month's last day so far), so the day table is never empty.
   const latest = () => [...card.days].reverse().find(d => d.date <= today)?.date ?? card.days[0]?.date ?? null
@@ -170,7 +181,7 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
         className={[TONE[d.status] ?? 'none', d.date === today && 'today', d.late && 'late'].filter(Boolean).join(' ')}
         onClick={() => setPicked(p => p === d.date ? null : d.date)}>{Number(d.date.slice(8))}{where(d) && <span className="rp-where" aria-hidden="true"><Icon name={where(d)!} size={10} /></span>}</button>)}
     </div>
-    <p className="rp-wkey"><span><Icon name="kiosk" size={11} />Office</span><span><Icon name="home" size={11} />Work from home</span><span><Icon name="pin" size={11} />Field</span></p>
+    {shownKinds.length > 0 && <p className="rp-wkey">{shownKinds.includes('WFH') && <span><Icon name="home" size={11} />Work from home</span>}{shownKinds.includes('FIELD') && <span><Icon name="pin" size={11} />Field</span>}</p>}
     <ul className="rp-key">{tones.map(([tone, label]) => <li key={tone}><i className={tone} />{label}<b>{toneCount(tone)}</b></li>)}</ul>
     {/* The picked day, drawn like a day in History and Attendance records: one line, punch icons and times, then hours. */}
     {day && <div className="day-row slim absent-row rp-dayline" aria-live="polite" aria-label={detail(day)}>
@@ -181,9 +192,9 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
       </span>
       {mine && !kinds[day.date] && day.status === 'MISSED_PUNCH' && day.date < today
         ? <Link className="regularize" href={'/corrections?' + new URLSearchParams({ date: day.date, in: hhmm(day.in), out: hhmm(day.out) })}>Regularize</Link>
-        : <b className={'slim-hours' + (day.absentDays ? ' absent' : '') + (kinds[day.date] ? ' wf' + (kinds[day.date] === 'FIELD' ? ' fd' : '') : '')}>{kinds[day.date] && <Icon name={where(day)!} size={12} />}{day.workedMinutes !== null ? hours(day.workedMinutes) : STATUS[day.status] || 'Upcoming'}</b>}
+        : <b className={'slim-hours' + (day.absentDays ? ' absent' : '') + (where(day) ? ' wf' + (kinds[day.date] === 'FIELD' ? ' fd' : '') : '')}>{where(day) && <Icon name={where(day)!} size={12} />}{day.workedMinutes !== null ? hours(day.workedMinutes) : STATUS[day.status] || 'Upcoming'}</b>}
     </div>}
-    {day && (kinds[day.date] || day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
+    {day && (where(day) || day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
       <p className="rp-daynote">{[whereText(day), day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${day.shortLeaveHours} h short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
     {breakdown.length > 0 && <div className="rp-bd">
       <h3>Breakdown</h3>
@@ -195,7 +206,8 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
             : act === 'fix' ? '/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) }) : '/leave?' + new URLSearchParams({ date: d.date })
           const label = (d: ReportDay) => dayName.format(new Date(d.date + 'T00:00:00Z'))
           return <>
-            {days.some(href) && <p className="rp-hint">Tap a date to {act === 'fix' ? 'regularize it' : 'apply leave'}.</p>}
+            {days.some(href) && <p className="rp-hint"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path pathLength="100" d="M50 100H0V0H100V100Z" /></svg>
+              <b>Tap a date to {act === 'fix' ? 'regularize it' : 'apply leave'}</b><span>You’ll be taken to {act === 'fix' ? 'Corrections' : 'Leave'}, with the date filled in.</span></p>}
             <p className="rp-dates">{days.map(d => { const to = href(d)
               return to ? <Link key={d.date} className="act" href={to}>{label(d)}<Icon name="chevron" size={12} /></Link>
                 : <button key={d.date} type="button" onClick={() => setPicked(d.date)}>{label(d)}</button> })}</p>
