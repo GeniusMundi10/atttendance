@@ -1,6 +1,6 @@
 'use client'
 // PURPOSE: Monthly attendance report card (shown at /report): payable days up front, the month as a calendar coloured by day status,
-// the few totals that matter (the rest only when not zero), a team list for HR, Admin and managers, and Excel (CSV) downloads.
+// the few totals that matter (the rest only when not zero), a team list for HR, Admin and managers, and formatted Excel (.xlsx) downloads.
 // The History tab reuses it (`mine`): the signed-in person's own month, with Regularize on a missed punch.
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -9,6 +9,7 @@ import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals } from '../../../../features/reports/report.ts'
 import { Fold } from '../admin/Fold'
+import { downloadXlsx } from './xlsx'
 import { markText, monthEnd, useFieldMarks } from '../field/marks'
 import './report.css'
 
@@ -60,14 +61,6 @@ const TOTALS: [keyof ReportTotals, string, string][] = [
 ]
 
 /** Excel opens UTF-8 CSV with a byte-order mark; quotes every cell so names with commas stay in one column. */
-function download(name: string, rows: (string | number)[][]) {
-  const csv = '﻿' + rows.map(r => r.map(c => `"${String(c).replaceAll('"', '""')}"`).join(',')).join('\r\n')
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  a.download = name
-  a.click()
-  URL.revokeObjectURL(a.href)
-}
 
 export function Report({ mine = false }: { mine?: boolean }) {
   const { token, requireMfa } = useAuth()
@@ -95,21 +88,24 @@ export function Report({ mine = false }: { mine?: boolean }) {
     return () => c.abort()
   }, [token, month, employeeId, reload])
 
-  const exportCard = (r: MonthReport) => download(`attendance-${r.employeeCode}-${r.month}.csv`, [
-    ['Employee', r.displayName], ['Code', r.employeeCode], ['Month', r.month], [],
-    ['Date', 'Status', 'In', 'Out', 'Worked', 'Late', 'Short hours', 'Short leave (h)', 'Absent (days)', 'Holiday', 'Correction'],
-    ...r.days.map(d => [d.date, STATUS[d.status], d.in ? time.format(new Date(d.in)) : '', d.out ? time.format(new Date(d.out)) : '',
-      hours(d.workedMinutes), d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours || '', d.absentDays || '', d.holidayName ?? '',
-      r.corrections.filter(c => c.date === d.date).map(c => CSTATUS[c.status]).join(', ')]),
-    [], ...TOTALS.map(([k, label]) => [label, r.totals[k]]),
-    ...Object.entries(tally(r.corrections)).map(([k, n]) => ['Corrections ' + k, n]),
-    [], ['Correction trail'], TRAIL_HEAD, ...r.corrections.map(trailRow),
-  ])
-  const exportTeam = (rows: TeamRow[]) => download(`attendance-team-${month}.csv`, [
-    ['Code', 'Employee', ...TOTALS.map(([, label]) => label), 'Corrections applied', 'Corrections approved', 'Corrections pending', 'Corrections rejected'],
-    ...rows.map(r => { const n = tally(r.corrections); return [r.employeeCode, r.displayName, ...TOTALS.map(([k]) => r.totals[k]), n.applied, n.approved, n.pending, n.rejected] }),
-    [], ['Correction trail'], ['Code', 'Employee', ...TRAIL_HEAD],
-    ...rows.flatMap(r => r.corrections.map(t => [r.employeeCode, r.displayName, ...trailRow(t)])),
+  // Excel downloads: full column names, one sheet per table, numbers as numbers.
+  const exportCard = (r: MonthReport) => { const n = tally(r.corrections)
+    downloadXlsx(`attendance-${r.employeeCode}-${r.month}.xlsx`, [
+      { name: 'Summary', title: [`${r.displayName} (${r.employeeCode})`, `Attendance for ${monthName.format(new Date(r.month + '-01T00:00:00Z'))}`], head: ['Item', 'Value'], widths: [32, 12],
+        rows: [...TOTALS.map(([k, label]) => [label, r.totals[k]]), ['Corrections applied', n.applied], ['Corrections approved', n.approved], ['Corrections pending', n.pending], ['Corrections rejected', n.rejected]] },
+      { name: 'Days', title: [`${r.displayName} (${r.employeeCode})`, 'Every day of the month'],
+        head: ['Date', 'Day', 'Status', 'In', 'Out', 'Worked', 'Late', 'Short hours', 'Short leave (h)', 'Absent (days)', 'Holiday', 'Correction'],
+        rows: r.days.map(d => [d.date, dayShort.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status], at(d.in), at(d.out), d.workedMinutes === null ? '' : hours(d.workedMinutes),
+          d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours || '', d.absentDays || '', d.holidayName ?? '',
+          r.corrections.filter(c => c.date === d.date).map(c => CSTATUS[c.status]).join(', ')]) },
+      { name: 'Corrections', title: [`${r.displayName} (${r.employeeCode})`, 'Correction trail'], head: TRAIL_HEAD, rows: r.corrections.map(trailRow) },
+    ]) }
+  const exportTeam = (rows: TeamRow[]) => downloadXlsx(`attendance-team-${month}.xlsx`, [
+    { name: 'Team', title: [`Attendance for ${monthName.format(new Date(month + '-01T00:00:00Z'))}`, `${rows.length} people`],
+      head: ['Code', 'Employee', ...TOTALS.map(([, label]) => label), 'Corrections applied', 'Corrections approved', 'Corrections pending', 'Corrections rejected'],
+      rows: rows.map(r => { const n = tally(r.corrections); return [r.employeeCode, r.displayName, ...TOTALS.map(([k]) => r.totals[k]), n.applied, n.approved, n.pending, n.rejected] }) },
+    { name: 'Corrections', title: ['Correction trail', `${monthName.format(new Date(month + '-01T00:00:00Z'))}`], head: ['Code', 'Employee', ...TRAIL_HEAD],
+      rows: rows.flatMap(r => r.corrections.map(t => [r.employeeCode, r.displayName, ...trailRow(t)])) },
   ])
 
   return <section className="report">
@@ -127,7 +123,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
     {message && <p className="form-error" role="alert">{message}</p>}
     {!card && !message && <p className="muted">Loading…</p>}
     {!employeeId && team && team.length > 1 && <div className="card">
-      <div className="rp-head"><h2>Everyone</h2><button type="button" className="rp-dl" aria-label="Download everyone as Excel" onClick={() => exportTeam(team)}><Icon name="download" size={18} /></button></div>
+      <div className="rp-head"><h2>Everyone</h2><button type="button" className="rp-dl" aria-label="Download everyone as an Excel file" onClick={() => exportTeam(team)}><Icon name="download" size={18} /></button></div>
       <ul className="rp-team">{team.map(r => <li key={r.employeeId}><Link href={`/report?month=${month}&employeeId=${r.employeeId}`}>
         <span className="who"><b>{r.displayName}</b><small>{num(r.totals.present)} present · <span className={r.totals.lateCount > 3 ? 'warn' : undefined}>{r.totals.lateCount} late</span> · {num(r.totals.totalAbsentDays)} absent{r.corrections.length > 0 && ` · ${r.corrections.length} correction${r.corrections.length === 1 ? '' : 's'}`}</small></span>
         <span className="rp-pay"><b>{num(r.totals.payableDays)}</b><small>payable</small></span>
@@ -188,7 +184,7 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
   return <div className="card">
     <div className="rp-head">
       <div className="who"><b>{card.displayName}</b><small className="employee-code">{card.employeeCode}</small></div>
-      <button type="button" className="rp-dl" aria-label="Download this month as Excel" onClick={onExport}><Icon name="download" size={18} /></button>
+      <button type="button" className="rp-dl" aria-label="Download this month as an Excel file" onClick={onExport}><Icon name="download" size={18} /></button>
     </div>
     <p className="rp-hero"><b>{num(t.payableDays)}</b><span>payable {t.payableDays === 1 ? 'day' : 'days'} of {t.calendarDays}</span></p>
     {cut > 0 && <p className="rp-cut">Includes {num(cut)} {cut === 1 ? 'day' : 'days'} cut: {[t.lateDeduction && `${t.lateCount} late arrivals`, t.shortHoursDeduction && `${t.shortHoursDays} short-hours days`].filter(Boolean).join(' and ')} (3 of each are free).</p>}
