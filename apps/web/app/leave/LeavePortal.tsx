@@ -97,6 +97,7 @@ function TimePick({label,value,options,disabled,onPick}:{label:string,value:stri
 }
 const MAX_FILE=5*1024*1024
 const dayOf=(d:string)=>dayLabel.format(new Date(d+'T12:00:00+05:30'))
+const tagText=(r:LeaveRequest)=>({PAID:'Paid',UNPAID:'Unpaid',OPTIONAL:'Optional',SHORT:'Short leave'} as const)[r.leaveType]+({FULL:'',FIRST_HALF:' · 1st half',SECOND_HALF:' · 2nd half'} as const)[r.portion]
 const appliedAt=new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})
 const done=['Request submitted for approval.','Decision recorded.']
 // Through the shared api(): reads are remembered and dropped on a leave signal or any write. Errors keep their code as the message.
@@ -167,12 +168,14 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=kindText(request)+(group.length>1?` · ${group.length} working days`:'')
           if(mine) return <span className="who"><b>{dates}</b><small>{kind}</small></span>
           const old=request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*864e5
-          return <span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b>
-            <small className={'applied'+(old?' old':'')}>Applied {appliedAt.format(new Date(request.createdAt))}{old&&' · waiting over 2 days'}</small></span>})()}
+          // Name on the left; the type and when they applied sit top right.
+          return <><span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b></span>
+            <span className="rq-meta"><span className={'kind '+request.leaveType.toLowerCase()}>{tagText(request)}</span>
+              <small className={'applied'+(old?' old':'')}><span className="sr-only">Applied </span>{appliedAt.format(new Date(request.createdAt))}{old&&<span className="sr-only">, waiting over 2 days</span>}</small></span></>})()}
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
       </div>
       <div className="rq-body">
-      {!mine&&<p className="rq-ask"><b>{group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate)}</b><span className={'kind '+request.leaveType.toLowerCase()}>{kindText(request).replace('Leave without pay','Unpaid').replace('Paid leave','Paid')}</span>{group.length>1&&<span className="n">{group.length} working days</span>}</p>}
+      {!mine&&<p className="rq-ask"><b>{group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate)}</b>{request.leaveType==='SHORT'&&<span className="n">{request.shortHours} h{request.shortStart&&request.shortHours?` · ${request.shortStart}–${addHours(request.shortStart,request.shortHours)}`:''}</span>}{group.length>1&&<span className="n">{group.length} working days</span>}</p>}
       {request.hasAttachment&&<button type="button" className="secondary" onClick={()=>void view(request.id)}>View attachment</button>}
       {request.note && <p className="leave-note"><b>Reason</b>{request.note}</p>}
       {request.decisionReason && <p className={'leave-note '+request.status.toLowerCase()}><b>{request.status==='REJECTED'?'Rejection reason':'Decision note'}</b>{request.decisionReason}</p>}
