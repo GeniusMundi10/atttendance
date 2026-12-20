@@ -23,7 +23,7 @@ export function correctionLimit(): number {
 export type CorrectionDecision = 'APPROVE' | 'REJECT';
 export type CorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type CorrectionDay = {
-  dayId: string; requestId: string; employeeId: string; date: string;
+  dayId: string; requestId: string; employeeId: string; employeeName: string; date: string;
   proposedIn: string | null; proposedOut: string | null;
   reason: string; status: CorrectionStatus; revision: number;
   overrideReason: string | null; decidedBy: string | null; decidedAt: string | null;
@@ -67,7 +67,7 @@ function fromRow(row: Record<string, unknown>): CorrectionDay {
   const original = ((row.original ?? []) as { action: 'IN' | 'OUT'; at: string }[]).map(p => ({ action: p.action, at: new Date(p.at).toISOString() }));
   const corrected = [...(proposedIn ? [{ action: 'IN' as const, at: proposedIn }] : []), ...(proposedOut ? [{ action: 'OUT' as const, at: proposedOut }] : [])];
   return { original, corrected, decidedById: row.decided_by == null ? null : String(row.decided_by),
-    dayId: String(row.day_id), requestId: String(row.request_id), employeeId: String(row.employee_id),
+    dayId: String(row.day_id), requestId: String(row.request_id), employeeId: String(row.employee_id), employeeName: String(row.employee_name ?? ''),
     date: String(row.work_date).slice(0, 10), proposedIn: iso(row.proposed_in_at), proposedOut: iso(row.proposed_out_at),
     reason: String(row.reason), status: row.status as CorrectionStatus, revision: Number(row.revision),
     overrideReason: row.decision_reason == null ? null : String(row.decision_reason),
@@ -75,11 +75,12 @@ function fromRow(row: Record<string, unknown>): CorrectionDay {
   };
 }
 const daySelect = `SELECT d.day_id,d.request_id,d.employee_id,d.work_date::text AS work_date,d.proposed_in_at,d.proposed_out_at,
-  d.status,d.revision,d.decision_reason,d.decided_by,d.decided_at,r.reason,e.display_name AS decided_by_name,
+  d.status,d.revision,d.decision_reason,d.decided_by,d.decided_at,r.reason,e.display_name AS decided_by_name,w.display_name AS employee_name,
   (SELECT coalesce(json_agg(json_build_object('action',p.action,'at',p.recorded_at) ORDER BY p.recorded_at),'[]'::json)
      FROM attendance_punches p WHERE p.employee_id=d.employee_id AND (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date=d.work_date) AS original
   FROM correction_days d JOIN correction_requests r ON r.request_id=d.request_id
-  LEFT JOIN access_employees e ON e.id=d.decided_by`;
+  LEFT JOIN access_employees e ON e.id=d.decided_by
+  LEFT JOIN access_employees w ON w.id=d.employee_id`;
 
 async function checkedActor(client: QueryClient, actor: Actor): Promise<Actor> {
   const resolved = await resolveAuthenticatedSubject(client, actor);

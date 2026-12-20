@@ -7,7 +7,7 @@ import { dayText, timeText } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
 
-type Day = {dayId:string,requestId:string,employeeId:string,date:string,proposedIn:string|null,proposedOut:string|null,
+type Day = {dayId:string,requestId:string,employeeId:string,employeeName:string,date:string,proposedIn:string|null,proposedOut:string|null,
   reason:string,status:'PENDING'|'APPROVED'|'REJECTED',revision:number,overrideReason:string|null,decidedAt:string|null,decidedBy:string|null,
   original:{action:'IN'|'OUT',at:string}[],corrected:{action:'IN'|'OUT',at:string}[]}
 type Draft = {date:string,proposedIn:string,proposedOut:string}
@@ -106,33 +106,33 @@ function Corrections() {
   useEffect(()=>{if (needMfa) requireMfa()},[needMfa])
   return <section><h1>Attendance corrections</h1>
     {forId?<p>Applying for {forName||'…'}</p>:<p>Up to {limit??'…'} dates a month. Rejected dates don&apos;t count.</p>}
-    <form className="wide-form" onSubmit={submit}><h2>{forId?'Record a correction':'Request a correction'}</h2>
-      {drafts.map((day,index)=><div className="date-row" key={index}>
-        <label>Date<input type="date" required value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
-        <label>In<input type="time" value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
-        <label>Out<input type="time" value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label>
-        {drafts.length>1&&<button className="secondary" type="button" onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}>Remove</button>}
+    <form className="card cx-form" onSubmit={submit}>
+      {drafts.map((day,index)=><div className="cx-day" key={index}>
+        <div className="cx-date"><label>Date<input type="date" required value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
+          {drafts.length>1&&<button className="hide" type="button" aria-label={`Remove date ${index+1}`} onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
+        <div className="cx-times"><label>In<input type="time" value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
+          <label>Out<input type="time" value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label></div>
       </div>)}
-      <button type="button" className="secondary" disabled={drafts.length>=31} onClick={()=>setDrafts(current=>[...current,empty()])}>Add date</button>
-      <label>Reason<textarea required maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>
+      <button type="button" className="hide cx-add" disabled={drafts.length>=31} onClick={()=>setDrafts(current=>[...current,empty()])}><Icon name="plus" size={14}/> Add another date</button>
+      <label>Reason<textarea required maxLength={1000} rows={2} placeholder="e.g. Forgot to check out" value={reason} onChange={event=>setReason(event.target.value)}/></label>
       <button disabled={busy||drafts.some(day=>!day.proposedIn&&!day.proposedOut)}>{forId?'Save correction':'Submit correction'}</button>
     </form>
     <p role="status">{message}</p>
     {!forId&&<>
-    <h2>Your requested dates</h2>{mine.length?mine.map(day=><article className="status-card" key={day.dayId}>
+    <div className="section-head"><h2>My requests</h2><button type="button" className="hide" aria-pressed={history.mine} onClick={()=>setHistory(h=>({...h,mine:!h.mine}))}><Icon name="history" size={14}/> History</button></div>
+    {mine.length?mine.map(day=><article className="status-card" key={day.dayId}>
       <strong>{dayText(day.date)} · {statusLabel[day.status]??day.status}</strong><p>{day.reason}</p>
       <p>In {day.proposedIn?timeText(day.proposedIn):'no change'} · Out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
-    </article>):<p>No correction dates pending.</p>}
-    <button type="button" className="hide" onClick={()=>setHistory(h=>({...h,mine:!h.mine}))}><Icon name="history" size={14}/> History</button>
+    </article>):<p className="muted">Nothing pending.</p>}
     {history.mine&&(old.mine.length?old.mine.map(day=><Decided key={day.dayId} day={day}/>):<p>Nothing decided yet.</p>)}
     {(operator||review.length>0)&&<>
-    <h2>Dates awaiting your review</h2>{review.length?review.map(day=><article className="status-card" key={day.dayId}>
-      <strong>{dayText(day.date)}</strong><p>Employee: <span className="ref">{day.employeeId}</span></p><p>Request: {day.reason}</p>
+    <div className="section-head"><h2>To review</h2><button type="button" className="hide" aria-pressed={history.review} onClick={()=>setHistory(h=>({...h,review:!h.review}))}><Icon name="history" size={14}/> History</button></div>
+    {review.length?review.map(day=><article className="status-card" key={day.dayId}>
+      <strong>{day.employeeName||'Employee'} · {dayText(day.date)}</strong><p>{day.reason}</p>
       <p>Proposed in {day.proposedIn?timeText(day.proposedIn):'no change'} · out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
       <label>Decision reason<input maxLength={1000} value={decisionReasons[day.dayId]||''} onChange={event=>setDecisionReasons(current=>({...current,[day.dayId]:event.target.value}))}/></label>
       <div className="controls"><button disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'APPROVE')}>Approve</button><button className="secondary" disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'REJECT')}>Reject</button></div>
-    </article>):<p>No dates await your review.</p>}
-    <button type="button" className="hide" onClick={()=>setHistory(h=>({...h,review:!h.review}))}><Icon name="history" size={14}/> History</button>
+    </article>):<p className="muted">Nothing to review.</p>}
     {history.review&&(old.review.length?old.review.map(day=><Decided key={day.dayId} day={day}/>):<p>Nothing decided yet.</p>)}
     </>}
     </>}

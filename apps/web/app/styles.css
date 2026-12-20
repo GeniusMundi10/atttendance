@@ -355,8 +355,11 @@ table{width:100%;border-collapse:collapse;text-align:left;background:var(--surfa
 th,td{padding:13px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700;background:var(--orange-soft)}
 tr:last-child td{border-bottom:0}
-.date-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
-.date-row label{min-width:140px;flex:1}
+.cx-form{display:grid;gap:12px}
+.cx-day{display:grid;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.cx-date{display:flex;align-items:end;gap:8px}.cx-date label{flex:1}
+.cx-times{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cx-add{justify-self:start}
 .status-card{background:var(--surface);border-radius:var(--radius);padding:18px;margin:14px 0;box-shadow:var(--shadow)}
 .ref{font:12px/1.5 monospace;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:760px){
