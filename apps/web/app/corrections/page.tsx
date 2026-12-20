@@ -1,6 +1,6 @@
 'use client'
 // PURPOSE: Let employees request attendance date corrections and authorized reviewers decide each date.
-import { Suspense, useEffect, useState, type FormEvent } from 'react'
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, useAuth, useLive } from '../AppShell'
 import { dayText, timeText } from '../dates'
@@ -43,9 +43,12 @@ function explain(error:unknown) {const code=error instanceof Error?error.message
 export default function CorrectionsPage() {return <Suspense fallback={<p>Loading…</p>}><Corrections/></Suspense>}
 
 function Corrections() {
-  const {token,requireMfa,operator}=useAuth()
+  const {token,requireMfa,operator,me}=useAuth()
   const router=useRouter()
-  const forId=useSearchParams().get('for')
+  const params=useSearchParams(), forId=params.get('for')
+  // From History's Regularize: the day comes filled in; a missing time is taken from the shift, so only the reason is left.
+  const fill=params.get('date')
+  const reasonRef=useRef<HTMLTextAreaElement>(null)
   const [forName,setForName]=useState('')
   const [history,setHistory]=useState({mine:false,review:false})
   const [old,setOld]=useState<{mine:Day[],review:Day[]}>({mine:[],review:[]})
@@ -62,6 +65,19 @@ function Corrections() {
   useOnRefresh(()=>setReload(n=>n+1))
   useLive(['correction'],()=>setReload(n=>n+1))
   useEffect(()=>{setMine([]);setReview([]);setNeedMfa(false)},[token])
+  useEffect(()=>{
+    if (!fill||forId) return
+    const known={date:fill,proposedIn:params.get('in')??'',proposedOut:params.get('out')??''}
+    setDrafts([known])
+    reasonRef.current?.focus()
+    if ((known.proposedIn&&known.proposedOut)||!token||!me?.employeeId) return
+    call<{days:{startTime:string|null,requiredMinutes:number|null}[]}>(`/api/schedule/days/${encodeURIComponent(me.employeeId)}?from=${fill}&to=${fill}`,token).then(({days})=>{
+      const d=days[0]; if (!d?.startTime) return
+      const start=d.startTime.slice(0,5), m=Number(start.slice(0,2))*60+Number(start.slice(3))+(d.requiredMinutes??0)
+      const end=String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+      setDrafts(current=>current.map((x,i)=>i?x:{...x,proposedIn:x.proposedIn||start,proposedOut:x.proposedOut||end}))
+    }).catch(()=>{})
+  },[fill,forId,token,me?.employeeId])
   useEffect(()=>{
     if (!token||!forId) return
     call<{displayName:string}>('/api/employees-admin/'+encodeURIComponent(forId),token).then(e=>setForName(e.displayName)).catch(()=>setForName(''))
@@ -117,7 +133,7 @@ function Corrections() {
         </div>)}
       </div>
       <button type="button" className="hide cx-add" disabled={drafts.length>=31} onClick={()=>setDrafts(current=>[...current,empty()])}><Icon name="plus" size={14}/> Add another date</button>
-      <label>Reason<textarea required maxLength={1000} rows={2} placeholder="e.g. Forgot to check out" value={reason} onChange={event=>setReason(event.target.value)}/></label>
+      <label>Reason<textarea ref={reasonRef} required maxLength={1000} rows={2} placeholder="e.g. Forgot to check out" value={reason} onChange={event=>setReason(event.target.value)}/></label>
       <button disabled={busy||drafts.some(day=>!day.proposedIn&&!day.proposedOut)}>{forId?'Save correction':'Submit correction'}</button>
     </form>
     <p role="status">{message}</p>

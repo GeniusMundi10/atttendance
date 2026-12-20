@@ -282,6 +282,9 @@ a.link-btn.secondary{background:var(--surface);color:var(--ink);border:1px solid
 .day-row.slim>summary,.absent-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;padding:10px 0}
 .slim-label{display:flex;align-items:baseline;gap:4px;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600;color:var(--muted)}
 .slim-label b{font-size:16px;color:var(--orange)}
+.slim-label:has(b){width:64px;max-width:none}
+.regularize{padding:5px 10px;border:1px solid var(--orange);border-radius:999px;color:var(--orange);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+@media(hover:hover){.regularize:hover{background:var(--orange-soft)}}
 .slim-label:not(:has(b)){display:block;color:var(--ink)}
 .slim-times{display:flex;align-items:center;gap:3px;min-width:0;overflow:hidden;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 /* Slim rows keep the in/out icons, just smaller. */

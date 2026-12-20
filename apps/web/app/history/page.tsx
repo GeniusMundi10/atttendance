@@ -72,7 +72,7 @@ export default function HistoryPage() {
       {(() => {
         const shown = monthDays.filter(filters[filter])
         return shown.length === 0 ? <p className="muted">No matching records.</p>
-          : <div className="day-rows">{shown.map(day => <DayRow key={day.date} slim day={day} punches={punches} kind={own[day.date]} half={ownHalves[day.date]} />)}</div>
+          : <div className="day-rows">{shown.map(day => <DayRow key={day.date} slim regularize day={day} punches={punches} kind={own[day.date]} half={ownHalves[day.date]} />)}</div>
       })()}
     </>}
   </section>
