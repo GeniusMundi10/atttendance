@@ -75,7 +75,7 @@ test('correction HTTP flow requires employee ownership and scoped, MFA protected
   assert.equal(record.days[0].in.source, 'APPROVED_CORRECTION');
   assert.equal(record.days[0].out.recordedAt, '2026-11-10T12:00:00.000Z');
   // After the decision: gone from the pending lists, present in the decided ones with who and when.
-  assert.equal((await (await request(ids.employee, '/api/corrections/requests?scope=mine')).json()).days.length, 0);
+  assert.deepEqual((await (await request(ids.employee, '/api/corrections/requests?scope=mine')).json()).days.map((d: any) => d.status), ['APPROVED']);
   const decided = (await (await request(ids.employee, '/api/corrections/requests?scope=decided')).json()).days;
   assert.deepEqual(decided.map((d: any) => [d.date, d.status, d.decidedBy, d.overrideReason]), [['2026-11-10', 'APPROVED', 'manager', 'Verified schedule']]);
   assert.deepEqual(decided[0].original, []);

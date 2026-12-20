@@ -76,7 +76,7 @@ function Corrections() {
     let active=true
     Promise.all([call<{days:Day[],limit:number}>('/api/corrections/requests?scope=mine',token),
       call<{days:Day[]}>('/api/corrections/requests?scope=review',token)]).then(([owned,queue])=>{
-        if (active) {setMine(owned.days);setLimit(owned.limit);setReview(queue.days);setMessage('')}
+        if (active) {setMine(owned.days.filter(d=>d.status==='PENDING'));setLimit(owned.limit);setReview(queue.days);setMessage('')}
       }).catch(error=>{if (active) {setNeedMfa(error instanceof Error && error.message==='mfa_required');setMessage(explain(error))}})
     return ()=>{active=false}
   },[token,reload])

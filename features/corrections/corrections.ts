@@ -144,7 +144,7 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
 }
 
 /**
- * mine / review: pending only. decided: my own decided days. review_decided: decided days a reviewer can see.
+ * mine: my days, every status (the profile counts approved ones against the limit). review: pending only. decided: my own decided days. review_decided: decided days a reviewer can see.
  * person: every status for `employeeId`, ADMIN/HR of the same company only.
  */
 export type CorrectionScope = 'mine' | 'decided' | 'review' | 'review_decided' | 'person';
@@ -155,7 +155,7 @@ export async function listCorrectionDays(client: QueryClient, actor: Actor, scop
     OR EXISTS(SELECT 1 FROM access_manager_reports m WHERE m.manager_id=$1 AND m.report_id=d.employee_id AND m.active))`;
   const params: unknown[] = [viewer.employeeId];
   let condition: string;
-  if (scope === 'mine') condition = "d.employee_id=$1 AND d.status='PENDING'";
+  if (scope === 'mine') condition = 'd.employee_id=$1';
   else if (scope === 'decided') condition = "d.employee_id=$1 AND d.status<>'PENDING'";
   else if (scope === 'review') condition = reviewable("='PENDING'");
   else if (scope === 'review_decided') condition = reviewable("<>'PENDING'");
