@@ -69,7 +69,7 @@ function Message({message}:{message:string}) {
 }
 
 /** Own requests (`mine`), or requests this reader may decide (Admin). `refresh` reloads when it changes. */
-export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:number,onLoaded?:(requests:LeaveRequest[])=>void}) {
+export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,title?:string,refresh?:number,onLoaded?:(requests:LeaveRequest[])=>void}) {
   const {token}=useAuth()
   const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
@@ -116,7 +116,7 @@ export function LeaveRequests({mine,refresh=0,onLoaded}:{mine:boolean,refresh?:n
   }
   return <>
     <Message message={message}/>
-    <div className="leave-tools"><button type="button" className="hide" aria-pressed={history} onClick={()=>setHistory(h=>!h)}><Icon name="history" size={14}/> {history?'Back to open':'History'}</button></div>
+    <div className={title?'section-head':'leave-tools'}>{title&&<h2>{title}</h2>}<button type="button" className="hide" aria-pressed={history} onClick={()=>setHistory(h=>!h)}><Icon name="history" size={14}/> {history?'Back to open':'History'}</button></div>
     {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((group,index)=>{const request=group[0],last=group[group.length-1];return <li key={request.batchId??request.id} className="rq" style={{'--i':index} as CSSProperties}>
       <div className="rq-head">
         <span className="tile"><Icon name="leave" size={18}/></span>
@@ -214,15 +214,17 @@ function Portal() {
     <p className="page-lead">{forId?`Applying for ${forName||'this employee'}. It is approved straight away and logged.`:'From the 1st of last month up to 60 days ahead.'}</p>
 
     <form onSubmit={apply} className="card leave-form">
-      <label>Leave type<select value={leaveType} onChange={e=>setLeaveType(e.target.value as LeaveType)}>
-        <option value="PAID" disabled={paidLeft===0}>Paid leave · {balance?`${paidLeft} of ${balance.credit} left this month`:'loading…'}</option>
-        <option value="UNPAID" disabled={paidLeft>0}>Leave without pay{paidLeft>0?' · after your paid leave is used':''}</option>
-        <option value="SHORT" disabled={(balance?.shortHoursLeft??0)<0.5}>Short leave · {balance?`${balance.shortHoursLeft} of 8 h left`:'loading…'}</option>
-        <option value="OPTIONAL" disabled={(balance?.optionalHolidayLeft??0)<1||(!forId&&!!balance?.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0))}>Optional holiday · {!balance?'loading…':balance.optionalHolidayLeft<1?'used this year':balance.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)?`from ${dayOf(balance.optionalHolidayFrom)}`:'1 a year'}</option>
-      </select></label>
-      {(leaveType==='PAID'||leaveType==='UNPAID')&&!range&&<label>Length<select value={portion} onChange={e=>setPortion(e.target.value as Portion)}>
-        <option value="FULL">Full day</option><option value="FIRST_HALF">First half (morning)</option><option value="SECOND_HALF">Second half (afternoon)</option>
-      </select></label>}
+      <div className="leave-types" role="radiogroup" aria-label="Leave type">
+        {([
+          ['PAID','Paid',paidLeft===0,balance?`${paidLeft} of ${balance.credit} left`:'…'],
+          ['UNPAID','Without pay',paidLeft>0,paidLeft>0?'After paid leave':'Any length'],
+          ['SHORT','Short',(balance?.shortHoursLeft??0)<0.5,balance?`${balance.shortHoursLeft} of 8 h left`:'…'],
+          ['OPTIONAL','Optional holiday',(balance?.optionalHolidayLeft??0)<1||(!forId&&!!balance?.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)),!balance?'…':balance.optionalHolidayLeft<1?'Used this year':balance.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)?`From ${dayOf(balance.optionalHolidayFrom)}`:'1 a year'],
+        ] as [LeaveType,string,boolean,string][]).map(([type,name,off,left])=><button type="button" key={type} role="radio" aria-checked={leaveType===type} className={leaveType===type?'on':undefined} disabled={off} onClick={()=>setLeaveType(type)}><b>{name}</b><span>{left}</span></button>)}
+      </div>
+      {(leaveType==='PAID'||leaveType==='UNPAID')&&!range&&<div className="segmented" role="radiogroup" aria-label="Length">
+        {([['FULL','Full day'],['FIRST_HALF','1st half'],['SECOND_HALF','2nd half']] as [Portion,string][]).map(([p,t])=><button type="button" key={p} role="radio" aria-checked={portion===p} className={portion===p?'on':undefined} onClick={()=>setPortion(p)}>{t}</button>)}
+      </div>}
       {leaveType==='SHORT'&&<>
         <div className="sl-grp"><span>How long</span>
           <div className="sl-hours" role="group" aria-label="How long">
@@ -243,16 +245,15 @@ function Portal() {
       </>}
       <label>{leaveType==='UNPAID'?'From date':'Date'}<input type="date" required min={forId?undefined:lastMonthFirst()} max={forId?undefined:ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>
       {leaveType==='UNPAID'&&<label>To date (optional)<input type="date" min={workDate||(forId?undefined:lastMonthFirst())} max={forId?undefined:ist(60)} value={toDate} onChange={e=>setToDate(e.target.value)}/></label>}
-      {forId?<label>Reason<textarea required maxLength={500} rows={3} placeholder="Why you are applying for them" value={reason} onChange={e=>setReason(e.target.value)}/></label>
-        :<label>Reason for leave<textarea required maxLength={1000} rows={3} placeholder="e.g. Family function, medical appointment" value={note} onChange={e=>setNote(e.target.value)}/></label>}
-      <label>Attachment (optional)<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
+      {forId?<label>Reason<textarea required maxLength={500} rows={2} placeholder="Why you are applying for them" value={reason} onChange={e=>setReason(e.target.value)}/></label>
+        :<label>Reason<textarea required maxLength={1000} rows={2} placeholder="e.g. Family function" value={note} onChange={e=>setNote(e.target.value)}/></label>}
+      <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
       <button disabled={busy||customBad||(leaveType==='PAID'&&paidLeft===0)}>{busy?'Submitting…':`Apply for ${typeText[leaveType].toLowerCase()}`}</button>
       <Message message={message}/>
     </form>
     <p className="muted small">One paid day a month; unused paid leave is encashed, not carried forward.</p>
 
-    {!forId&&<><h2>My requests</h2>
-    <LeaveRequests mine refresh={reload}/></>}
+    {!forId&&<LeaveRequests mine title="My requests" refresh={reload}/>}
   </section>
 }
 export function LeavePortal() { return <Suspense fallback={<p className="muted">Loading…</p>}><Portal/></Suspense> }

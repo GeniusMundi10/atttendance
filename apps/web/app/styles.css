@@ -226,6 +226,16 @@ html{overscroll-behavior-y:contain}
 .leave-note.rejected{background:#fbe7e3;color:#6e2a18}
 .leave-note.rejected b{color:var(--danger-ink)}
 .leave-tools{display:flex;justify-content:flex-end}
+.leave-types{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.leave-types button{all:unset;box-sizing:border-box;display:grid;gap:2px;min-height:56px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;transition:border-color .15s,background-color .15s}
+.leave-types b{font-size:14px;color:var(--ink)}
+.leave-types span{font-size:12px;color:var(--muted)}
+.leave-types button.on{border-color:var(--orange);background:var(--orange-soft)}
+.leave-types button:disabled{opacity:.45;cursor:default}
+.leave-types button:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+.leave-form .segmented{margin:0}
+.attach{display:flex!important;align-items:center;gap:8px;min-height:44px;color:var(--orange);font-size:14px;font-weight:600;cursor:pointer}
+.attach input{position:absolute;width:1px;height:1px;opacity:0}
 .decide{display:grid;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .decide-buttons{display:flex;gap:8px}
 .decide-buttons button{flex:1;min-height:42px;padding:8px 14px}
