@@ -69,3 +69,7 @@
 .rp-dates{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0 12px 12px}
 .rp-dates button{min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:12.5px;font-weight:600}
 @media(hover:hover){.rp-dates button:hover:not(:disabled){background:var(--hover);border-color:var(--line)}}
+.rp-where{position:absolute;left:0;right:0;bottom:3px;display:flex;justify-content:center;opacity:.75}
+.rp-cal button.bad .rp-where{opacity:.9}
+.rp-wkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin:10px 0 0;font-size:12px;color:var(--muted)}
+.rp-wkey span{display:inline-flex;align-items:center;gap:4px}

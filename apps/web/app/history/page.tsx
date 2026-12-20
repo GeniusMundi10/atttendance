@@ -1,79 +1,8 @@
 'use client'
-// PURPOSE: The signed-in employee's full attendance: month summary, effective days (corrections applied) by month, and each day's original kiosk punches.
-import { useEffect, useState } from 'react'
-import { ApiError, Icon, api, useAuth } from '../AppShell'
-import { duration } from '../Home'
-import { useOnRefresh } from '../PullToRefresh'
-import { recent, useFieldMarks } from '../field/marks'
-import { DayRow, corrected, istDate, worked, type EffectiveDay, type Receipt } from './DayRow'
-
-type Filter = 'all' | 'corrected' | 'incomplete'
-
-const ist = (date: string) => new Date(date + 'T12:00:00+05:30')
-const fmt = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-IN', { ...options, timeZone: 'Asia/Kolkata' })
-const monthShort = fmt({ month: 'short', year: 'numeric' })
-const filters: Record<Filter, (day: EffectiveDay) => boolean> = {
-  all: () => true,
-  corrected,
-  incomplete: day => !day.in || !day.out,
-}
+// PURPOSE: The History tab: the signed-in person's own month as the attendance report (calendar, day line, breakdown), with Regularize on a missed punch.
+import { Suspense } from 'react'
+import { Report } from '../report/Report'
 
 export default function HistoryPage() {
-  const { token, requireMfa } = useAuth()
-  const [days, setDays] = useState<EffectiveDay[] | null>(null)
-  const [employeeId, setEmployeeId] = useState('')
-  const fieldDays = useFieldMarks(...recent(istDate(new Date().toISOString())))
-  const own = fieldDays.marks[employeeId] ?? {}, ownHalves = fieldDays.halves[employeeId] ?? {}
-  const [punches, setPunches] = useState<Receipt[]>([])
-  const [message, setMessage] = useState('')
-  const [chosenMonth, setChosenMonth] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
-  const [reload, setReload] = useState(0)
-  useOnRefresh(() => setReload(n => n + 1))
-  useEffect(() => {
-    const controller = new AbortController()
-    api<{ employeeId: string }>('/api/me/face-enrollment', token, { signal: controller.signal })
-      .then(me => { setEmployeeId(me.employeeId); return api<{ punches: Receipt[], days: EffectiveDay[] }>('/api/employees/' + encodeURIComponent(me.employeeId) + '/punches', token, { signal: controller.signal }) })
-      .then(data => { if (!controller.signal.aborted) { setDays(data.days); setPunches(data.punches) } })
-      .catch(error => {
-        if (controller.signal.aborted) return
-        if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()
-        else setMessage('Could not load your history. Try again.')
-      })
-    return () => controller.abort()
-  }, [token, reload])
-
-  // Days arrive newest first; group them by IST month, keeping that order.
-  const months = new Map<string, EffectiveDay[]>()
-  for (const day of days ?? []) months.set(day.date.slice(0, 7), [...(months.get(day.date.slice(0, 7)) ?? []), day])
-  const month = chosenMonth || [...months.keys()][0] || ''
-  const monthDays = months.get(month) ?? []
-
-  return <section className="history">
-    <h1>History</h1>
-    {message && <p className="form-error" role="alert">{message}</p>}
-    {days === null ? <p className="muted">Loading…</p> : days.length === 0 ? <p className="muted">No attendance yet.</p> : <>
-      <div className="filters">
-        <label className="picker"><Icon name="leave" size={20} /><span className="sr-only">Month</span>
-          <select value={month} onChange={e => setChosenMonth(e.target.value)}>
-            {[...months.keys()].map(key => <option key={key} value={key}>{monthShort.format(ist(key + '-15'))}</option>)}
-          </select>
-        </label>
-        <label className="picker"><Icon name="filter" size={20} /><span className="sr-only">Show</span>
-          <select value={filter} onChange={e => setFilter(e.target.value as Filter)}>
-            <option value="all">All Records</option>
-            <option value="corrected">Corrected</option>
-            <option value="incomplete">Missing punch</option>
-          </select>
-        </label>
-      </div>
-
-      <p className="month-line"><b>{duration(monthDays.reduce((sum, day) => sum + worked(day), 0))}</b> worked · {monthDays.length} {monthDays.length === 1 ? 'day' : 'days'}</p>
-      {(() => {
-        const shown = monthDays.filter(filters[filter])
-        return shown.length === 0 ? <p className="muted">No matching records.</p>
-          : <div className="day-rows">{shown.map(day => <DayRow key={day.date} slim regularize day={day} punches={punches} kind={own[day.date]} half={ownHalves[day.date]} />)}</div>
-      })()}
-    </>}
-  </section>
+  return <Suspense fallback={<p className="muted">Loading…</p>}><Report mine /></Suspense>
 }
