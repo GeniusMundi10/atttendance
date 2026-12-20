@@ -90,11 +90,16 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .wfh-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--m)}
 .cal-key{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 4px 0;font-size:12px;font-weight:600;color:var(--muted)}
 .cal-key span,.dchip small{display:inline-flex;align-items:center;gap:5px}
-.wfh-sum{display:grid;gap:6px;margin:4px 0}
-.wfh-sum-parts{display:flex;flex-wrap:wrap;gap:6px}
-.wfh-sum-parts span{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:13px;font-weight:600;color:var(--ink)}
-.wfh-sum-line{margin:0;font-size:13px;color:var(--muted)}
+.wfh-sum{display:table;width:100%;border-collapse:collapse;margin:4px 0;font-size:13px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.wfh-sum th,.wfh-sum td{padding:9px 10px;min-width:0;border-bottom:0;text-transform:none;letter-spacing:normal;text-align:left;vertical-align:top;border-top:1px solid var(--line)}
+.wfh-sum thead th{border-top:0;background:var(--paper);color:var(--muted);font-size:12px;font-weight:600}
+.wfh-sum tbody th{white-space:nowrap;font-weight:600;font-size:13px;color:var(--ink);background:var(--surface)}
+.wfh-sum tbody th .wfh-dot{margin-right:6px;vertical-align:1px}
+.wfh-sum td:last-child,.wfh-sum th:last-child{text-align:right;white-space:nowrap}
+.wfh-sum tfoot th,.wfh-sum tfoot td{font-weight:700;font-size:13px;color:var(--ink);background:var(--paper)}
+.wfh-sum tfoot .over td{color:var(--danger-ink)}
 .wfh-sum-line.over{color:var(--danger-ink);font-weight:600}
+.wfh-sum-line{margin:0;font-size:13px;color:var(--muted)}
 .dchip small{font-size:11px;font-weight:600}
 .mode-pick{display:flex;flex-wrap:wrap;gap:8px}
 .mode-pick button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;transition:background-color .15s,border-color .15s}

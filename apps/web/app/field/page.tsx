@@ -44,7 +44,16 @@ async function forPerson(id: string, token: string, signal: AbortSignal): Promis
 const mine = (token: string, signal: AbortSignal) => api<FieldMe>('/api/field/me', token, { signal }).then(me => ({ me, name: '' }))
 
 const MODES = Object.keys(PORTION_CHIP) as Portion[]
-const PART_TEXT: Record<Portion, [string, string]> = { FULL: ['full day', 'full days'], FIRST_HALF: ['first half', 'first halves'], SECOND_HALF: ['second half', 'second halves'] }
+const monthOf = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' })
+/** Sorted dates as "23, 24, 25 Dec · 2 Jan": days grouped under their month. */
+const dateList = (days: string[]) => {
+  const groups: [string, number[]][] = []
+  for (const d of days) {
+    const m = monthOf.format(new Date(d + 'T12:00:00Z')), last = groups.at(-1)
+    if (last?.[0] === m) last[1].push(Number(d.slice(8))); else groups.push([m, [Number(d.slice(8))]])
+  }
+  return groups.map(([m, ds]) => `${ds.join(', ')} ${m}`).join(' · ')
+}
 
 export default function Page() { return <Suspense fallback={<p className="muted">Loading…</p>}><Field /></Suspense> }
 
@@ -104,7 +113,7 @@ function Field() {
   const dates = Object.keys(chosen).sort()
   const cost = dates.reduce((t, d) => t + unitsOf(chosen[d]!), 0)
   const count = (p: Portion) => dates.filter(d => chosen[d] === p).length
-  const parts = MODES.filter(p => count(p)).map(p => ({ p, text: `${count(p)} ${PART_TEXT[p][count(p) === 1 ? 0 : 1]}` }))
+  const rows = MODES.map(p => ({ p, days: dates.filter(d => chosen[d] === p) })).filter(r => r.days.length)
   const left = kind ? kind.balance - cost : 0
   const none = me && me.options.length === 1 ? `No ${KIND_LABELS[me.options[0]!.kind].toLowerCase()} today` : 'No work from home or field work today'
 
@@ -171,10 +180,18 @@ function Field() {
             {MODES.map(p => <button key={p} type="button" role="radio" aria-checked={mode === p} className={'m-' + p} onClick={() => setMode(p)}><i className="wfh-dot" />{PORTION_CHIP[p]}</button>)}
           </div>
           <DayPicker days={calendar} picked={chosen} mode={mode} today={today} onChange={setChosen} />
-          {dates.length === 0 ? <p className="wfh-sum-line">{kind.balance} {kind.balance === 1 ? 'day' : 'days'} left</p> : <div className="wfh-sum">
-            <div className="wfh-sum-parts">{parts.map(({ p, text }) => <span key={p} className={'m-' + p}><i className="wfh-dot" />{text}</span>)}</div>
-            <p className={'wfh-sum-line' + (left < 0 ? ' over' : '')}>{left < 0 ? `Uses ${cost} days, but you have only ${kind.balance} left` : `Uses ${cost} of ${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} · ${left} left after`}</p>
-          </div>}
+          {dates.length === 0 ? <p className="wfh-sum-line">{kind.balance} {kind.balance === 1 ? 'day' : 'days'} left</p> : <table className="wfh-sum">
+            <thead><tr><th scope="col">Mode</th><th scope="col">Dates</th><th scope="col">Uses</th></tr></thead>
+            <tbody>{rows.map(({ p, days }) => <tr key={p} className={'m-' + p}>
+              <th scope="row"><i className="wfh-dot" />{PORTION_CHIP[p]}</th>
+              <td>{dateList(days)}</td>
+              <td>{days.length * unitsOf(p)} {days.length * unitsOf(p) === 1 ? 'day' : 'days'}</td>
+            </tr>)}</tbody>
+            <tfoot><tr className={left < 0 ? 'over' : undefined}><th scope="row">Total</th>
+              <td>{dates.length} {dates.length === 1 ? 'date' : 'dates'}</td>
+              <td>{cost} {cost === 1 ? 'day' : 'days'}</td></tr></tfoot>
+          </table>}
+          {dates.length > 0 && <p className={'wfh-sum-line' + (left < 0 ? ' over' : '')}>{left < 0 ? `You have only ${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left.` : `${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left now · ${left} after this request`}</p>}
           <label>Reason<textarea rows={2} required maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
           {forId && <label>Reason for applying on their behalf<textarea rows={2} required maxLength={500} value={why} onChange={e => setWhy(e.target.value)} /></label>}
           <button type="submit" disabled={busy || dates.length === 0 || left < 0}>{forId ? 'Approve and record' : dates.length > 1 ? `Send for approval · ${dates.length} days` : 'Send for approval'}</button>
