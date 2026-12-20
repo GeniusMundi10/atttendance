@@ -102,7 +102,7 @@ test('every portal screen reloads on pull-to-refresh',async()=>{
   assert.match(shell,/<PullToRefresh onPull=\{\(\) => setRecheck\(n => n \+ 1\)\}><ViewTransition key=\{path\}[^>]*>\{children\}<\/ViewTransition><\/PullToRefresh>/)
   // No screen keeps its own Refresh or Check again button: pulling down is the one way to reload.
   for (const file of ['Home.tsx','leave/LeavePortal.tsx','AppShell.tsx']) assert.doesNotMatch(await source(file),/>\s*(Refresh|Check again)\s*</,file)
-  for (const file of ['Home.tsx','history/page.tsx','leave/LeavePortal.tsx','corrections/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/AdminHome.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])
+  for (const file of ['Home.tsx','report/Report.tsx','leave/LeavePortal.tsx','corrections/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/AdminHome.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])
     assert.match(await source(file),/useOnRefresh\(/,file)
 })
 
