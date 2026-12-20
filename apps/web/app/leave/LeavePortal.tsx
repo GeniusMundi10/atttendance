@@ -162,7 +162,10 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
     {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((group,index)=>{const request=group[0],last=group[group.length-1];return <li key={request.batchId??request.id} className="rq" style={{'--i':index} as CSSProperties}>
       <div className="rq-head">
         <span className="tile"><Icon name="leave" size={18}/></span>
-        <span className="who"><b>{mine?'':<>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/> · </>}{group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate)}</b><small>{kindText(request)}{group.length>1?` · ${group.length} working days`:''}</small></span>
+        {/* For a reviewer the name leads and the dates go on the line under it, which wraps instead of cutting off. */}
+        {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=kindText(request)+(group.length>1?` · ${group.length} working days`:'')
+          return mine?<span className="who"><b>{dates}</b><small>{kind}</small></span>
+            :<span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b><small className="wrap">{dates} · {kind}</small></span>})()}
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
         {!mine&&request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*24*60*60*1000&&<><span className="stale-dot" aria-hidden="true"/><span className="sr-only">waiting over 2 days</span></>}
       </div>
@@ -175,7 +178,7 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         // Rejections and HR overrides must carry a message; a manager approving a pending request need not.
         const reason=(reasons[request.id]??'').trim()
         return <div className="decide">
-          <label>Message to employee<input value={reasons[request.id]??''} maxLength={1000} placeholder="Required to reject" onChange={e=>setReasons(old=>({...old,[request.id]:e.target.value}))}/></label>
+          <label><span className="sr-only">Message to employee</span><input value={reasons[request.id]??''} maxLength={1000} placeholder="Message" onChange={e=>setReasons(old=>({...old,[request.id]:e.target.value}))}/></label>
           <div className="decide-buttons">{request.status==='PENDING'?<><button disabled={busy||(request.canOverride&&!reason)} onClick={()=>void decide(request.id,'APPROVE')}>Approve</button><button className="secondary" disabled={busy||!reason} onClick={()=>void decide(request.id,'REJECT')}>Reject</button></>
             :request.canOverride?<button className="secondary" disabled={busy||!reason} onClick={()=>void decide(request.id,request.status==='APPROVED'?'REJECT':'APPROVE')}>Override to {request.status==='APPROVED'?'reject':'approve'}</button>:null}</div>
         </div>
