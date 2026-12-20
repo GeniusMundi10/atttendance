@@ -167,7 +167,7 @@ Per-employee onboarding checklist and policy acceptance.
 
 ### features/reports
 
-Monthly attendance report card and payable days.
+Monthly attendance report card and payable days. Days before `joined_on` are `NOT_JOINED`: never absent, and payable days count from the joining date.
 `report.ts` · `http.ts`
 
 ### features/schedule

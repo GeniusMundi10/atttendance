@@ -10,7 +10,7 @@ import { HttpError } from '../../platform/http.ts'
 export const FREE_OCCASIONS = 3, DEDUCTION_PER_OCCASION = 0.25
 
 export type DayStatus = 'PRESENT' | 'SHORT_HOURS' | 'HALF_DAY' | 'ABSENT' | 'MISSED_PUNCH' | 'PAID_LEAVE' | 'UNPAID_LEAVE'
-  | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED'
+  | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
 export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null, shortStart: string | null }
 export type ReportDay = {
   date: string, status: DayStatus, holidayName: string | null, in: string | null, out: string | null,
@@ -37,7 +37,7 @@ const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
  * Holidays and weekly offs are never absent. Restricted holidays are working days unless an optional holiday is approved.
  */
 export function buildMonth(month: string, today: string, schedule: ScheduleDay[], effective: EffectiveDay[],
-  leave: ApprovedLeave[], graceByShift: Map<string, number>): { days: ReportDay[], totals: ReportTotals } {
+  leave: ApprovedLeave[], graceByShift: Map<string, number>, joinedOn: string | null = null): { days: ReportDay[], totals: ReportTotals } {
   const byDate = new Map(effective.map(d => [d.date, d]))
   const leaveByDate = new Map(leave.map(l => [l.workDate, l]))
   const days = schedule.map((s): ReportDay => {
@@ -46,6 +46,8 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     const day: ReportDay = { date: s.date, status: 'PRESENT', holidayName: s.holidayName ?? s.restrictedHoliday, in: inAt, out: outAt,
       workedMinutes: inAt && outAt ? Math.max(0, Math.round((Date.parse(outAt) - Date.parse(inAt)) / 60000)) : null,
       late: false, shortHours: false, shortLeaveHours: l?.leaveType === 'SHORT' ? l.shortHours ?? 0 : 0, absentDays: 0 }
+    // Before the joining date nothing counts: not absent, not payable.
+    if (joinedOn && s.date < joinedOn) return { ...day, status: 'NOT_JOINED' }
     if (s.kind === 'HOLIDAY') return { ...day, status: 'HOLIDAY' }
     if (s.kind === 'WEEKLY_OFF') return { ...day, status: 'WEEKLY_OFF' }
     if (s.kind !== 'WORKING' || !s.startTime || !s.requiredMinutes || !s.halfDayMinutes) return { ...day, status: 'NOT_SCHEDULED' }
@@ -75,9 +77,12 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
   const lateDeduction = Math.max(0, lateCount - FREE_OCCASIONS) * DEDUCTION_PER_OCCASION
   const shortHoursDeduction = Math.max(0, shortCount - FREE_OCCASIONS) * DEDUCTION_PER_OCCASION
   const totalAbsentDays = days.reduce((a, d) => a + d.absentDays, 0) + lateDeduction + shortHoursDeduction
-  const calendarDays = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()
+  const monthDays = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()
+  // Payable days count from the joining date when it falls in (or after) this month.
+  const lastDate = month + '-' + String(monthDays).padStart(2, '0')
+  const calendarDays = !joinedOn || joinedOn <= month + '-01' ? monthDays : joinedOn > lastDate ? 0 : monthDays - Number(joinedOn.slice(8, 10)) + 1
   return { days, totals: {
-    calendarDays, workingDays: days.filter(d => !['HOLIDAY', 'WEEKLY_OFF', 'NOT_SCHEDULED'].includes(d.status)).length,
+    calendarDays, workingDays: days.filter(d => !['HOLIDAY', 'WEEKLY_OFF', 'NOT_SCHEDULED', 'NOT_JOINED'].includes(d.status)).length,
     present: count('PRESENT', 'SHORT_HOURS'), shortHoursDays: shortCount, halfDays: count('HALF_DAY'), absent: count('ABSENT'),
     missedPunches: count('MISSED_PUNCH'), paidLeave: count('PAID_LEAVE') + count('HALF_PAID_LEAVE') / 2,
     unpaidLeave: count('UNPAID_LEAVE') + count('HALF_UNPAID_LEAVE') / 2, optionalHolidays: count('OPTIONAL_HOLIDAY'),
@@ -93,7 +98,7 @@ function monthOf(value: unknown): string {
 }
 const lastDay = (month: string) => month + '-' + String(new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()).padStart(2, '0')
 
-async function monthReports(client: QueryClient, people: { id: string, code: string, name: string }[], month: string): Promise<MonthReport[]> {
+async function monthReports(client: QueryClient, people: { id: string, code: string, name: string, joinedOn: string | null }[], month: string): Promise<MonthReport[]> {
   const from = month + '-01', to = lastDay(month)
   const today = String((await client.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d`)).rows[0]!.d)
   const grace = new Map((await client.query<{ id: string, grace_minutes: number }>('SELECT id, grace_minutes FROM schedule_shifts')).rows.map(r => [r.id, Number(r.grace_minutes)]))
@@ -105,16 +110,16 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
   const out: MonthReport[] = []
   for (const p of people) {
     const mine = leave.filter(l => l.employee_id === p.id).map(l => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
-    const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], mine, grace)
+    const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], mine, grace, p.joinedOn)
     out.push({ employeeId: p.id, employeeCode: p.code, displayName: p.name, month, ...built })
   }
   return out
 }
 
 async function people(client: QueryClient, ids: string[]) {
-  const r = await client.query<{ id: string, employee_code: string, display_name: string }>(
-    'SELECT id, employee_code, display_name FROM access_employees WHERE id = ANY($1::uuid[]) ORDER BY display_name, id', [ids])
-  return r.rows.map(x => ({ id: x.id, code: x.employee_code, name: x.display_name }))
+  const r = await client.query<{ id: string, employee_code: string, display_name: string, joined_on: string | null }>(
+    `SELECT id, employee_code, display_name, to_char(joined_on,'YYYY-MM-DD') AS joined_on FROM access_employees WHERE id = ANY($1::uuid[]) ORDER BY display_name, id`, [ids])
+  return r.rows.map(x => ({ id: x.id, code: x.employee_code, name: x.display_name, joinedOn: x.joined_on }))
 }
 
 /** One person's month: themselves, their manager, or HR/Admin. */

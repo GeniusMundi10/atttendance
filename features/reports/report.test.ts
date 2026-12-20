@@ -150,3 +150,15 @@ test('report queries: own month with punches, a correction and leave; team total
     await db.end()
   }
 })
+
+test('nothing counts before the joining date, and payable days start from it', () => {
+  // Joined on Thursday 18 June: the 1st–17th are not absent, and payable days are the 13 days from the 18th.
+  const { days, totals } = buildMonth('2026-06', '2026-06-22', schedule(), [punch('2026-06-18', '09:25', '18:40')], [], new Map([[SHIFT, 10]]), '2026-06-18')
+  assert.equal(days.find(d => d.date === '2026-06-10')!.status, 'NOT_JOINED')
+  assert.equal(days.find(d => d.date === '2026-06-18')!.status, 'PRESENT')
+  assert.equal(totals.calendarDays, 13)
+  assert.equal(totals.absent, 2)               // Fri 19th and Sat 20th; Sunday 21st is off and the 22nd is today
+  assert.equal(totals.payableDays, 13 - totals.totalAbsentDays)
+  // Joining after the month: nothing payable.
+  assert.equal(buildMonth('2026-06', '2026-06-22', schedule(), [], [], new Map([[SHIFT, 10]]), '2026-07-01').totals.payableDays, 0)
+})

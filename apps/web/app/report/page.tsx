@@ -17,7 +17,7 @@ const hours = (m: number | null) => m === null ? '' : `${Math.floor(m / 60)}h ${
 const STATUS: Record<ReportDay['status'], string> = {
   PRESENT: 'Present', SHORT_HOURS: 'Short hours', HALF_DAY: 'Half day', ABSENT: 'Absent', MISSED_PUNCH: 'Missed punch',
   PAID_LEAVE: 'Paid leave', UNPAID_LEAVE: 'Leave without pay', HALF_PAID_LEAVE: 'Half paid leave', HALF_UNPAID_LEAVE: 'Half LWP',
-  OPTIONAL_HOLIDAY: 'Optional holiday', HOLIDAY: 'Holiday', WEEKLY_OFF: 'Weekly off', TODAY: 'Today', UPCOMING: '', NOT_SCHEDULED: 'Not scheduled',
+  OPTIONAL_HOLIDAY: 'Optional holiday', HOLIDAY: 'Holiday', WEEKLY_OFF: 'Weekly off', TODAY: 'Today', UPCOMING: '', NOT_SCHEDULED: 'Not scheduled', NOT_JOINED: 'Before joining',
 }
 const TOTALS: [keyof ReportTotals, string][] = [
   ['workingDays', 'Working days'], ['present', 'Present'], ['halfDays', 'Half days'], ['absent', 'Absent'], ['missedPunches', 'Missed punches'],
