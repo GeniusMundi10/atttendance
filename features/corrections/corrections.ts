@@ -1,6 +1,6 @@
 // PURPOSE: Reserve correction dates, authorize per-date decisions, and derive effective attendance without rewriting punches.
 import { randomUUID } from 'node:crypto';
-import { resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts';
+import { assertSameCompany, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts';
 
 export class CorrectionError extends Error {
   readonly status: number;
@@ -27,6 +27,9 @@ export type CorrectionDay = {
   proposedIn: string | null; proposedOut: string | null;
   reason: string; status: CorrectionStatus; revision: number;
   overrideReason: string | null; decidedBy: string | null; decidedAt: string | null;
+  /** Who decided, by id; `decidedBy` is their display name. */
+  decidedById: string | null;
+  original: { action: 'IN' | 'OUT'; at: string }[]; corrected: { action: 'IN' | 'OUT'; at: string }[];
 };
 export type EffectiveTime = { recordedAt: string; source: 'PUNCH'; punchId: string } |
   { recordedAt: string; source: 'APPROVED_CORRECTION'; correctionDayId: string };
@@ -60,17 +63,23 @@ function text(value: unknown, code: string): string {
 }
 function fromRow(row: Record<string, unknown>): CorrectionDay {
   const iso = (value: unknown) => value == null ? null : new Date(value as string | Date).toISOString();
-  return {
+  const proposedIn = iso(row.proposed_in_at), proposedOut = iso(row.proposed_out_at);
+  const original = ((row.original ?? []) as { action: 'IN' | 'OUT'; at: string }[]).map(p => ({ action: p.action, at: new Date(p.at).toISOString() }));
+  const corrected = [...(proposedIn ? [{ action: 'IN' as const, at: proposedIn }] : []), ...(proposedOut ? [{ action: 'OUT' as const, at: proposedOut }] : [])];
+  return { original, corrected, decidedById: row.decided_by == null ? null : String(row.decided_by),
     dayId: String(row.day_id), requestId: String(row.request_id), employeeId: String(row.employee_id),
     date: String(row.work_date).slice(0, 10), proposedIn: iso(row.proposed_in_at), proposedOut: iso(row.proposed_out_at),
     reason: String(row.reason), status: row.status as CorrectionStatus, revision: Number(row.revision),
     overrideReason: row.decision_reason == null ? null : String(row.decision_reason),
-    decidedBy: row.decided_by == null ? null : String(row.decided_by), decidedAt: iso(row.decided_at),
+    decidedBy: row.decided_by_name == null ? null : String(row.decided_by_name), decidedAt: iso(row.decided_at),
   };
 }
 const daySelect = `SELECT d.day_id,d.request_id,d.employee_id,d.work_date::text AS work_date,d.proposed_in_at,d.proposed_out_at,
-  d.status,d.revision,d.decision_reason,d.decided_by,d.decided_at,r.reason
-  FROM correction_days d JOIN correction_requests r ON r.request_id=d.request_id`;
+  d.status,d.revision,d.decision_reason,d.decided_by,d.decided_at,r.reason,e.display_name AS decided_by_name,
+  (SELECT coalesce(json_agg(json_build_object('action',p.action,'at',p.recorded_at) ORDER BY p.recorded_at),'[]'::json)
+     FROM attendance_punches p WHERE p.employee_id=d.employee_id AND (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date=d.work_date) AS original
+  FROM correction_days d JOIN correction_requests r ON r.request_id=d.request_id
+  LEFT JOIN access_employees e ON e.id=d.decided_by`;
 
 async function checkedActor(client: QueryClient, actor: Actor): Promise<Actor> {
   const resolved = await resolveAuthenticatedSubject(client, actor);
@@ -79,7 +88,16 @@ async function checkedActor(client: QueryClient, actor: Actor): Promise<Actor> {
 }
 
 export async function createCorrectionRequest(client: QueryClient, actor: Actor, raw: Record<string, unknown>): Promise<CorrectionDay[]> {
-  const employee = await checkedActor(client, actor);
+  const actingAs = await checkedActor(client, actor);
+  // An ADMIN may file for someone in their company: created approved, no monthly limit (contracts.md "Acting for someone").
+  const onBehalf = raw.forEmployeeId !== undefined && raw.forEmployeeId !== null;
+  if (onBehalf) {
+    if (actingAs.operatorRole !== 'ADMIN') throw new CorrectionError(403, 'admin_only');
+    if (typeof raw.forEmployeeId !== 'string' || !UUID.test(raw.forEmployeeId)) throw new CorrectionError(400, 'invalid_employee_id');
+    if (typeof raw.reason !== 'string' || raw.reason.trim().length < 1) throw new CorrectionError(400, 'reason_required');
+    await assertSameCompany(client, actor, raw.forEmployeeId);
+  }
+  const employee = onBehalf ? { ...actingAs, employeeId: raw.forEmployeeId as string } : actingAs;
   const reason = text(raw.reason, 'invalid_reason');
   if (!Array.isArray(raw.days) || raw.days.length < 1 || raw.days.length > 31) throw new CorrectionError(400, 'invalid_dates');
   const days = raw.days.map((rawDay: unknown) => {
@@ -94,7 +112,7 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
   });
   if (new Set(days.map(day => day.date)).size !== days.length) throw new CorrectionError(400, 'duplicate_dates');
   const months = [...new Set(days.map(day => `${day.date.slice(0, 7)}-01`))].sort();
-  for (const month of months) {
+  for (const month of onBehalf ? [] : months) {
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('correction:month:' || $1 || ':' || $2, 0))", [employee.employeeId, month]);
     const count = await client.query<{ count: number }>(
       `SELECT count(DISTINCT work_date)::int AS count FROM correction_days
@@ -112,28 +130,43 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
   const requestId = randomUUID();
   await client.query('INSERT INTO correction_requests(request_id,employee_id,reason) VALUES($1,$2,$3)',
     [requestId, employee.employeeId, reason]);
-  const created: CorrectionDay[] = [];
+  const created: Record<string, unknown>[] = [];
   for (const day of days) {
     const dayId = randomUUID();
-    const result = await client.query(
-      `INSERT INTO correction_days(day_id,request_id,employee_id,work_date,proposed_in_at,proposed_out_at)
-       VALUES($1,$2,$3,$4,$5,$6) RETURNING day_id`,
-      [dayId, requestId, employee.employeeId, day.date, day.proposedIn, day.proposedOut]);
-    if (result.rows.length !== 1) throw new Error('Correction insert failed');
-    created.push({ dayId, requestId, employeeId: employee.employeeId, date: day.date,
-      proposedIn: day.proposedIn, proposedOut: day.proposedOut, reason, status: 'PENDING', revision: 1,
-      overrideReason: null, decidedBy: null, decidedAt: null });
+    await client.query(
+      `INSERT INTO correction_days(day_id,request_id,employee_id,work_date,proposed_in_at,proposed_out_at,status,decided_by,decision_reason,decided_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $8::uuid IS NULL THEN NULL ELSE clock_timestamp() END)`,
+      [dayId, requestId, employee.employeeId, day.date, day.proposedIn, day.proposedOut,
+        onBehalf ? 'APPROVED' : 'PENDING', onBehalf ? actingAs.employeeId : null, onBehalf ? reason : null]);
+    created.push((await client.query(`${daySelect} WHERE d.day_id=$1`, [dayId])).rows[0]!);
   }
-  return created;
+  return created.map(fromRow);
 }
 
-export async function listCorrectionDays(client: QueryClient, actor: Actor, scope: 'mine' | 'review'): Promise<CorrectionDay[]> {
+/**
+ * mine / review: pending only. decided: my own decided days. review_decided: decided days a reviewer can see.
+ * person: every status for `employeeId`, ADMIN/HR of the same company only.
+ */
+export type CorrectionScope = 'mine' | 'decided' | 'review' | 'review_decided' | 'person';
+export async function listCorrectionDays(client: QueryClient, actor: Actor, scope: CorrectionScope, employeeId?: string): Promise<CorrectionDay[]> {
   const viewer = await checkedActor(client, actor);
-  if (scope !== 'mine' && scope !== 'review') throw new CorrectionError(400, 'invalid_scope');
-  const condition = scope === 'mine' ? 'd.employee_id=$1' : `d.status='PENDING' AND d.employee_id<>$1 AND (
+  const reviewable = (status: string) => `d.status${status} AND d.employee_id<>$1 AND (
     EXISTS(SELECT 1 FROM access_operator_roles o WHERE o.employee_id=$1 AND o.active AND o.role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of(d.employee_id))
     OR EXISTS(SELECT 1 FROM access_manager_reports m WHERE m.manager_id=$1 AND m.report_id=d.employee_id AND m.active))`;
-  const result = await client.query(`${daySelect} WHERE ${condition} ORDER BY d.work_date DESC,d.day_id LIMIT 100`, [viewer.employeeId]);
+  const params: unknown[] = [viewer.employeeId];
+  let condition: string;
+  if (scope === 'mine') condition = "d.employee_id=$1 AND d.status='PENDING'";
+  else if (scope === 'decided') condition = "d.employee_id=$1 AND d.status<>'PENDING'";
+  else if (scope === 'review') condition = reviewable("='PENDING'");
+  else if (scope === 'review_decided') condition = reviewable("<>'PENDING'");
+  else if (scope === 'person') {
+    if (!viewer.operatorRole) throw new CorrectionError(403, 'access_denied');
+    if (typeof employeeId !== 'string' || !UUID.test(employeeId)) throw new CorrectionError(400, 'invalid_employee_id');
+    await assertSameCompany(client, actor, employeeId);
+    params.push(employeeId);
+    condition = 'd.employee_id=$2 AND $1::uuid IS NOT NULL';
+  } else throw new CorrectionError(400, 'invalid_scope');
+  const result = await client.query(`${daySelect} WHERE ${condition} ORDER BY d.work_date DESC,d.day_id LIMIT 100`, params);
   return result.rows.map(fromRow);
 }
 

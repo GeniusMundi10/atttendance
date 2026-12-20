@@ -90,4 +90,10 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   const monday = (await call(employee, `schedule/days/${employee}?from=2026-12-14&to=2026-12-14`)).days[0]
   assert.deepEqual([monday.startTime, monday.requiredMinutes, monday.halfDayMinutes], ['11:00', 360, 180])
   assert.equal((await call(admin, 'schedule/today?date=2026-12-14')).team[employee].startTime, '11:00')
+
+  // Corrections: an Admin filing for someone passes forEmployeeId and reason through the route; it lands approved and shows in the person scope.
+  const filed = (await call(admin, 'corrections/requests', { reason: 'Kiosk was down', forEmployeeId: employee,
+    days: [{ date: '2026-12-14', proposedIn: '2026-12-14T04:00:00Z' }] })).days[0]
+  assert.deepEqual([filed.status, filed.employeeId, filed.overrideReason], ['APPROVED', employee, 'Kiosk was down'])
+  assert.deepEqual((await call(admin, `corrections/requests?scope=person&employeeId=${employee}`)).days.map((d: any) => d.dayId), [filed.dayId])
 })

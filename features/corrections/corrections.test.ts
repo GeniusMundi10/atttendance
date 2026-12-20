@@ -107,7 +107,8 @@ test('corrections reserve three IST dates and preserve an auditable effective vi
     const approved = await tx(client => decideCorrectionDay(client, actor(ids.hr, 'aal2'), replacement[0]!.dayId,
       { decision: 'APPROVE', expectedRevision: 1, overrideReason: 'Verified timesheet' }));
     assert.equal(approved.status, 'APPROVED');
-    assert.equal(approved.decidedBy, ids.hr);
+    assert.equal(approved.decidedById, ids.hr);
+    assert.equal(approved.decidedBy, 'hr');
 
     const punchId = randomUUID();
     await tx(async client => {

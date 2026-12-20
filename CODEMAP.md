@@ -12,6 +12,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - **Work from home markers:** `GET /api/field/marks` → `useFieldMarks` (`apps/web/app/field/marks.tsx`) → a house/pin icon in the hours pill of attendance rows (`apps/web/app/history/DayRow.tsx`, Admin records) and a superscript `WFH`/`FIELD` tag on names (People, person page, leave requests); a half day adds `½` and names the half in the tooltip (`halves` in the same response). A work from home person with no punch yet today reads "Not in", not "Absent".
 - **Present breakdown:** Admin home → Present opens Office / Work from home (`apps/web/app/admin/PresentBreakdown.tsx`). `splitPresent` in `apps/web/app/admin/digest.ts` puts each present person in one place: Work from home if they have an approved work from home day today (from `useFieldMarks`; a half day stays there, tagged with the half), otherwise Office. Field work counts as Office and is tagged "Field work". It reloads on the same live `punch` and `field` signals as the rest of the page.
 - **Short leave:** employee picks 1, 1.5, 2, 3 h or a custom half-hour length (0.5 to 3 h, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx` → `features/leave/leave.ts` checks step, shift and month limit (`features/leave/migrations/005_short_leave_halves.sql`) → approved like other leave; the report counts it in minutes.
+- **Corrections:** `GET /api/corrections/requests?scope=` `mine` and `review` return pending days only; `decided`, `review&decided=1` and `person&employeeId=` (ADMIN/HR) return decided ones, each with original and corrected punches, `decidedBy` (name) and `decidedAt`; the screen loads them behind History. An ADMIN posting `forEmployeeId` + `reason` (screen: `/corrections?for=<id>`) files an already approved correction, past the monthly limit.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
 ## Contracts
@@ -60,7 +61,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Employee records, reporting manager | `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
 | Home screen | `apps/web/app/Home.tsx` |
 | Attendance history | `apps/web/app/history/page.tsx`, `apps/web/app/history/DayRow.tsx` |
-| Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
+| Corrections (list scopes, History, an Admin filing for someone: `forEmployeeId`) | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts`, `tests/corrections.test.ts`, `tests/portal-api.test.ts` |
 | Password reset | `apps/web/app/reset-password/page.tsx`, `apps/web/app/reset-password/recovery.ts` |
 | Leave rules | `features/leave/leave.ts`, `features/leave/http.ts`, `apps/web/app/leave/LeavePortal.tsx`, `features/leave/PAYROLL-DECISIONS.md`, `features/leave/leave.test.ts` |
 | Shifts, holidays, grace, one person's own start and end time | `features/schedule/migrations/`, `features/schedule/schedule.ts`, `features/schedule/manage.ts`, `features/schedule/http.ts`, `apps/web/app/admin/ShiftTimings.tsx`, `apps/web/app/admin/employee/page.tsx`, `features/schedule/schedule.test.ts`, `features/reports/report.test.ts`, `tests/portal-api.test.ts` |
@@ -102,7 +103,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - Punch times are the server's. The kiosk shows success only after reading a committed receipt.
 - Each employee has one encrypted face template. Only an HR reset retires it. Registration never creates a punch.
 - HR and Admin see and change only their own company.
-- Original punches are never edited; corrections sit on top. Suspicious field punches are flagged, not deleted.
+- Original punches are never edited; corrections sit on top, including those an Admin files for someone (approved at creation, decided by the Admin, reason recorded). Suspicious field punches are flagged, not deleted.
 - Employees never see late grace.
 - Late, worked hours (full day, half day), the Admin dashboard's "Expected" time and short-leave limits are measured from each person's own timings when an Admin has set them (start to end; a half day is half of that), otherwise from their shift. Late is after start plus the shift's grace. Weekly off and holidays always come from the shift. Own timings are dated and never deleted, so a change does not rewrite earlier months.
 - Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. A half day (first or second half) uses half a credit and is still one request per date. Requests list pending first; decided ones sit behind History. Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
