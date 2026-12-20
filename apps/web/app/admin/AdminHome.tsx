@@ -46,8 +46,9 @@ const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkat
 const dateChip = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 const timeOnly = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 let lastUpdated = '' // when the queues last loaded, so a revisit shows it at once
-const REQ: { key: ReqKey, label: string, icon: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock' }[] = [
-  { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', icon: 'fix' },
+// `short` fits under the icon in the strip (about 46 px on a phone); `label` is used everywhere else.
+const REQ: { key: ReqKey, label: string, short?: string, icon: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock' }[] = [
+  { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', short: 'Fixes', icon: 'fix' },
   { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
   { key: 'wfh', label: 'WFH/Field', icon: 'home' }, { key: 'reset', label: 'Password', icon: 'lock' },
 ]
@@ -63,16 +64,16 @@ function DepartmentFilter({ value, onChange, bare = false }: { value: string, on
 }
 
 /** Four options in one thin strip; the white pill slides under the open one and hides when none is open. */
-function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
+function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, short?: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
   const index = Math.max(0, items.findIndex(i => i.key === current))
   // The count is keyed so React remounts it on change and the pop animation replays.
-  // Icon strips show only icons; the open one widens to show its name. Number strips keep the sliding pill.
+  // Icon strips show each icon with its name under it. Number strips keep the sliding pill.
   const icons = items.some(i => i.icon)
   return <div className={'strip' + (icons ? ' icons' : '')} role="group" aria-label={label} style={icons ? undefined : { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
     {!icons && <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / ${items.length})`, width: `calc((100% - 6px) / ${items.length})`, opacity: shown ? 1 : 0 }} />}
     {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}
-      title={icons ? item.label : undefined} aria-label={icons ? `${item.label}${item.count ? `, ${item.count} waiting` : ''}` : undefined}>
-      {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label">{item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
+      aria-label={icons ? `${item.label}${item.count ? `, ${item.count} waiting` : ''}` : undefined}>
+      {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label" aria-hidden="true">{item.short ?? item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
           {item.stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">waiting over 2 days</span></>}</>
         : <><span key={item.count} className="strip-num">{item.count}</span><span className="strip-label">{item.label}</span></>}
     </button>)}

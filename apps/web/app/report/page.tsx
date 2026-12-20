@@ -111,15 +111,24 @@ function Report() {
 /** One person's month: payable days, the four totals that matter, the month as a calendar, and anything else that is not zero. */
 function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => void }) {
   const t = card.totals
-  const [picked, setPicked] = useState<string | null>(null)
-  useEffect(() => setPicked(null), [card])
-  const first = new Date(card.month + '-01T00:00:00Z'), lead = (first.getUTCDay() + 6) % 7
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  // Opens on today (or the month's last day so far), so the day table is never empty.
+  const latest = () => [...card.days].reverse().find(d => d.date <= today)?.date ?? card.days[0]?.date ?? null
+  const [picked, setPicked] = useState<string | null>(latest)
+  useEffect(() => setPicked(latest()), [card])
+  const first = new Date(card.month + '-01T00:00:00Z'), lead = (first.getUTCDay() + 6) % 7
   const day = card.days.find(d => d.date === picked)
   const leave = t.paidLeave + t.unpaidLeave + t.optionalHolidays
   const cut = t.lateDeduction + t.shortHoursDeduction
-  const extra: [string, number][] = ([['Half days', t.halfDays], ['Missed punches', t.missedPunches], ['Short-hours days', t.shortHoursDays],
-    ['Paid leave', t.paidLeave], ['Without pay', t.unpaidLeave], ['Optional holiday', t.optionalHolidays], ['Holidays', t.holidays], ['Weekly offs', t.weeklyOffs]] as [string, number][]).filter(([, n]) => n > 0)
+  const breakdown: [string, number, string][] = ([
+    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent'], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected'],
+    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked'], ['Late arrivals', t.lateCount, 'After shift start + grace'],
+    ['Late cut', t.lateDeduction, 'Days, after the 3 free'], ['Short-hours cut', t.shortHoursDeduction, 'Days, after the 3 free'],
+    ['Paid leave', t.paidLeave, ''], ['Leave without pay', t.unpaidLeave, ''], ['Optional holiday', t.optionalHolidays, ''],
+    ['Holidays', t.holidays, ''], ['Weekly offs', t.weeklyOffs, ''],
+  ] as [string, number, string][]).filter(([, n]) => n > 0)
+  const tones: [string, string][] = [['ok', 'Present'], ['part', 'Part day'], ['bad', 'Absent'], ['leave', 'Leave'], ['off', 'Off']]
+  const toneCount = (tone: string) => card.days.filter(d => TONE[d.status] === tone).length
   const detail = (d: ReportDay) => [dayName.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status] || 'Upcoming', d.holidayName,
     d.in && d.out ? `${time.format(new Date(d.in))} – ${time.format(new Date(d.out))}` : d.in ? `In ${time.format(new Date(d.in))}` : null,
     d.workedMinutes !== null ? hours(d.workedMinutes) : null, d.late ? 'Late' : null, d.shortLeaveHours ? `${d.shortLeaveHours} h short leave` : null].filter(Boolean).join(' · ')
@@ -143,9 +152,23 @@ function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => voi
         className={[TONE[d.status] ?? 'none', d.date === today && 'today', d.late && 'late'].filter(Boolean).join(' ')}
         onClick={() => setPicked(p => p === d.date ? null : d.date)}>{Number(d.date.slice(8))}</button>)}
     </div>
-    <p className="rp-key"><i className="ok" />Present<i className="part" />Part day<i className="bad" />Absent<i className="leave" />Leave<i className="off" />Off</p>
-    <p className="rp-day" aria-live="polite">{day ? detail(day) : 'Tap a day to see it.'}</p>
-    {extra.length > 0 && <p className="rp-extra">{extra.map(([label, n]) => <span key={label}>{label} <b>{num(n)}</b></span>)}</p>}
+    <ul className="rp-key">{tones.map(([tone, label]) => <li key={tone}><i className={tone} />{label}<b>{toneCount(tone)}</b></li>)}</ul>
+    {day && <table className="rp-tab rp-daytab" aria-live="polite">
+      <caption>{dayName.format(new Date(day.date + 'T00:00:00Z'))}</caption>
+      <tbody>
+        <tr><th scope="row">Status</th><td><i className={'rp-dot ' + (TONE[day.status] ?? 'none')} />{STATUS[day.status] || 'Upcoming'}{day.late ? ' · Late' : ''}</td></tr>
+        {day.holidayName && <tr><th scope="row">Holiday</th><td>{day.holidayName}</td></tr>}
+        <tr><th scope="row">In</th><td>{day.in ? time.format(new Date(day.in)) : '—'}</td></tr>
+        <tr><th scope="row">Out</th><td>{day.out ? time.format(new Date(day.out)) : '—'}</td></tr>
+        <tr><th scope="row">Worked</th><td>{day.workedMinutes !== null ? hours(day.workedMinutes) : '—'}</td></tr>
+        {day.shortLeaveHours > 0 && <tr><th scope="row">Short leave</th><td>{day.shortLeaveHours} h</td></tr>}
+        {day.absentDays > 0 && <tr><th scope="row">Counts as</th><td className="bad">{num(day.absentDays)} {day.absentDays === 1 ? 'day' : 'days'} absent</td></tr>}
+      </tbody>
+    </table>}
+    {breakdown.length > 0 && <table className="rp-tab rp-breakdown">
+      <caption>Breakdown</caption>
+      <tbody>{breakdown.map(([label, n, why]) => <tr key={label}><th scope="row">{label}{why && <small>{why}</small>}</th><td>{num(n)}</td></tr>)}</tbody>
+    </table>}
     <div className="rec-folds"><Fold title="How days are counted">
       <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
     </Fold></div>
