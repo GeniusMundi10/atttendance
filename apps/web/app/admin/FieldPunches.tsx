@@ -15,7 +15,8 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' 
 const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const FLAGS: Record<string, string> = { STALE_FIX: 'Old location', LOW_ACCURACY: 'Low accuracy', IMPOSSIBLE_JUMP: 'Impossible jump', REPEATED_FIX: 'Same spot repeated', BROWSER_LOCATION: 'Browser location (no fake-GPS check)' }
 
-export function FieldPunches() {
+/** `link` adds the shortcut card to the work from home page (left out where Home already has those requests). */
+export function FieldPunches({ link = true }: { link?: boolean }) {
   const { token, operatorRole } = useAuth()
   const admin = operatorRole === 'ADMIN'
   const [people, setPeople] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
@@ -49,9 +50,9 @@ export function FieldPunches() {
     <span><strong>Work from home &amp; field work</strong><br />Requests and approvals</span>
     <Icon name="chevron" size={18} />
   </Link>
-  if (!admin) return requests
+  if (!admin) return link ? requests : null
   return <>
-    {requests}
+    {link && requests}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="card">
       <h2><Icon name="pin" size={20} /> Field punches</h2>

@@ -55,8 +55,8 @@ const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in ye
 /** Waiting more than two days since it was submitted. */
 const isStale = (iso?: string | null) => !!iso && Date.now() - new Date(iso).getTime() > 2 * 24 * 60 * 60 * 1000
 
-function DepartmentFilter({ value, onChange }: { value: string, onChange: (value: string) => void }) {
-  return <label className="dept-filter">Department<select value={value} onChange={e => onChange(e.target.value)}>
+function DepartmentFilter({ value, onChange, bare = false }: { value: string, onChange: (value: string) => void, bare?: boolean }) {
+  return <label className={bare ? undefined : 'dept-filter'}>{bare ? <span className="sr-only">Department</span> : 'Department'}<select value={value} onChange={e => onChange(e.target.value)}>
     <option value="">All departments</option>
     {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
   </select></label>
@@ -341,14 +341,13 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   if (view === 'records') {
     const needle = query.trim().toLowerCase()
     return page(<section className="admin">
-      <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Admin</button>
+      <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Home</button>
       <h1>Attendance records</h1>
       <label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search employee, day or month" aria-label="Search employees" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="card">
-        <DepartmentFilter value={deptRecords} onChange={setDeptRecords} />
-        <AttendanceLookup roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
+        <AttendanceLookup filter={<DepartmentFilter bare value={deptRecords} onChange={setDeptRecords} />} roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
       </div>
-      <FieldPunches />
+      <FieldPunches link={false} />
     </section>)
   }
 
