@@ -10,11 +10,12 @@ const source=name=>readFile(resolve('apps/web/app',name),'utf8')
 
 test('the employee app keeps the account-wide face-enrollment contract',async()=>{
   const [home,admin,shell,styles,employee]=await Promise.all([source('Home.tsx'),source('admin/page.tsx'),source('AppShell.tsx'),source('styles.css'),source('admin/employee/page.tsx')])
-  assert.match(home,/api<FaceEnrollmentStatus>\('\/api\/me\/face-enrollment'/)
+  assert.match(shell,/api<Me>\('\/api\/me\/face-enrollment'/)
+  assert.doesNotMatch(home,/api<[A-Za-z]*>\('\/api\/me\/face-enrollment'\s*,/)
   assert.match(home,/api<IssuedCode>\('\/api\/me\/face-enrollment\/codes'/)
   assert.doesNotMatch(home,/\/api\/me\/face-enrollment[^'`]*selected/)
   // Another account never inherits a code; an expired code is dropped.
-  assert.match(home,/setEnrollmentCode\(null\)\s*\n\s*setFaceStatus\(null\)\s*\n\s*\}, \[email\]\)/)
+  assert.match(home,/setEnrollmentCode\(null\)\s*\n\s*\}, \[email\]\)/)
   assert.match(home,/setEnrollmentCode\(current => current\?\.requestId === requestId \? null : current\)/)
   for (const file of [home,admin,shell]) assert.doesNotMatch(file,/localStorage|sessionStorage/)
   // Home never polls the server on a timer; it reloads on return to the app or a pull-down.
@@ -114,7 +115,7 @@ test('live updates join private channels and reload only the section that change
   // A signal drops only the remembered answers its kind can affect, before any section reloads.
   assert.match(shell,/if \(LIVE_PATHS\[kind\]\?\.some\(prefix => path\.startsWith\(prefix\)\)\) cache\.delete\(path\)\s*if \(document\.visibilityState === 'visible'\) liveListeners/)
   // Home draws the last answers at once instead of starting from Loading.
-  assert.match(await source('Home.tsx'),/useState<FaceEnrollmentStatus \| null>\(\(\) => cached<FaceEnrollmentStatus>\('\/api\/me\/face-enrollment'\)/)
+  assert.match(shell,/useState<Me \| null>\(\(\) => cached<Me>\('\/api\/me\/face-enrollment'\)/)
   for (const kind of ['punch','signup','face','correction']) assert.ok(admin.includes(`useLive(['${kind}']`),kind)
   for (const file of ['Home.tsx','leave/LeavePortal.tsx','corrections/page.tsx','admin/OnboardingRow.tsx','admin/DocumentsReview.tsx'])
     assert.match(await source(file),/useLive\(/,file)

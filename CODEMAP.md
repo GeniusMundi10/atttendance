@@ -14,6 +14,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - **Short leave:** employee picks a chip (1, 1.5, 2, 3 h) and a From time, or Custom with From and Until times (0.5 to 3 h in half hours, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx` → `features/leave/leave.ts` checks step, shift and month limit (`features/leave/migrations/005_short_leave_halves.sql`) → approved like other leave; the report counts it in minutes.
 - **Acting for someone (leave):** `/leave?for=<employeeId>` (shows "Applying for <name>", required Reason) → `POST /api/leave/requests` with `forEmployeeId` + `reason` → `applyForPaidLeave` in `features/leave/leave.ts` creates it APPROVED with a `leave_decisions` row (`is_override`, actor, reason), outside the date window and the optional-holiday wait; `GET /api/leave/requests?employeeId=` and `GET /api/leave/balance?employeeId=` read that person's (Admin; HR for the list). The screen goes back to `/admin/employee?id=`.
 - **Assisted password reset:** someone who cannot receive the reset email picks "Ask your Admin" in `apps/web/app/ResetRequest.tsx` → `POST /api/password-reset/requests` (public, always 202; limits by salted hash, `features/access/reset.ts`) → an Admin issues from the request (`/api/password-reset/requests/:id/issue`: Supabase `generate_link` recovery, the 6-digit code is returned once) and reads it out after checking the person → the person opens `/reset-password`, enters email and code (`createCodeRecoveryFlow` in `apps/web/app/reset-password/recovery.ts`), sets a password, and meets the same MFA step. The Admin screen comes in wave 2.
+- **Signed-in person:** `PortalShell` reads `/api/me/face-enrollment` once and shares it as `me` (with `reloadMe`) through `useAuth()`; the top bar and Home both use it, so Home no longer fetches it.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
 ## Contracts
@@ -60,7 +61,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Kiosk screens and messages | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` |
 | Sign-in, roles, companies | `features/access/access.ts`, `apps/web/app/AppShell.tsx` |
 | Employee records, reporting manager | `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
-| Home screen | `apps/web/app/Home.tsx` |
+| Home screen, sticky top bar (menu, logo, wordmark, first name and initials linking to Profile; Employee ID sits in the menu) | `apps/web/app/Home.tsx`, `apps/web/app/AppShell.tsx` (`me` in `useAuth()` is the one read of `/api/me/face-enrollment`), `apps/web/app/styles.css` |
 | Attendance history | `apps/web/app/history/page.tsx`, `apps/web/app/history/DayRow.tsx` |
 | Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
 | Leave rules | `features/leave/leave.ts`, `features/leave/http.ts`, `apps/web/app/leave/LeavePortal.tsx`, `features/leave/PAYROLL-DECISIONS.md`, `features/leave/leave.test.ts`, `tests/portal-api.test.ts` (leave over HTTP) |
@@ -97,6 +98,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - A work from home credit balance can be a half (2.5): never format it as a whole number or compare it with `.length` of days. Use `unitsOf` / `unitsText` in `apps/web/app/field/requests.tsx`.
 - Zoho People API: ids are 17 digits (parse them as strings), refusals can be HTTP 200 with `{"error"}`, regularization silently ignores `sdate`/`edate`, and `getAttendanceEntries` refuses a former employee's `empId` or email ("Invalid User") but accepts their record id as `erecno`. `dateFormat` also formats the answer: a date-only one strips punch times and makes some days 500, so leave it off `getAttendanceEntries`.
 - Assisted reset: a deactivated person cannot sign in, so issue answers 409 `account_deactivated`. The 15-minute code lifetime in `features/access/reset.ts` is an assumption: match it to the Supabase Auth email OTP expiry. It needs `SUPABASE_SECRET_KEY`; set `RESET_HASH_SALT` (otherwise the secret key salts the IP and identifier hashes).
+- `next build` (Turbopack) fails inside a git worktree that borrows `node_modules` through a junction ("Could not find the Next.js package"). Check with `npx next build apps/web --webpack`, or run `npm ci` in the worktree.
 
 ## Rules that must not break
 
