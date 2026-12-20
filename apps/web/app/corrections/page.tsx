@@ -107,12 +107,14 @@ function Corrections() {
   return <section><h1>Attendance corrections</h1>
     {forId?<p>Applying for {forName||'…'}</p>:<p>Up to {limit??'…'} dates a month. Rejected dates don&apos;t count.</p>}
     <form className="card cx-form" onSubmit={submit}>
-      {drafts.map((day,index)=><div className="cx-day" key={index}>
-        <div className="cx-date"><label>Date<input type="date" required value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
-          {drafts.length>1&&<button className="hide" type="button" aria-label={`Remove date ${index+1}`} onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
-        <div className="cx-times"><label>In<input type="time" value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
-          <label>Out<input type="time" value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label></div>
-      </div>)}
+      <div className="cx-days">
+        {drafts.map((day,index)=><div className={'cx-day'+(index?' more':'')} key={index}>
+          <label><span>Date</span><input type="date" required aria-label={`Date ${index+1}`} value={day.date} onChange={event=>edit(index,'date',event.target.value)}/></label>
+          {drafts.length>1?<button type="button" className="cx-del" aria-label={`Remove date ${index+1}`} onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}><Icon name="trash" size={18}/></button>:<span/>}
+          <label><span>In</span><input type="time" aria-label={`In time ${index+1}`} value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
+          <label><span>Out</span><input type="time" aria-label={`Out time ${index+1}`} value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label>
+        </div>)}
+      </div>
       <button type="button" className="hide cx-add" disabled={drafts.length>=31} onClick={()=>setDrafts(current=>[...current,empty()])}><Icon name="plus" size={14}/> Add another date</button>
       <label>Reason<textarea required maxLength={1000} rows={2} placeholder="e.g. Forgot to check out" value={reason} onChange={event=>setReason(event.target.value)}/></label>
       <button disabled={busy||drafts.some(day=>!day.proposedIn&&!day.proposedOut)}>{forId?'Save correction':'Submit correction'}</button>
