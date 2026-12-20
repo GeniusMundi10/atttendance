@@ -377,6 +377,15 @@ tr:last-child td{border-bottom:0}
 .strip button{all:unset;box-sizing:border-box;position:relative;z-index:1;min-height:54px;display:grid;justify-items:center;align-content:center;gap:2px;color:var(--muted);font-size:11px;text-align:center;cursor:pointer;border-radius:11px}
 .strip button.on{color:var(--ink);font-weight:700}
 .strip button:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
+.strip.icons{display:flex;gap:2px}
+.strip.icons button{flex:1 1 0;min-width:0;min-height:48px;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:11px;font-size:13px;transition:background-color .15s,color .15s}
+.strip.icons button.on{flex:2.4 1 0;background:var(--surface);color:var(--ink)}
+.strip.icons .strip-label{display:none}
+.strip.icons button.on .strip-label{display:inline}
+.strip.icons .strip-badge{top:5px;right:auto;left:calc(50% + 3px)}
+.strip.icons button.on .strip-badge{position:static}
+.strip.icons .stale-dot{left:calc(50% - 17px);top:7px}
+.strip.icons button.on .stale-dot{display:none}
 .strip-num{font-size:22px;font-weight:700;line-height:1.1;letter-spacing:-.03em}
 .strip-badge{position:absolute;top:4px;right:calc(50% - 30px);min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;display:grid;place-items:center;border-radius:9px;background:var(--orange);color:#fff;font-size:11px;font-weight:700}
 .fold{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .3s cubic-bezier(.22,1,.36,1),visibility 0s linear .3s}

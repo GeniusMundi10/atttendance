@@ -64,9 +64,12 @@ function DepartmentFilter({ value, onChange }: { value: string, onChange: (value
 function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
   const index = Math.max(0, items.findIndex(i => i.key === current))
   // The count is keyed so React remounts it on change and the pop animation replays.
-  return <div className="strip" role="group" aria-label={label} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
-    <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / ${items.length})`, width: `calc((100% - 6px) / ${items.length})`, opacity: shown ? 1 : 0 }} />
-    {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}>
+  // Icon strips show only icons; the open one widens to show its name. Number strips keep the sliding pill.
+  const icons = items.some(i => i.icon)
+  return <div className={'strip' + (icons ? ' icons' : '')} role="group" aria-label={label} style={icons ? undefined : { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+    {!icons && <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / ${items.length})`, width: `calc((100% - 6px) / ${items.length})`, opacity: shown ? 1 : 0 }} />}
+    {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}
+      title={icons ? item.label : undefined} aria-label={icons ? `${item.label}${item.count ? `, ${item.count} waiting` : ''}` : undefined}>
       {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label">{item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
           {item.stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">waiting over 2 days</span></>}</>
         : <><span key={item.count} className="strip-num">{item.count}</span><span className="strip-label">{item.label}</span></>}
