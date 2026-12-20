@@ -15,8 +15,10 @@
 .rp-hero b{font-size:44px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .rp-hero span{color:var(--muted);font-size:15px}
 .rp-cut{margin:0 0 4px;color:var(--danger-ink);font-size:13px}
-.rp-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}
-.rp-stats div{display:grid;justify-items:center;gap:1px;padding:8px 4px;border-radius:10px;background:var(--paper)}
+/* The four key totals in one strip, split by thin lines, not four separate tiles. */
+.rp-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:12px 0;border:1px solid var(--line);background:var(--surface)}
+.rp-stats div{display:grid;justify-items:center;gap:1px;padding:8px 4px}
+.rp-stats div+div{border-left:1px solid var(--line)}
 .rp-stats dd{margin:0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 .rp-stats dt{font-size:11.5px;color:var(--muted)}
 .rp-stats .bad{color:var(--danger-ink)}.rp-stats .warn{color:var(--orange)}
