@@ -136,7 +136,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 
 - Tokens only (`--ink --muted --paper --surface --line --orange --orange-soft --hover --danger-ink`, the `--wfh-*` colours), DM Sans. No gradients, glow or coloured left stripes; taps at least 44 px.
 - Slim screens, no repeated text. Sections fold closed by default with `Fold` (`apps/web/app/admin/Fold.tsx`); neighbouring folds join into one rounded group. Accordions and the day line are rounded (14 px); data tables and the totals strip are square.
-- Choices use the `.segmented` bar; lists use thin divider rows; day rows use the one-line `slim` row.
+- Choices use the `.segmented` bar; lists use thin divider rows; day rows use the one-line `slim` row. Admin Home links (People, Records, Report) are three small one-line tiles in a row, full names read out; strip labels stay one short word (`short` in `REQ`).
 - Motion: only page fades, colour transitions, and the call-to-action trace in the History Breakdown (a line running round the box, `rp-trace`), which the owner asked for. Every animation stops under `prefers-reduced-motion`.
 
 ## Features

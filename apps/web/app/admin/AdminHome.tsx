@@ -49,8 +49,8 @@ let lastUpdated = '' // when the queues last loaded, so a revisit shows it at on
 // `short` fits under the icon in the strip (about 46 px on a phone); `label` is used everywhere else.
 const REQ: { key: ReqKey, label: string, short?: string, icon: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock' }[] = [
   { key: 'leave', label: 'Leave', icon: 'leave' }, { key: 'fixes', label: 'Corrections', short: 'Fixes', icon: 'fix' },
-  { key: 'face', label: 'Face reset', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
-  { key: 'wfh', label: 'WFH/Field', icon: 'home' }, { key: 'reset', label: 'Password', icon: 'lock' },
+  { key: 'face', label: 'Face reset', short: 'Face', icon: 'face' }, { key: 'accounts', label: 'Accounts', icon: 'userplus' },
+  { key: 'wfh', label: 'WFH/Field', short: 'WFH', icon: 'home' }, { key: 'reset', label: 'Password', icon: 'lock' },
 ]
 const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in yet' }, { key: 'late', label: 'Late' }, { key: 'in', label: 'Present' }, { key: 'leave', label: 'On leave' }]
 /** Waiting more than two days since it was submitted. */
@@ -73,7 +73,7 @@ function Strip({ items, current, shown, onPick, label }: { items: { key: string,
     {!icons && <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / ${items.length})`, width: `calc((100% - 6px) / ${items.length})`, opacity: shown ? 1 : 0 }} />}
     {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}
       aria-label={icons ? `${item.label}${item.count ? `, ${item.count} waiting` : ''}` : undefined}>
-      {item.icon ? <><Icon name={item.icon} size={20} /><span className="strip-label" aria-hidden="true">{item.short ?? item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
+      {item.icon ? <><Icon name={item.icon} size={18} /><span className="strip-label" aria-hidden="true">{item.short ?? item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
           {item.stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">waiting over 2 days</span></>}</>
         : <><span key={item.count} className="strip-num">{item.count}</span><span className="strip-label">{item.label}</span></>}
     </button>)}
@@ -397,10 +397,11 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     <Birthdays people={directory} />
     <ExpiringDocs />
 
+    {/* Three small tiles in one row; the short name shows, the full one is read out. */}
     <div className="nav-rows">
-      <button type="button" onClick={() => go('people')}><span className="tile"><Icon name="users" size={18} /></span><span className="who"><b>People and access</b></span><Icon name="chevron" size={16} /></button>
-      <button type="button" onClick={() => go('records')}><span className="tile"><Icon name="leave" size={18} /></span><span className="who"><b>Attendance records</b></span><Icon name="chevron" size={16} /></button>
-      <Link href="/report"><span className="tile"><Icon name="history" size={18} /></span><span className="who"><b>Monthly report</b></span><Icon name="chevron" size={16} /></Link>
+      <button type="button" aria-label="People and access" onClick={() => go('people')}><Icon name="users" size={18} /><span aria-hidden="true">People</span></button>
+      <button type="button" aria-label="Attendance records" onClick={() => go('records')}><Icon name="leave" size={18} /><span aria-hidden="true">Records</span></button>
+      <Link href="/report" aria-label="Monthly report"><Icon name="history" size={18} /><span aria-hidden="true">Report</span></Link>
     </div>
   </section>)
 }
