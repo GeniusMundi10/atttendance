@@ -180,16 +180,15 @@ export function Home() {
 
     {faceStatus && !faceStatus.registered && <div className="card setup">
       <div className="setup-head">
-        <span className="icon-tile big"><Icon name="face" size={34} /></span>
+        <span className="icon-tile"><Icon name="face" size={22} /></span>
         <h2>Set up Face Check-in</h2>
       </div>
       <ol className="steps">
-        <li className="done"><span>1</span><div><strong>Account approved</strong></div></li>
-        <li className={faceStatus.approvalPending ? 'current' : 'done'}><span>2</span><div>
+        <li className={faceStatus.approvalPending ? 'current' : 'done'}><span>1</span><div>
           <strong>Face registration approved</strong>
           {faceStatus.approvalPending && <p>Waiting for an admin. This updates by itself once they approve.</p>}
         </div></li>
-        {!visibleCode && <li className={faceStatus.approvalPending ? '' : 'current'}><span>3</span><div>
+        {!visibleCode && <li className={faceStatus.approvalPending ? '' : 'current'}><span>2</span><div>
           <strong>Get a code and scan your face at the kiosk</strong>
           {!faceStatus.approvalPending && !faceStatus.registrationAvailable && <p>Registration isn’t available yet: {sites.length ? 'ask HR to check your setup.' : 'you are not assigned to a site.'}</p>}
           {faceStatus.registrationAvailable && <>
@@ -211,14 +210,13 @@ export function Home() {
       </div>}
       {codeMessage && <p className="form-error code-message" role="status">{codeMessage}</p>}
     </div>}
-    {faceStatus?.registered && <div className="card face-card">
+    {faceStatus?.registered && faceStatus.reregistrationRequested && <div className="card face-card">
       <span className="face-icon"><Icon name="face" size={28} /></span>
-      <div><strong>Face recognition enabled</strong><p>{faceStatus.reregistrationRequested ? 'Re-registration requested. HR will reset your face.' : 'Use the kiosk to check in or check out.'}</p></div>
-      <Link href="/settings">Need help?</Link>
+      <div><strong>Re-registration requested</strong><p>HR will reset your face.</p></div>
     </div>}
 
     <div className="section-head"><h2>Recent attendance</h2>{days.length > 0 && <Link href="/history">View all<Icon name="chevron" size={16} /></Link>}</div>
-    {days.length ? <div className="day-rows">{days.slice(0, 5).map(day => <DayRow key={day.date} day={day} punches={punches ?? []} />)}</div>
+    {days.length ? <div className="day-rows">{days.slice(0, 3).map(day => <DayRow key={day.date} day={day} punches={punches ?? []} />)}</div>
       : <p className="muted">{punches === null ? 'Loading…' : 'No attendance yet.'}</p>}
   </section>
 }
