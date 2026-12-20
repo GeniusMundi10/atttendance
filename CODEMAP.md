@@ -12,6 +12,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - **Work from home markers:** `GET /api/field/marks` → `useFieldMarks` (`apps/web/app/field/marks.tsx`) → a house/pin icon in the hours pill of attendance rows (`apps/web/app/history/DayRow.tsx`, Admin records) and a superscript `WFH`/`FIELD` tag on names (People, person page, leave requests); a half day adds `½` and names the half in the tooltip (`halves` in the same response). A work from home person with no punch yet today reads "Not in", not "Absent".
 - **Present breakdown:** Admin home → Present opens Office / Work from home (`apps/web/app/admin/PresentBreakdown.tsx`). `splitPresent` in `apps/web/app/admin/digest.ts` puts each present person in one place: Work from home if they have an approved work from home day today (from `useFieldMarks`; a half day stays there, tagged with the half), otherwise Office. Field work counts as Office and is tagged "Field work". It reloads on the same live `punch` and `field` signals as the rest of the page.
 - **Short leave:** employee picks 1, 1.5, 2, 3 h or a custom half-hour length (0.5 to 3 h, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx` → `features/leave/leave.ts` checks step, shift and month limit (`features/leave/migrations/005_short_leave_halves.sql`) → approved like other leave; the report counts it in minutes.
+- **Signed-in person:** `PortalShell` reads `/api/me/face-enrollment` once and shares it as `me` (with `reloadMe`) through `useAuth()`; the top bar and Home both use it, so Home no longer fetches it.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
 ## Contracts
@@ -58,7 +59,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Kiosk screens and messages | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` |
 | Sign-in, roles, companies | `features/access/access.ts`, `apps/web/app/AppShell.tsx` |
 | Employee records, reporting manager | `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
-| Home screen | `apps/web/app/Home.tsx` |
+| Home screen, sticky top bar (menu, logo, wordmark, first name and initials linking to Profile; Employee ID sits in the menu) | `apps/web/app/Home.tsx`, `apps/web/app/AppShell.tsx` (`me` in `useAuth()` is the one read of `/api/me/face-enrollment`), `apps/web/app/styles.css` |
 | Attendance history | `apps/web/app/history/page.tsx`, `apps/web/app/history/DayRow.tsx` |
 | Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
 | Password reset | `apps/web/app/reset-password/page.tsx`, `apps/web/app/reset-password/recovery.ts` |
@@ -94,6 +95,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - `tests/portal.test.mjs` fails now and then with "other side closed" (about 3 runs in 5 on a Windows machine, with or without your change). Run `npm run test:portal` again before suspecting your code.
 - A work from home credit balance can be a half (2.5): never format it as a whole number or compare it with `.length` of days. Use `unitsOf` / `unitsText` in `apps/web/app/field/requests.tsx`.
 - Zoho People API: ids are 17 digits (parse them as strings), refusals can be HTTP 200 with `{"error"}`, regularization silently ignores `sdate`/`edate`, and `getAttendanceEntries` refuses a former employee's `empId` or email ("Invalid User") but accepts their record id as `erecno`. `dateFormat` also formats the answer: a date-only one strips punch times and makes some days 500, so leave it off `getAttendanceEntries`.
+- `next build` (Turbopack) fails inside a git worktree that borrows `node_modules` through a junction ("Could not find the Next.js package"). Check with `npx next build apps/web --webpack`, or run `npm ci` in the worktree.
 
 ## Rules that must not break
 

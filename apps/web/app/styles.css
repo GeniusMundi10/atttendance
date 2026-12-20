@@ -71,8 +71,14 @@ html{overscroll-behavior-y:contain}
 @keyframes ptr-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.ptr,.ptr-body{transition:none}.ptr.spinning::after{animation-duration:2s}}
 /* The header is its own layer (view-transition-name), so it sits above page content for its menu to show over cards. */
-.topbar{position:relative;z-index:20;display:flex;align-items:center;gap:14px;height:56px;margin-bottom:8px}
-.wordmark{display:flex;flex-direction:column;gap:3px;color:var(--ink)}
+.topbar{position:sticky;top:env(safe-area-inset-top);z-index:20;display:flex;align-items:center;gap:12px;box-sizing:border-box;height:64px;margin:0 -16px;padding:0 16px 8px;background:var(--paper);border-bottom:1px solid var(--line)}
+.wordmark{display:flex;align-items:center;gap:8px;color:var(--ink)}
+.wordmark img{height:28px;width:auto}
+.wordmark-text{display:flex;flex-direction:column;gap:3px}
+.me-link{display:flex;align-items:center;gap:10px;min-height:44px;margin-left:auto;min-width:0;color:var(--ink)}
+.me-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+.me-initials{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--orange-soft);color:var(--orange);font-size:13px;font-weight:700}
+@media(max-width:359px){.me-name{display:none}}
 .wordmark b{font-size:22px;font-weight:700;letter-spacing:-.03em;line-height:1}
 .wordmark b span{color:var(--orange)}
 .wordmark small{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.01em;line-height:1}
@@ -82,6 +88,7 @@ html{overscroll-behavior-y:contain}
 .menu summary:hover{background:var(--hover)}
 .menu-panel{position:absolute;z-index:20;top:46px;left:-8px;min-width:240px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #2620161a;display:grid}
 .menu-email{margin:4px 10px 8px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.menu-id{margin:-4px 10px 8px;color:var(--muted);font-size:13px}
 .menu-panel a,.menu-panel button{display:flex;align-items:center;gap:12px;min-height:44px;padding:10px;border:0;border-radius:10px;background:none;color:var(--ink);font-weight:600;font-size:15px;text-align:left}
 .menu-panel a:hover,.menu-panel button:hover:not(:disabled){background:var(--hover)}
 .tabs{position:fixed;z-index:10;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:0 8px 24px #2620161a}
@@ -100,6 +107,7 @@ html{overscroll-behavior-y:contain}
   .tabs a:hover{background:var(--hover);color:var(--ink)}
   .tabs a[aria-current="page"]{background:var(--orange-soft);color:var(--orange)}
   .shell>main{padding:16px 40px 60px}
+  .topbar{margin:0 -40px;padding:0 40px 8px}
 }
 
 /* Cards */
@@ -111,11 +119,6 @@ html{overscroll-behavior-y:contain}
 .count{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;margin-left:6px;border-radius:999px;background:var(--orange-soft);color:var(--orange);font-size:13px;vertical-align:2px}
 
 /* Home */
-.hello{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
-.hello h1{margin:0 0 10px}
-.eyebrow{color:var(--muted);font-size:17px;margin:0}
-.id-chip{display:inline-block;margin:0;padding:5px 12px;border-radius:999px;background:var(--orange-soft);color:var(--muted);font-size:14px}
-.id-chip strong{margin-left:4px;color:var(--orange);letter-spacing:.02em}
 .avatar{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--orange-soft);font-size:26px;font-weight:700}
 .today-card{display:flex;align-items:center;gap:14px;padding:18px 16px}
 .today-card>div{flex:1;min-width:0;padding-left:14px;border-left:1px solid var(--line)}

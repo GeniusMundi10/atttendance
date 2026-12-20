@@ -12,18 +12,6 @@ import { OnboardingProgress } from './onboarding/OnboardingProgress'
 type Receipt = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
 type EffectiveTime = { recordedAt: string, source: 'PUNCH' | 'APPROVED_CORRECTION' }
 type EffectiveDay = { date: string, in: EffectiveTime | null, out: EffectiveTime | null }
-type FaceEnrollmentStatus = {
-  employeeId: string
-  displayName: string
-  employeeCode: string | null
-  registered: boolean
-  approvalPending: boolean
-  registrationAvailable: boolean
-  reregistrationRequested: boolean
-  eligibleSites: { siteId: string, siteName: string }[]
-  activeCodeRequest: { requestId: string, siteId: string, state: string, expiresAt: string } | null
-  notice: { version: string, text: string } | null
-}
 type IssuedCode = { state: 'issued', requestId: string, siteId: string, code: string | null, expiresAt: string, recovered: boolean }
 type LocalEnrollmentCode = { code: string, expiresAt: string, requestId: string }
 
@@ -37,10 +25,6 @@ export function duration(ms: number) {
 function countdown(ms: number) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
-}
-function greeting() {
-  const hour = Number(new Intl.DateTimeFormat('en-IN', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(new Date()))
-  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 }
 const codeErrors: Record<string, string> = {
   FACE_ALREADY_REGISTERED: 'Your face is already registered.',
@@ -72,21 +56,18 @@ function AnalogClock() {
 }
 
 export function Home() {
-  const { token, email, requireMfa } = useAuth()
+  const { token, email, me: faceStatus, meError, reloadMe, requireMfa } = useAuth()
   // Coming back to Home draws the last answers straight away; requests only go out once something changed.
   const historyPath = (id: string) => '/api/employees/' + encodeURIComponent(id) + '/punches'
-  const [faceStatus, setFaceStatus] = useState<FaceEnrollmentStatus | null>(() => cached<FaceEnrollmentStatus>('/api/me/face-enrollment') ?? null)
   const [remembered] = useState(() => faceStatus?.employeeId ? cached<{ punches: Receipt[], days: EffectiveDay[] }>(historyPath(faceStatus.employeeId)) : undefined)
   const [punches, setPunches] = useState<Receipt[] | null>(remembered?.punches ?? null)
   const [days, setDays] = useState<EffectiveDay[]>(remembered?.days ?? [])
-  const [message, setMessage] = useState('')
   const [historyError, setHistoryError] = useState('')
   const [enrollmentCode, setEnrollmentCode] = useState<LocalEnrollmentCode | null>(null)
   const [codeBusy, setCodeBusy] = useState(false)
   const [codeExpired, setCodeExpired] = useState(false)
   const [codeMessage, setCodeMessage] = useState('')
   const [faceReload, setFaceReload] = useState(0)
-  const [faceLive, setFaceLive] = useState(0)
   const [punchLive, setPunchLive] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const emailRef = useRef(email)
@@ -98,24 +79,11 @@ export function Home() {
     if (shownEmail.current === email) return
     shownEmail.current = email
     setEnrollmentCode(null)
-    setFaceStatus(null)
   }, [email])
-  useEffect(() => {
-    const controller = new AbortController()
-    api<FaceEnrollmentStatus>('/api/me/face-enrollment', token, { signal: controller.signal })
-      .then(status => { if (!controller.signal.aborted) { setFaceStatus(status); setMessage('') } })
-      .catch(error => {
-        if (controller.signal.aborted) return
-        if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()
-        else setMessage('Could not load your account. Pull down to try again.')
-      })
-    return () => controller.abort()
-  }, [token, faceReload, faceLive])
 
   // No server polling: data reloads on a live signal, when the employee returns to the app, or on a pull-down.
-  const reload = () => setFaceReload(n => n + 1)
+  const reload = () => { setFaceReload(n => n + 1); reloadMe() }
   useOnRefresh(reload)
-  useLive(['face'], () => setFaceLive(n => n + 1))
   useLive(['punch'], () => setPunchLive(n => n + 1))
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') reload() }
@@ -149,7 +117,7 @@ export function Home() {
       setEnrollmentCode(current => current?.requestId === requestId ? null : current)
       setCodeExpired(true)
       setCodeMessage('Your code expired before your face was captured. Get a new one to try again.')
-      setFaceReload(n => n + 1)
+      reload()
     }
     const remaining = Date.parse(visibleCode.expiresAt) - Date.now()
     if (!Number.isFinite(remaining) || remaining <= 0) { expire(); return }
@@ -177,7 +145,7 @@ export function Home() {
       if (emailRef.current !== requester) return
       if (response.code && /^\d{6}$/.test(response.code)) setEnrollmentCode({ code: response.code, expiresAt: response.expiresAt, requestId: response.requestId })
       else setCodeMessage('A code is already active but can’t be shown again here. Tap “New code”.')
-      setFaceReload(n => n + 1)
+      reload()
     } catch (error) {
       if (emailRef.current !== requester) return
       if (error instanceof ApiError && error.code === 'mfa_required') requireMfa()
@@ -190,20 +158,11 @@ export function Home() {
   const firstIn = todays.find(p => p.action === 'IN')
   const last = todays.at(-1)
   const onDuty = last?.action === 'IN'
-  const firstName = faceStatus?.displayName.split(' ')[0] ?? ''
   // The day's card follows the work type: a work from home day shows only the work from home card (check in, on duty, checked out).
   const fieldToday = useFieldToday()
 
   return <section className="home">
-    <header className="hello">
-      <div>
-        <p className="eyebrow">{greeting()}</p>
-        <h1>{firstName || 'Welcome'}</h1>
-        {faceStatus?.employeeCode && <p className="id-chip">Employee ID <strong>{faceStatus.employeeCode}</strong></p>}
-      </div>
-      {firstName && <span className="avatar" aria-hidden="true">{firstName[0]!.toUpperCase()}</span>}
-    </header>
-    {(message || historyError) && <p className="form-error" role="alert">{message || historyError}</p>}
+    {(meError || historyError) && <p className="form-error" role="alert">{meError ? 'Could not load your account. Pull down to try again.' : historyError}</p>}
 
     <OnboardingProgress />
     {!fieldToday && <div className={'card today-card' + (onDuty ? ' on' : '')} aria-live="polite">

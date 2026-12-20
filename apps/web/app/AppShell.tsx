@@ -12,7 +12,20 @@ import { PullToRefresh } from './PullToRefresh'
 import { PullHint } from './PullHint'
 import { Toaster } from './Toast'
 
-type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, signOut: () => void, requireMfa: () => void }
+export type Me = {
+  employeeId: string
+  displayName: string
+  employeeCode: string | null
+  registered: boolean
+  approvalPending: boolean
+  registrationAvailable: boolean
+  reregistrationRequested: boolean
+  eligibleSites: { siteId: string, siteName: string }[]
+  activeCodeRequest: { requestId: string, siteId: string, state: string, expiresAt: string } | null
+  notice: { version: string, text: string } | null
+}
+/** `me` is GET /api/me/face-enrollment, read once here for the top bar and Home; `reloadMe` asks for it again. */
+type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, me: Me | null, meError: boolean, reloadMe: () => void, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
 export function useAuth(): Auth {
   const value = useContext(AuthContext)
@@ -243,6 +256,10 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const [operatorRole, setOperatorRole] = useState<'HR' | 'ADMIN' | null>(null)
   const [mfa, setMfa] = useState(false)
   const [recheck, setRecheck] = useState(0)
+  const [me, setMe] = useState<Me | null>(() => cached<Me>('/api/me/face-enrollment') ?? null)
+  const [meError, setMeError] = useState(false)
+  const [meReload, setMeReload] = useState(0)
+  const [meLive, setMeLive] = useState(0)
   // The tab just tapped, so the pill moves immediately instead of waiting for the route to load.
   const [tapped, setTapped] = useState<string | null>(null)
   useEffect(() => setTapped(null), [path])
@@ -288,6 +305,27 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   }, [auth, approved, userId, operator, company])
   useEffect(() => { if (auth && approved && token) auth.realtime.setAuth(token) }, [token])
 
+  // Name and Employee ID for the top bar and Home. Another person never inherits the last one's.
+  useEffect(() => { setMe(null) }, [userId])
+  useLive(['face'], () => setMeLive(n => n + 1))
+  useEffect(() => {
+    if (!approved || !token) return
+    const controller = new AbortController()
+    api<Me>('/api/me/face-enrollment', token, { signal: controller.signal })
+      .then(next => { if (!controller.signal.aborted) { setMe(next); setMeError(false) } })
+      .catch(error => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.code === 'mfa_required') setMfa(true)
+        else setMeError(true)
+      })
+    return () => controller.abort()
+  }, [token, approved, meReload, meLive])
+  useEffect(() => {
+    const onReturn = () => { if (document.visibilityState === 'visible') setMeReload(n => n + 1) }
+    document.addEventListener('visibilitychange', onReturn)
+    return () => document.removeEventListener('visibilitychange', onReturn)
+  }, [])
+
   if (session === undefined) return <Centered><p>Loading…</p></Centered>
   if (!auth) return <Centered><h1>Not configured</h1><p>Sign-in has not been configured on this server. Contact HR.</p></Centered>
   if (!session || !token) return <SignIn auth={auth} notice={wrongApp} />
@@ -307,7 +345,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     <button className="link-button" onClick={signOut}>Sign out</button>
   </Centered>
 
-  const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, signOut, requireMfa: () => setMfa(true) }
+  const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, me, meError, reloadMe: () => setMeReload(n => n + 1), signOut, requireMfa: () => setMfa(true) }
+  const initials = me ? me.displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') : ''
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">
@@ -323,12 +362,14 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
             <summary aria-label="Menu"><Icon name="menu" /></summary>
             <div className="menu-panel">
               <p className="menu-email">{value.email}</p>
+              {me?.employeeCode && <p className="menu-id">Employee ID {me.employeeCode}</p>}
               <Link href="/profile"><Icon name="user" size={20} />Profile</Link>
               {operator && <Link href="/admin"><Icon name="admin" size={20} />Admin</Link>}
               <button type="button" onClick={signOut}><Icon name="logout" size={20} />Sign out</button>
             </div>
           </details>
-          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><b>HR <span>Flow</span></b><small>By {brand.name}</small></Link>
+          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.logo} alt="" height={28} /><span className="wordmark-text"><b>HR <span>Flow</span></b><small>By {brand.name}</small></span></Link>
+          {me && <Link href="/profile" className="me-link" aria-label="Your profile"><span className="me-name">{me.displayName.split(' ')[0]}</span><span className="me-initials" aria-hidden="true">{initials}</span></Link>}
         </header>
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
         <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
