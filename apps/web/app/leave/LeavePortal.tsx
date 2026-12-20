@@ -223,7 +223,8 @@ function Portal() {
   const [toDate,setToDate]=useState('')
   const [shortStart,setShortStart]=useState('')
   const [file,setFile]=useState<File|null>(null)
-  const range=leaveType==='UNPAID'&&toDate!==''&&toDate!==workDate
+  // A half day is always one date: picking a half hides To date and ignores any range.
+  const range=leaveType==='UNPAID'&&portion==='FULL'&&toDate!==''&&toDate!==workDate
   const paidLeft=balance?.available??0, hoursLeft=balance?.shortHoursLeft??0
   // Custom length is Until - From; a preset chip is its own length.
   const hours=shortStart&&shortEnd?(toMinutes(shortEnd)-toMinutes(shortStart))/60:0
@@ -279,8 +280,8 @@ function Portal() {
         </div>
         {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
       </>}
-      <label>{leaveType==='UNPAID'?'From date':'Date'}<input type="date" required min={forId?undefined:lastMonthFirst()} max={forId?undefined:ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>
-      {leaveType==='UNPAID'&&<label>To date (optional)<input type="date" min={workDate||(forId?undefined:lastMonthFirst())} max={forId?undefined:ist(60)} value={toDate} onChange={e=>setToDate(e.target.value)}/></label>}
+      <label>{leaveType==='UNPAID'&&portion==='FULL'?'From date':'Date'}<input type="date" required min={forId?undefined:lastMonthFirst()} max={forId?undefined:ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>
+      {leaveType==='UNPAID'&&portion==='FULL'&&<label>To date (optional)<input type="date" min={workDate||(forId?undefined:lastMonthFirst())} max={forId?undefined:ist(60)} value={toDate} onChange={e=>setToDate(e.target.value)}/></label>}
       {forId?<label>Reason<textarea required maxLength={500} rows={2} placeholder="Why you are applying for them" value={reason} onChange={e=>setReason(e.target.value)}/></label>
         :<label>Reason<textarea required maxLength={1000} rows={2} placeholder="e.g. Family function" value={note} onChange={e=>setNote(e.target.value)}/></label>}
       <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
