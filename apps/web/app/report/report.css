@@ -79,9 +79,10 @@
 .rp-hint b{font-size:13.5px;color:var(--orange)}
 .rp-hint span{font-size:12px;color:var(--muted)}
 .rp-hint svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-.rp-hint path{fill:none;stroke:var(--orange);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-dasharray:100;stroke-dashoffset:100;animation:rp-trace 3s linear infinite}
-@keyframes rp-trace{0%{stroke-dashoffset:100}50%{stroke-dashoffset:0}100%{stroke-dashoffset:-100}}
-@media(prefers-reduced-motion:reduce){.rp-hint path{animation:none;stroke-dashoffset:0}}
+.rp-hint rect{x:.75px;y:.75px;width:calc(100% - 1.5px);height:calc(100% - 1.5px);fill:none;stroke-width:1.5;stroke:var(--orange);stroke-dasharray:38 62;animation:rp-trace 4s linear infinite}
+/* A line of a third of the edge runs round the box at one steady speed, forever: no pause, no reset jump. */
+@keyframes rp-trace{to{stroke-dashoffset:-100}}
+@media(prefers-reduced-motion:reduce){.rp-hint rect{animation:none;stroke-dasharray:none}}
 .rp-dates button{display:inline-flex;align-items:center;min-height:32px;padding:0 4px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:12.5px;font-weight:600}
 @media(hover:hover){.rp-dates button:hover:not(:disabled){background:var(--hover);border-color:var(--line)}}
 .rp-where{position:absolute;left:0;right:0;bottom:3px;display:flex;justify-content:center;opacity:.75}

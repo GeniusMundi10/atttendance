@@ -503,11 +503,25 @@ sup.wf.fd{background:#e6eefb;color:#25508f}
 .tpick{position:relative;display:grid;gap:6px}
 .tpick>span{font-size:13px;color:#5e5a54;font-weight:600}
 .tpick-field{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 12px 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;font-size:15px;font-weight:600;text-align:left;cursor:pointer}
-.tpick-field svg{transform:rotate(90deg);color:var(--orange)}
+.tpick-field svg{color:var(--orange)}
 .tpick-field[aria-expanded=true]{border-color:var(--orange)}
 .tpick-field:disabled{background:var(--paper);color:var(--muted);cursor:default}
 .tpick-field:disabled svg{color:var(--muted)}
 .tpick ul{position:absolute;top:100%;left:0;right:0;z-index:30;margin:4px 0 0;padding:4px;list-style:none;max-height:232px;overflow-y:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
 .tpick li button{display:block;width:100%;min-height:44px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:15px;text-align:left;cursor:pointer}
 .tpick li button:hover{background:var(--hover)}
+/* Round clock for short-leave From / Until. */
+.clock{position:absolute;top:100%;left:0;z-index:30;display:grid;gap:10px;width:260px;margin-top:4px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.clock-face{position:relative;width:220px;height:220px;justify-self:center;border-radius:50%;background:var(--paper)}
+.clock-face::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--orange)}
+.clock-hand{position:absolute;left:50%;bottom:50%;width:2px;height:36%;margin-left:-1px;background:var(--orange);transform-origin:bottom center}
+.clock-face button{position:absolute;width:40px;height:40px;min-height:0;padding:0;border:0;border-radius:50%;background:none;color:var(--ink);font-size:14px;font-weight:600}
+.clock-face button:disabled{color:#c9c3bc;cursor:default}
+.clock-face button[aria-pressed=true]{background:var(--orange);color:var(--surface)}
+@media(hover:hover){.clock-face button:hover:not(:disabled):not([aria-pressed=true]){background:var(--orange-soft)}}
+.clock-min{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.clock-min button{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-weight:600}
+.clock-min button[aria-pressed=true]{border-color:var(--orange);background:var(--orange-soft)}
+.clock-min button:disabled{color:#c9c3bc;background:var(--paper)}
 .tpick li button[aria-selected=true]{background:var(--orange-soft);font-weight:600}
+.sl-times .tpick:last-child .clock{left:auto;right:0}

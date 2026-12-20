@@ -57,20 +57,42 @@ const toMinutes=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3,5))
 const SLOTS=Array.from({length:31},(_,i)=>String(7+Math.floor(i/2)).padStart(2,'0')+(i%2?':30':':00'))
 const ampm=(t:string)=>{const h=Number(t.slice(0,2));return `${h%12||12}:${t.slice(3)} ${h<12?'AM':'PM'}`}
 /** A time list that opens right under its field (a native select's popup can't be placed). */
+/** A round clock: pick AM or PM, tap the hour on the dial, then :00 or :30. Only times in `options` can be chosen. */
 function TimePick({label,value,options,disabled,onPick}:{label:string,value:string,options:[string,string][],disabled?:boolean,onPick:(v:string)=>void}) {
   const [open,setOpen]=useState(false)
   const box=useRef<HTMLDivElement>(null)
+  const allowed=new Set(options.map(o=>o[0]))
+  const first=value||options[0]?.[0]||'09:00'
+  const [pm,setPm]=useState(Number(first.slice(0,2))>=12)
+  const [hour,setHour]=useState<number|null>(value?Number(value.slice(0,2)):null)
+  useEffect(()=>{if (open) {setPm(Number(first.slice(0,2))>=12);setHour(value?Number(value.slice(0,2)):null)}},[open])
   useEffect(()=>{
     if (!open) return
     const away=(e:Event)=>{if (!box.current?.contains(e.target as Node)) setOpen(false)}
     const esc=(e:KeyboardEvent)=>{if (e.key==='Escape') setOpen(false)}
     document.addEventListener('pointerdown',away);document.addEventListener('keydown',esc)
-    box.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
     return ()=>{document.removeEventListener('pointerdown',away);document.removeEventListener('keydown',esc)}
   },[open])
+  const h24=(h12:number)=>(h12%12)+(pm?12:0)
+  const at=(h:number,m:string)=>String(h).padStart(2,'0')+':'+m
+  const hourOn=(h12:number)=>allowed.has(at(h24(h12),'00'))||allowed.has(at(h24(h12),'30'))
+  const pickHour=(h12:number)=>{const h=h24(h12);setHour(h);const ms=['00','30'].filter(m=>allowed.has(at(h,m)));if (ms.length===1) {onPick(at(h,ms[0]!));setOpen(false)}}
+  const shown=hour!==null&&(hour>=12)===pm?hour:null
   return <div className="tpick" ref={box}><span>{label}</span>
-    <button type="button" className="tpick-field" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={()=>setOpen(o=>!o)}>{options.find(o=>o[0]===value)?.[1]??'Choose'}<Icon name="chevron" size={16}/></button>
-    {open&&<ul role="listbox" aria-label={label}>{options.map(([v,t])=><li key={v}><button type="button" role="option" aria-selected={v===value} onClick={()=>{onPick(v);setOpen(false)}}>{t}</button></li>)}</ul>}
+    <button type="button" className="tpick-field" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(o=>!o)}>{options.find(o=>o[0]===value)?.[1]??'Choose'}<Icon name="clock" size={16}/></button>
+    {open&&<div className="clock" role="dialog" aria-label={label}>
+      <div className="segmented" role="radiogroup" aria-label="Morning or afternoon">
+        {[false,true].map(p=><button type="button" key={String(p)} role="radio" aria-checked={pm===p} className={pm===p?'on':undefined} onClick={()=>setPm(p)}>{p?'PM':'AM'}</button>)}
+      </div>
+      <div className="clock-face">
+        {shown!==null&&<i className="clock-hand" style={{transform:`rotate(${(shown%12)*30}deg)`}}/>}
+        {Array.from({length:12},(_,i)=>i+1).map(h12=>{const a=h12*Math.PI/6
+          return <button type="button" key={h12} disabled={!hourOn(h12)} aria-pressed={shown!==null&&shown%12===h12%12}
+            aria-label={`${h12} ${pm?'PM':'AM'}`} style={{left:`calc(50% + ${Math.sin(a)*39}% - 20px)`,top:`calc(50% - ${Math.cos(a)*39}% - 20px)`}} onClick={()=>pickHour(h12)}>{h12}</button>})}
+      </div>
+      <div className="clock-min">{['00','30'].map(m=>{const v=hour===null?'':at(hour,m)
+        return <button type="button" key={m} disabled={!v||!allowed.has(v)} aria-pressed={v===value} onClick={()=>{onPick(v);setOpen(false)}}>{hour===null?':'+m:ampm(v)}</button>})}</div>
+    </div>}
   </div>
 }
 const MAX_FILE=5*1024*1024
@@ -169,8 +191,9 @@ function Portal() {
   const params=useSearchParams(), forId=params.get('for')
   const [forName,setForName]=useState('')
   const [reason,setReason]=useState('')
-  const [leaveType,setLeaveType]=useState<LeaveType>('PAID')
-  const [portion,setPortion]=useState<Portion>('FULL')
+  // ?type= and ?portion= come from History's Breakdown (short-hours day → Short; half day → a half-day leave).
+  const [leaveType,setLeaveType]=useState<LeaveType>(()=>(['PAID','UNPAID','OPTIONAL','SHORT'] as LeaveType[]).find(t=>t===params.get('type'))??'PAID')
+  const [portion,setPortion]=useState<Portion>(()=>(['FULL','FIRST_HALF','SECOND_HALF'] as Portion[]).find(p=>p===params.get('portion'))??'FULL')
   const [shortEnd,setShortEnd]=useState('')
   // ?date= comes from History's Breakdown ("Apply leave" on an absent day).
   const [workDate,setWorkDate]=useState(()=>/^\d{4}-\d{2}-\d{2}$/.test(params.get('date')??'')?params.get('date')!:'')

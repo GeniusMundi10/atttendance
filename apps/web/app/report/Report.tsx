@@ -26,7 +26,13 @@ const TONE: Partial<Record<ReportDay['status'], string>> = {
 }
 const hhmm = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
 /** What a Breakdown row offers on each of its days in your own History. */
-type Act = 'fix' | 'leave'
+type Act = 'fix' | 'leave' | 'half' | 'short'
+const ACT: Record<Act, [string, string]> = {
+  fix: ['Tap a date to regularize it', 'You’ll be taken to Corrections, with the date and times filled in.'],
+  leave: ['Tap a date to apply leave', 'You’ll be taken to Leave, with the date filled in.'],
+  half: ['Tap a date to apply for a half day', 'You’ll be taken to Leave with a half day picked, so the day is covered.'],
+  short: ['Tap a date to apply short leave', 'You’ll be taken to Leave with Short picked: choose the time and add a reason.'],
+}
 // A news strip on History while December's earlier punches are copied over from Zoho People. It stops showing after `until`.
 const NOTICE = { until: '2026-12-31', text: 'We are moving attendance over from Zoho People. If days in early December (up to about the 15th) show as absent, nothing is lost: your punches are safe and will all be here before 31 December.' }
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
@@ -155,8 +161,8 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
   // The last field is the call to action on each past day (own History only): fix the punches, or apply leave.
   const breakdown: [string, number, string, ReportDay[], Act?][] = ([
     ['Absent days', t.absent, 'No punches and no leave', on('ABSENT'), 'leave'],
-    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY'), 'fix'], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH'), 'fix'],
-    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short, 'fix'], ['Late arrivals', t.lateCount, 'After shift start + grace', late, 'fix'],
+    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY'), 'half'], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH'), 'fix'],
+    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short, 'short'], ['Late arrivals', t.lateCount, 'After shift start + grace', late, 'fix'],
     ['Late cut', t.lateDeduction, 'Days, after the 3 free', late.slice(3)], ['Short-hours cut', t.shortHoursDeduction, 'Days, after the 3 free', short.slice(3)],
     ['Paid leave', t.paidLeave, '', on('PAID_LEAVE', 'HALF_PAID_LEAVE')], ['Leave without pay', t.unpaidLeave, '', on('UNPAID_LEAVE', 'HALF_UNPAID_LEAVE')],
     ['Optional holiday', t.optionalHolidays, '', on('OPTIONAL_HOLIDAY')], ['Holidays', t.holidays, '', on('HOLIDAY')], ['Weekly offs', t.weeklyOffs, '', on('WEEKLY_OFF')],
@@ -207,12 +213,16 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
         <summary><span>{label}{why && <small>{why}</small>}</span><b>{num(n)}</b><Icon name="chevron" size={14} /></summary>
         {/* Own History: each date that can be acted on is itself the link (one hint line, no button per date). */}
         {(() => {
-          const href = (d: ReportDay) => !mine || !act || d.date >= today || kinds[d.date] || (act === 'leave' && d.date < leaveFrom) ? null
-            : act === 'fix' ? '/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) }) : '/leave?' + new URLSearchParams({ date: d.date })
+          const href = (d: ReportDay) => !mine || !act || d.date >= today || kinds[d.date] || (act !== 'fix' && d.date < leaveFrom) ? null
+            : act === 'fix' ? '/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) })
+            // A half day: arrived after noon → the morning was missed (first half), otherwise the afternoon (second half).
+            : act === 'half' ? '/leave?' + new URLSearchParams({ date: d.date, type: 'PAID', portion: hhmm(d.in) >= '12:00' ? 'FIRST_HALF' : 'SECOND_HALF' })
+            : act === 'short' ? '/leave?' + new URLSearchParams({ date: d.date, type: 'SHORT' })
+            : '/leave?' + new URLSearchParams({ date: d.date })
           const label = (d: ReportDay) => dayName.format(new Date(d.date + 'T00:00:00Z'))
           return <>
-            {days.some(href) && <p className="rp-hint"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><path pathLength="100" d="M50 100H0V0H100V100Z" /></svg>
-              <b>Tap a date to {act === 'fix' ? 'regularize it' : 'apply leave'}</b><span>You’ll be taken to {act === 'fix' ? 'Corrections' : 'Leave'}, with the date filled in.</span></p>}
+            {days.some(href) && <p className="rp-hint"><svg aria-hidden="true"><rect width="100%" height="100%" pathLength="100" /></svg>
+              <b>{ACT[act!][0]}</b><span>{ACT[act!][1]}</span></p>}
             <p className="rp-dates">{days.map(d => { const to = href(d)
               return to ? <Link key={d.date} className="act" href={to}>{label(d)}<Icon name="chevron" size={12} /></Link>
                 : <button key={d.date} type="button" onClick={() => setPicked(d.date)}>{label(d)}</button> })}</p>
