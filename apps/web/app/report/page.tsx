@@ -14,6 +14,7 @@ type TeamRow = Omit<MonthReport, 'days'>
 const istMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7)
 const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const dayName = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const dayShort = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
 const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const shift = (month: string, by: number) => { const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)); return d.toISOString().slice(0, 7) }
 /** Calendar colour group for a day: present, leave, absent, part (half day / short hours / missed punch), off, or none yet. */
@@ -153,18 +154,17 @@ function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => voi
         onClick={() => setPicked(p => p === d.date ? null : d.date)}>{Number(d.date.slice(8))}</button>)}
     </div>
     <ul className="rp-key">{tones.map(([tone, label]) => <li key={tone}><i className={tone} />{label}<b>{toneCount(tone)}</b></li>)}</ul>
-    {day && <table className="rp-tab rp-daytab" aria-live="polite">
-      <caption>{dayName.format(new Date(day.date + 'T00:00:00Z'))}</caption>
-      <tbody>
-        <tr><th scope="row">Status</th><td><i className={'rp-dot ' + (TONE[day.status] ?? 'none')} />{STATUS[day.status] || 'Upcoming'}{day.late ? ' · Late' : ''}</td></tr>
-        {day.holidayName && <tr><th scope="row">Holiday</th><td>{day.holidayName}</td></tr>}
-        <tr><th scope="row">In</th><td>{day.in ? time.format(new Date(day.in)) : '—'}</td></tr>
-        <tr><th scope="row">Out</th><td>{day.out ? time.format(new Date(day.out)) : '—'}</td></tr>
-        <tr><th scope="row">Worked</th><td>{day.workedMinutes !== null ? hours(day.workedMinutes) : '—'}</td></tr>
-        {day.shortLeaveHours > 0 && <tr><th scope="row">Short leave</th><td>{day.shortLeaveHours} h</td></tr>}
-        {day.absentDays > 0 && <tr><th scope="row">Counts as</th><td className="bad">{num(day.absentDays)} {day.absentDays === 1 ? 'day' : 'days'} absent</td></tr>}
-      </tbody>
-    </table>}
+    {/* The picked day, drawn like a day in History and Attendance records: one line, punch icons and times, then hours. */}
+    {day && <div className="day-row slim absent-row rp-dayline" aria-live="polite" aria-label={detail(day)}>
+      <span className="slim-label"><i className={'rp-dot ' + (TONE[day.status] ?? 'none')} aria-hidden="true" /><b>{Number(day.date.slice(8))}</b>{dayShort.format(new Date(day.date + 'T00:00:00Z'))}</span>
+      <span className="slim-times">
+        <i className="punch-icon in"><Icon name="checkin" size={13} /></i>{day.in ? time.format(new Date(day.in)) : '—'}
+        <i className="punch-icon out"><Icon name="logout" size={13} /></i>{day.out ? time.format(new Date(day.out)) : '—'}
+      </span>
+      <b className={'slim-hours' + (day.absentDays ? ' absent' : '')}>{day.workedMinutes !== null ? hours(day.workedMinutes) : STATUS[day.status] || 'Upcoming'}</b>
+    </div>}
+    {day && (day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
+      <p className="rp-daynote">{[day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${day.shortLeaveHours} h short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
     {breakdown.length > 0 && <table className="rp-tab rp-breakdown">
       <caption>Breakdown</caption>
       <tbody>{breakdown.map(([label, n, why]) => <tr key={label}><th scope="row">{label}{why && <small>{why}</small>}</th><td>{num(n)}</td></tr>)}</tbody>

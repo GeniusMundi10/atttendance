@@ -48,7 +48,10 @@
 .rp-tab td.bad{color:var(--danger-ink)}
 .rp-breakdown th{width:auto}
 .rp-breakdown td{width:56px;text-align:right}
-.rp-dot{display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:3px;vertical-align:0}
+.rp-dot{display:inline-block;flex:none;width:10px;height:10px;margin-right:6px;border-radius:3px;align-self:center}
+.rp-dayline{margin:12px 0 0;padding:10px 12px;border:1px solid var(--line)}
+.rp-dayline .slim-label{align-items:center}
+.rp-daynote{margin:6px 2px 0;font-size:12.5px;color:var(--muted)}
 .rp-team{list-style:none;margin:0;padding:0}
 .rp-team li+li{border-top:1px solid var(--line)}
 .rp-team a{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;color:var(--ink);text-decoration:none}
@@ -60,3 +63,4 @@
 .rp-pay b{font-size:20px;line-height:1.1;font-variant-numeric:tabular-nums}
 .rp-pay small{font-size:11px;color:var(--muted)}
 .rp-team a>svg{flex:none;color:var(--muted)}
+.rp-dayline .slim-label:has(b){width:80px}
