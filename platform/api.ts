@@ -4,7 +4,7 @@ import { AttendanceActionOrderError, AttendanceConflictError, AttendanceOutTooSo
 import { BiometricsError, approveFaceEnrollment, cancelFaceEnrollment, claimFaceEnrollment, completeFaceEnrollment, enrollFace, fetchRoster, getFaceEnrollmentSessionStatus, getFaceEnrollmentStatus, issueChallenge, issueFaceEnrollmentCode, listFaceEnrollmentQueue, requestFaceReregistration, resetFaceRegistration } from '../features/biometrics/server.ts'
 import { CorrectionError, listEffectiveDays, listEffectiveDaysByEmployee } from '../features/corrections/corrections.ts'
 import { correctionsApi } from '../features/corrections/http.ts'
-import { employeesAdminApi, profileApi } from '../features/access/http.ts'
+import { employeesAdminApi, passwordResetApi, profileApi } from '../features/access/http.ts'
 import { fieldApi } from '../features/attendance/http.ts'
 import { reportsApi } from '../features/reports/http.ts'
 import { documentsApi } from '../features/documents/http.ts'
@@ -31,6 +31,7 @@ async function dispatch(request:Request, parts:string[]) {
   if (parts[0] === 'schedule') return scheduleApi(request, parts.slice(1))
   if (parts[0] === 'profile') return profileApi(request, parts.slice(1))
   if (parts[0] === 'employees-admin') return employeesAdminApi(request, parts.slice(1))
+  if (parts[0] === 'password-reset') return passwordResetApi(request, parts.slice(1))
   if (parts[0] === 'field') return fieldApi(request, parts.slice(1))
   if (parts[0] === 'reports') return reportsApi(request, parts.slice(1))
   if (parts[0] === 'documents') return documentsApi(request, parts.slice(1))

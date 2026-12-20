@@ -11,6 +11,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - **Work from home / field work:** Admin records management's approval and adds day credits (only there, never at approval) → employee applies for one or more days on a calendar, as a full day or the first (morning) or second (afternoon) half (today included; a pending day holds a credit, a half day half of one) → Admin approves from the WFH/Field tab, skipping single days with a message, or rejects all (a manager screen comes later) → on an approved day Home shows one work from home card (check in, on duty, check out) in place of the kiosk card; the phone saves its location. Pending and upcoming requests show by default, decided ones behind History.
 - **Work from home markers:** `GET /api/field/marks` → `useFieldMarks` (`apps/web/app/field/marks.tsx`) → a house/pin icon in the hours pill of attendance rows (`apps/web/app/history/DayRow.tsx`, Admin records) and a superscript `WFH`/`FIELD` tag on names (People, person page, leave requests); a half day adds `½` and names the half in the tooltip (`halves` in the same response). A work from home person with no punch yet today reads "Not in", not "Absent".
 - **Present breakdown:** Admin home → Present opens Office / Work from home (`apps/web/app/admin/PresentBreakdown.tsx`). `splitPresent` in `apps/web/app/admin/digest.ts` puts each present person in one place: Work from home if they have an approved work from home day today (from `useFieldMarks`; a half day stays there, tagged with the half), otherwise Office. Field work counts as Office and is tagged "Field work". It reloads on the same live `punch` and `field` signals as the rest of the page.
+- **Assisted password reset:** someone who cannot receive the reset email picks "Ask your Admin" in `apps/web/app/ResetRequest.tsx` → `POST /api/password-reset/requests` (public, always 202; limits by salted hash, `features/access/reset.ts`) → an Admin issues from the request (`/api/password-reset/requests/:id/issue`: Supabase `generate_link` recovery, the 6-digit code is returned once) and reads it out after checking the person → the person opens `/reset-password`, enters email and code (`createCodeRecoveryFlow` in `apps/web/app/reset-password/recovery.ts`), sets a password, and meets the same MFA step. The Admin screen comes in wave 2.
 - **Short leave:** employee picks 1, 1.5, 2, 3 h or a custom half-hour length (0.5 to 3 h, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx` → `features/leave/leave.ts` checks step, shift and month limit (`features/leave/migrations/005_short_leave_halves.sql`) → approved like other leave; the report counts it in minutes.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
@@ -27,7 +28,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 | `/api/…` | Served by |
 | --- | --- |
 | `kiosk`, `me/face-enrollment`, `hr`, `signup`, `admin`, `employees` | `platform/api.ts` |
-| `profile`, `employees-admin` | `features/access/http.ts` |
+| `profile`, `employees-admin`, `password-reset` | `features/access/http.ts` |
 | `field` | `features/attendance/http.ts` |
 | `leave` | `features/leave/http.ts`, through `apps/web/app/api/leave/` |
 | `corrections` | `features/corrections/http.ts` |
@@ -61,7 +62,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Home screen | `apps/web/app/Home.tsx` |
 | Attendance history | `apps/web/app/history/page.tsx`, `apps/web/app/history/DayRow.tsx` |
 | Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
-| Password reset | `apps/web/app/reset-password/page.tsx`, `apps/web/app/reset-password/recovery.ts` |
+| Password reset (email link, and the Admin code) | `apps/web/app/ResetRequest.tsx`, `apps/web/app/reset-password/page.tsx`, `apps/web/app/reset-password/recovery.ts`, `features/access/reset.ts`, `features/access/migrations/010_assisted_reset.sql`, `features/live/migrations/004_reset.sql`, `features/access/reset.test.ts`, `tests/password-reset-api.test.ts`, `apps/web/recovery-helper.test.mjs` |
 | Leave rules | `features/leave/leave.ts`, `features/leave/http.ts`, `apps/web/app/leave/LeavePortal.tsx`, `features/leave/PAYROLL-DECISIONS.md`, `features/leave/leave.test.ts` |
 | Shifts, holidays, grace, one person's own start and end time | `features/schedule/migrations/`, `features/schedule/schedule.ts`, `features/schedule/manage.ts`, `features/schedule/http.ts`, `apps/web/app/admin/ShiftTimings.tsx`, `apps/web/app/admin/employee/page.tsx`, `features/schedule/schedule.test.ts`, `features/reports/report.test.ts`, `tests/portal-api.test.ts` |
 | Monthly report and deductions | `features/reports/report.ts`, `features/reports/http.ts`, `apps/web/app/report/page.tsx`, `features/reports/report.test.ts` |
@@ -94,6 +95,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - `tests/portal.test.mjs` fails now and then with "other side closed" (about 3 runs in 5 on a Windows machine, with or without your change). Run `npm run test:portal` again before suspecting your code.
 - A work from home credit balance can be a half (2.5): never format it as a whole number or compare it with `.length` of days. Use `unitsOf` / `unitsText` in `apps/web/app/field/requests.tsx`.
 - Zoho People API: ids are 17 digits (parse them as strings), refusals can be HTTP 200 with `{"error"}`, regularization silently ignores `sdate`/`edate`, and `getAttendanceEntries` refuses a former employee's `empId` or email ("Invalid User") but accepts their record id as `erecno`. `dateFormat` also formats the answer: a date-only one strips punch times and makes some days 500, so leave it off `getAttendanceEntries`.
+- Assisted reset: a deactivated person cannot sign in, so issue answers 409 `account_deactivated`. The 15-minute code lifetime in `features/access/reset.ts` is an assumption: match it to the Supabase Auth email OTP expiry. It needs `SUPABASE_SECRET_KEY`; set `RESET_HASH_SALT` (otherwise the secret key salts the IP and identifier hashes).
 
 ## Rules that must not break
 
@@ -107,6 +109,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - Late, worked hours (full day, half day), the Admin dashboard's "Expected" time and short-leave limits are measured from each person's own timings when an Admin has set them (start to end; a half day is half of that), otherwise from their shift. Late is after start plus the shift's grace. Weekly off and holidays always come from the shift. Own timings are dated and never deleted, so a change does not rewrite earlier months.
 - Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. A half day (first or second half) uses half a credit and is still one request per date. Requests list pending first; decided ones sit behind History. Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
 - An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
+- A reset code from the Admin is shown once and never stored or logged.
 - Never log credentials or biometric data. Keep the template encryption key.
 
 ## Features
@@ -114,7 +117,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 ### features/access
 
 Employees, sign-up, companies, roles, site assignments, profiles.
-`access.ts` · `employees.ts` · `profile.ts` · `http.ts` · `provision.ts`
+`access.ts` · `employees.ts` · `profile.ts` · `reset.ts` (Admin-assisted password reset) · `http.ts` · `provision.ts`
 
 ### features/attendance
 

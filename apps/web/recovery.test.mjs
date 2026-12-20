@@ -26,3 +26,11 @@ test('reset requests are explicit, generic, and independent of the signed-in por
     assert.match(component,/autoRefreshToken: false/)
   }
 })
+
+test('the Admin-assisted path asks the server, never the browser, for a code and verifies it as a one-time code',async()=>{
+  const [request,page]=await Promise.all([source('ResetRequest.tsx'),source('reset-password/page.tsx')])
+  assert.match(request,/\/api\/password-reset\/requests/); assert.match(request,/Send to Admin/)
+  assert.match(request,/Your Admin will contact you with a 6-digit code\./)
+  assert.match(page,/createCodeRecoveryFlow/); assert.match(page,/autoComplete="one-time-code"/); assert.match(page,/inputMode="numeric"/)
+  assert.doesNotMatch(page,/localStorage|sessionStorage/)
+})

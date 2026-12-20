@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: Request a password-reset email without reading, persisting, or changing the portal session.
+// PURPOSE: Request a password-reset email, or ask the Admin for a code when the email is out of reach, without reading, persisting, or changing the portal session.
 import { useEffect, useState, type FormEvent } from 'react'
 import { createClient } from '@supabase/supabase-js'
 
@@ -10,6 +10,10 @@ export function ResetRequest({ initialEmail = '', onBack }: { initialEmail?: str
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
+  const [assisted, setAssisted] = useState(false)
+  const [who, setWho] = useState(initialEmail)
+  const [note, setNote] = useState('')
+  const [sent, setSent] = useState(false)
   const [cooldown, setCooldown] = useState(false)
   useEffect(() => {
     if (!cooldown) return
@@ -37,6 +41,33 @@ export function ResetRequest({ initialEmail = '', onBack }: { initialEmail?: str
     finally { setBusy(false) }
   }
 
+  async function askAdmin(event: FormEvent) {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true); setMessage('')
+    try {
+      const res = await fetch('/api/password-reset/requests', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: who.trim(), note: note.trim() }) })
+      if (res.status === 202) setSent(true)
+      else setMessage(res.status === 400 ? 'Check what you entered and try again.' : 'Could not reach your Admin. Try again in a moment.')
+    } catch { setMessage('Could not reach your Admin. Check your connection and try again.') }
+    finally { setBusy(false) }
+  }
+
+  if (assisted) return <>
+    <h1>Ask your Admin</h1>
+    {sent ? <p>Your Admin will contact you with a 6-digit code. Then come back here and choose ‘I have a code’.</p> : <>
+      <p>Your Admin will check who you are and give you a 6-digit code.</p>
+      <form onSubmit={askAdmin}>
+        <label>Email or Employee ID<input autoComplete="username" required maxLength={254} value={who} onChange={event => setWho(event.target.value)} /></label>
+        <label>How can your Admin reach you?<textarea maxLength={300} rows={2} value={note} onChange={event => setNote(event.target.value)} /></label>
+        <button disabled={busy}>{busy ? 'Please wait…' : 'Send to Admin'}</button>
+      </form>
+      {message && <p className="form-error" role="alert">{message}</p>}
+    </>}
+    <a href="/reset-password?code=1">I have a code</a>
+    <button type="button" className="link-button" onClick={() => { setAssisted(false); setSent(false); setMessage('') }}>Back to email reset</button>
+  </>
+
   return <>
     <h1>Reset your password</h1>
     <p>Enter your work email and we’ll send a reset link if an account exists.</p>
@@ -45,6 +76,8 @@ export function ResetRequest({ initialEmail = '', onBack }: { initialEmail?: str
       <button disabled={busy || cooldown}>{busy ? 'Please wait…' : cooldown ? 'Try again in a minute' : 'Send reset link'}</button>
     </form>
     {message && <p className="form-error" role="alert">{message}</p>}
+    <button type="button" className="link-button" onClick={() => { setAssisted(true); setMessage('') }}>Can’t reach your email? Ask your Admin</button>
+    <a href="/reset-password?code=1">I have a code from my Admin</a>
     {onBack && <button type="button" className="link-button" onClick={onBack}>Back to sign in</button>}
   </>
 }
