@@ -27,6 +27,9 @@ const TONE: Partial<Record<ReportDay['status'], string>> = {
 const hhmm = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
 /** What a Breakdown row offers on each of its days in your own History. */
 type Act = 'fix' | 'leave'
+// A news strip on History while December's earlier punches are copied over from Zoho People. It stops showing after `until`.
+const NOTICE = { until: '2026-12-31', text: 'We are moving attendance over from Zoho People. If days in early December (up to about the 15th) show as absent, nothing is lost: your punches are safe and will all be here before 31 December.' }
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 const num = (n: number) => String(Math.round(n * 100) / 100)
 const hours = (m: number | null) => m === null ? '' : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 const STATUS: Record<ReportDay['status'], string> = {
@@ -92,6 +95,8 @@ export function Report({ mine = false }: { mine?: boolean }) {
 
   return <section className="report">
     <h1>{mine ? 'History' : 'Monthly report'}</h1>
+    {mine && today() <= NOTICE.until && <p className="rp-news" role="note" aria-label={NOTICE.text}>
+      <b>Notice</b><span><span aria-hidden="true">{NOTICE.text}</span><span aria-hidden="true">{NOTICE.text}</span></span></p>}
     <div className="rp-bar">
       <div className="rp-month" role="group" aria-label="Month">
         <button type="button" aria-label="Previous month" onClick={() => setMonth(m => shift(m, -1))}><Icon name="chevron" size={18} /></button>
