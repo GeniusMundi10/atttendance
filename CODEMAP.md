@@ -47,7 +47,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - `npm ci` then `npm run check`: codemap, typecheck, feature and integration tests, build, portal and password-reset tests.
 - `npm run test:features` · `npm run test:integration` · `npm run test:portal` · `npm run test:password-reset`
 - `npm run dev` (portal) · `npm run migrate` · `npm run whatsapp` · `npm run mobile:sync`
-- `npm run walk`: the portal on a temporary database with a fake sign-in, at http://localhost:3005.
+- `npm run walk`: the portal on a temporary database with a fake sign-in, at http://localhost:3005. `WALK_HOST=<Wi-Fi address> npm run walk` serves it to phones on the same Wi-Fi.
 - Tests sit beside the code as `*.test.ts`; cross-feature and portal tests are in `tests/`.
 - Android kiosk unit tests, from `apps/android/`: `.\gradlew.bat :app:testDebugUnitTest`
 
