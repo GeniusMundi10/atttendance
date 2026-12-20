@@ -12,7 +12,6 @@
   .rq.leaving { overflow: hidden; animation: polish-leave .25s ease forwards; }
 }
 .stale-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e0a100; box-shadow: 0 0 0 3px #fff4dc; }
-.strip .stale-dot { position: absolute; top: 6px; left: calc(50% + 33px); width: 7px; height: 7px; box-shadow: none; }
 /* Leave cards use the request-card rows without a toggle, so their head is not a button. */
 div.rq-head { cursor: default; }
 /* Folded cards (Admin access): the summary is the card header. */

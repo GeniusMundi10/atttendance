@@ -73,8 +73,8 @@ function Strip({ items, current, shown, onPick, label }: { items: { key: string,
     {!icons && <span className="strip-pill" aria-hidden="true" style={{ left: `calc(3px + ${index} * (100% - 6px) / ${items.length})`, width: `calc((100% - 6px) / ${items.length})`, opacity: shown ? 1 : 0 }} />}
     {items.map(item => <button key={item.key} type="button" aria-expanded={shown && current === item.key} className={shown && current === item.key ? 'on' : undefined} onClick={() => onPick(item.key)}
       aria-label={icons ? `${item.label}${item.count ? `, ${item.count} waiting` : ''}` : undefined}>
-      {item.icon ? <><Icon name={item.icon} size={18} /><span className="strip-label" aria-hidden="true">{item.short ?? item.label}</span>{item.count > 0 && <span key={item.count} className="strip-badge">{item.count}</span>}
-          {item.stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">waiting over 2 days</span></>}</>
+      {item.icon ? <><Icon name={item.icon} size={18} /><span className="strip-label" aria-hidden="true">{item.short ?? item.label}</span>{item.count > 0 && <span key={item.count} className={'strip-badge' + (item.stale ? ' old' : '')}>{item.count}</span>}
+          {item.stale && <span className="sr-only">waiting over 2 days</span>}</>
         : <><span key={item.count} className="strip-num">{item.count}</span><span className="strip-label">{item.label}</span></>}
     </button>)}
   </div>
