@@ -6,7 +6,7 @@ import './polish.css'
 
 export function Fold({ title, sub, children, foldRef }: { title: string, sub?: ReactNode, children: ReactNode, foldRef?: Ref<HTMLDetailsElement> }) {
   return <details className="card fold-card" ref={foldRef}>
-    <summary><span className="fold-title"><h2>{title}</h2>{sub && <span className="muted">{sub}</span>}</span><span className="fold-icon" aria-hidden="true"><Icon name="chevron" size={18} /></span></summary>
+    <summary><span className="fold-title"><h2>{title}</h2>{sub && <span className="muted">{sub}</span>}</span><span className="fold-icon" aria-hidden="true"><Icon name="chevron" size={16} /></span></summary>
     {children}
   </details>
 }
