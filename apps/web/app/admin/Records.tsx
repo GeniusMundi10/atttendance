@@ -26,6 +26,18 @@ const num = (n: number) => String(Math.round(n * 100) / 100)
 const punch = (list: { action: string, at: string }[], action: string) => { const p = list.find(x => x.action === action); return p ? hm.format(new Date(p.at)) : '—' }
 /** "09:28" when a punch was added, "09:40 → 09:28" when one was changed. */
 const change = (f: { original: { action: string, at: string }[], corrected: { action: string, at: string }[] }, action: string) => { const was = punch(f.original, action), now = punch(f.corrected, action); return was === '—' || was === now ? now : `${was} → ${now}` }
+/** A period is a month ("2026-12") or a whole year ("2026"): the current year runs to today. Each month in it, in order. */
+const monthsOf = (period: string) => {
+  if (period.length === 7) return [period]
+  const last = period === istToday().slice(0, 4) ? Number(istToday().slice(5, 7)) : 12
+  return Array.from({ length: last }, (_, i) => `${period}-${String(i + 1).padStart(2, '0')}`)
+}
+const periodEnd = (period: string) => period.length === 7 ? monthEnd(period) : period === istToday().slice(0, 4) ? istToday() : period + '-12-31'
+/** Adds up month reports into one for a year (or passes one month through). */
+const sumReports = (list: MonthReport[]): MonthReport => list.length === 1 ? list[0]! : {
+  ...list[0]!, days: list.flatMap(r => r.days),
+  totals: Object.fromEntries(Object.keys(list[0]!.totals).map(k => [k, list.reduce((n, r) => n + r.totals[k as keyof MonthReport['totals']], 0)])) as MonthReport['totals'],
+}
 const PORTION: Record<string, string> = { FULL: 'Full day', FIRST_HALF: '1st half', SECOND_HALF: '2nd half' }
 const TYPE: Record<string, string> = { PAID: 'Paid', UNPAID: 'Unpaid', OPTIONAL: 'Optional holiday', SHORT: 'Short' }
 const STATUS: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected' }
@@ -38,7 +50,7 @@ function Person({ id, month, days, punches, kinds, halves }: { id: string, month
   useEffect(() => {
     setReport(null); setLeave(null); setFixes(null)
     const c = new AbortController(), signal = c.signal, who = encodeURIComponent(id)
-    api<MonthReport>(`/api/reports/month?employeeId=${who}&month=${month}`, token, { signal }).then(setReport).catch(() => {})
+    Promise.all(monthsOf(month).map(m => api<MonthReport>(`/api/reports/month?employeeId=${who}&month=${m}`, token, { signal }))).then(list => setReport(sumReports(list))).catch(() => {})
     api<{ requests: Leave[] }>(`/api/leave/requests?employeeId=${who}`, token, { signal }).then(r => setLeave(r.requests.filter(x => x.workDate.startsWith(month)).sort((a, b) => a.workDate.localeCompare(b.workDate)))).catch(() => { if (!signal.aborted) setLeave([]) })
     api<{ days: Fix[] }>(`/api/corrections/requests?scope=person&employeeId=${who}`, token, { signal }).then(r => setFixes(r.days.filter(x => x.date.startsWith(month)))).catch(() => { if (!signal.aborted) setFixes([]) })
     return () => c.abort()
@@ -81,7 +93,7 @@ export function AttendanceLookup({ roster, attendance, dir, filter }: { roster: 
   const [month, setMonth] = useState(() => istToday().slice(0, 7))
   const [day, setDay] = useState(istToday)
   const [selected, setSelected] = useState('')
-  const { marks, halves } = useFieldMarks(mode === 'day' ? day : month + '-01', mode === 'day' ? day : monthEnd(month), mode !== 'month')
+  const { marks, halves } = useFieldMarks(mode === 'day' ? day : monthsOf(month)[0] + '-01', mode === 'day' ? day : periodEnd(month), mode !== 'month')
   const employee = selected || roster[0]?.employeeId || ''
   const inMonth = (id: string) => (attendance?.[id]?.days ?? []).filter(d => d.date.startsWith(month))
   // Months that have any attendance, plus the current one, newest first.
@@ -96,6 +108,7 @@ export function AttendanceLookup({ roster, attendance, dir, filter }: { roster: 
       {filter}
       {mode === 'employee' && <label><span className="sr-only">Employee</span><select value={employee} onChange={e => setSelected(e.target.value)}>{roster.map(e => <option key={e.employeeId} value={e.employeeId}>{e.displayName}</option>)}</select></label>}
       {mode !== 'day' ? <label><span className="sr-only">Month</span><select value={month} onChange={e => setMonth(e.target.value)}>
+        {[...new Set(months.map(m => m.slice(0, 4)))].map(y => <option key={y} value={y}>{y === istToday().slice(0, 4) ? `Till date ${y}` : `All of ${y}`}</option>)}
         {months.map(m => <option key={m} value={m}>{monthShort.format(new Date(m + '-15T12:00:00+05:30'))}</option>)}
       </select></label>
         : <label><span className="sr-only">Day</span><input type="date" value={day} onChange={e => setDay(e.target.value)} /></label>}
