@@ -441,10 +441,10 @@ tr:last-child td{border-bottom:0}
 .digest .leave-note b{margin-right:6px;font-size:11px}
 .digest .status{padding:2px 8px;font-size:11px}
 .digest .who small.wrap{white-space:normal}
-.digest .rq-meta{flex:none;align-self:flex-start;display:grid;justify-items:end;gap:3px;text-align:right}
+.digest .rq-meta{flex:none;align-self:flex-start}
 .digest .who small.asked{font-size:12.5px;font-weight:600;color:var(--ink)}
-.digest .rq-meta small{font-size:11px;color:#5e5a54}
-.digest .rq-meta small.old{color:#b53d12;font-weight:600}
+.digest .applied-on{margin:5px 2px 0;font-size:11.5px;color:#5e5a54}
+.digest .applied-on.old{color:#b53d12;font-weight:600}
 /* A card's icon is as tall as its two lines (name and the line under it). */
 .digest .rq-head .tile{width:38px;height:38px;border-radius:10px}
 .digest .rq-head .tile svg{width:18px;height:18px}

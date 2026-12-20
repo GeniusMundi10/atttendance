@@ -167,18 +167,18 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         {/* A reviewer reads: who and when they applied, then what they ask for (days and type), then why. */}
         {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=kindText(request)+(group.length>1?` · ${group.length} working days`:'')
           if(mine) return <span className="who"><b>{dates}</b><small>{kind}</small></span>
-          const old=request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*864e5
-          // Left: name, and the days asked for under it. Right: the type, and when they applied under it.
+          // Left: name, and the days asked for under it. Right: the type. When they applied goes under the reason.
           const extra=request.leaveType==='SHORT'?(request.shortStart&&request.shortHours?` · ${request.shortStart}–${addHours(request.shortStart,request.shortHours)}`:''):group.length>1?` · ${group.length} working days`:''
           return <><span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b>
               <small className="asked wrap">{dates}{extra}</small></span>
-            <span className="rq-meta"><span className={'kind '+request.leaveType.toLowerCase()}>{tagText(request)}</span>
-              <small className={'applied'+(old?' old':'')}><span className="sr-only">Applied </span>{appliedAt.format(new Date(request.createdAt))}{old&&<span className="sr-only">, waiting over 2 days</span>}</small></span></>})()}
+            <span className="rq-meta"><span className={'kind '+request.leaveType.toLowerCase()}>{tagText(request)}</span></span></>})()}
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
       </div>
       <div className="rq-body">
       {request.hasAttachment&&<button type="button" className="secondary" onClick={()=>void view(request.id)}>View attachment</button>}
       {request.note && <p className="leave-note"><b>Reason</b>{request.note}</p>}
+      {!mine&&(()=>{const old=request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*864e5
+        return <p className={'applied-on'+(old?' old':'')}>Applied on {appliedAt.format(new Date(request.createdAt))}{old&&' · waiting over 2 days'}</p>})()}
       {request.decisionReason && <p className={'leave-note '+request.status.toLowerCase()}><b>{request.status==='REJECTED'?'Rejection reason':'Decision note'}</b>{request.decisionReason}</p>}
       {!mine&&!(request.canDecide||request.canOverride)&&<p className="muted small own-note">Your request · needs another HR or admin to decide</p>}
       {(request.canDecide||request.canOverride)&&!mine&&(()=>{
