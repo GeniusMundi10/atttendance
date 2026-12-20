@@ -166,13 +166,14 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
 function Portal() {
   const {token}=useAuth()
   const router=useRouter()
-  const forId=useSearchParams().get('for')
+  const params=useSearchParams(), forId=params.get('for')
   const [forName,setForName]=useState('')
   const [reason,setReason]=useState('')
   const [leaveType,setLeaveType]=useState<LeaveType>('PAID')
   const [portion,setPortion]=useState<Portion>('FULL')
   const [shortEnd,setShortEnd]=useState('')
-  const [workDate,setWorkDate]=useState('')
+  // ?date= comes from History's Breakdown ("Apply leave" on an absent day).
+  const [workDate,setWorkDate]=useState(()=>/^\d{4}-\d{2}-\d{2}$/.test(params.get('date')??'')?params.get('date')!:'')
   const [note,setNote]=useState('')
   const [balance,setBalance]=useState<Balance>()
   const [message,setMessage]=useState('')

@@ -25,6 +25,8 @@ const TONE: Partial<Record<ReportDay['status'], string>> = {
   PAID_LEAVE: 'leave', HALF_PAID_LEAVE: 'leave', OPTIONAL_HOLIDAY: 'leave', HOLIDAY: 'off', WEEKLY_OFF: 'off',
 }
 const hhmm = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
+/** What a Breakdown row offers on each of its days in your own History. */
+type Act = 'fix' | 'leave'
 const num = (n: number) => String(Math.round(n * 100) / 100)
 const hours = (m: number | null) => m === null ? '' : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 const STATUS: Record<ReportDay['status'], string> = {
@@ -132,13 +134,17 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
   // Each row: label, total, what it means, and the days behind it (opened on tap). Cuts list the days after the 3 free.
   const on = (...st: ReportDay['status'][]) => card.days.filter(d => st.includes(d.status))
   const late = card.days.filter(d => d.late), short = card.days.filter(d => d.shortHours)
-  const breakdown: [string, number, string, ReportDay[]][] = ([
-    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY')], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH')],
-    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short], ['Late arrivals', t.lateCount, 'After shift start + grace', late],
+  // Leave can be applied back to the 1st of last month, no further.
+  const leaveFrom = shift(today.slice(0, 7), -1) + '-01'
+  // The last field is the call to action on each past day (own History only): fix the punches, or apply leave.
+  const breakdown: [string, number, string, ReportDay[], Act?][] = ([
+    ['Absent days', t.absent, 'No punches and no leave', on('ABSENT'), 'leave'],
+    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY'), 'fix'], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH'), 'fix'],
+    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short, 'fix'], ['Late arrivals', t.lateCount, 'After shift start + grace', late, 'fix'],
     ['Late cut', t.lateDeduction, 'Days, after the 3 free', late.slice(3)], ['Short-hours cut', t.shortHoursDeduction, 'Days, after the 3 free', short.slice(3)],
     ['Paid leave', t.paidLeave, '', on('PAID_LEAVE', 'HALF_PAID_LEAVE')], ['Leave without pay', t.unpaidLeave, '', on('UNPAID_LEAVE', 'HALF_UNPAID_LEAVE')],
     ['Optional holiday', t.optionalHolidays, '', on('OPTIONAL_HOLIDAY')], ['Holidays', t.holidays, '', on('HOLIDAY')], ['Weekly offs', t.weeklyOffs, '', on('WEEKLY_OFF')],
-  ] as [string, number, string, ReportDay[]][]).filter(([, n]) => n > 0)
+  ] as [string, number, string, ReportDay[], Act?][]).filter(([, n]) => n > 0)
   const tones: [string, string][] = [['ok', 'Present'], ['part', 'Part day'], ['bad', 'Absent'], ['leave', 'Leave'], ['off', 'Off']]
   const toneCount = (tone: string) => card.days.filter(d => TONE[d.status] === tone).length
   const detail = (d: ReportDay) => [dayName.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status] || 'Upcoming', d.holidayName,
@@ -181,10 +187,14 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
       <p className="rp-daynote">{[whereText(day), day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${day.shortLeaveHours} h short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
     {breakdown.length > 0 && <div className="rp-bd">
       <h3>Breakdown</h3>
-      {breakdown.map(([label, n, why, days]) => <details key={label}>
+      {breakdown.map(([label, n, why, days, act]) => <details key={label}>
         <summary><span>{label}{why && <small>{why}</small>}</span><b>{num(n)}</b><Icon name="chevron" size={14} /></summary>
-        <p className="rp-dates">{days.map(d => <button key={d.date} type="button" onClick={() => setPicked(d.date)}>
-          {dayName.format(new Date(d.date + 'T00:00:00Z'))}</button>)}</p>
+        <ul className="rp-dates">{days.map(d => <li key={d.date}>
+          <button type="button" onClick={() => setPicked(d.date)}>{dayName.format(new Date(d.date + 'T00:00:00Z'))}</button>
+          {mine && act && d.date < today && !kinds[d.date] && (act === 'leave' && d.date < leaveFrom ? null : act === 'fix'
+            ? <Link className="regularize" href={'/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) })}>Regularize</Link>
+            : <Link className="regularize" href={'/leave?' + new URLSearchParams({ date: d.date })}>Apply leave</Link>)}
+        </li>)}</ul>
       </details>)}
     </div>}
     <div className="rec-folds"><Fold title="How days are counted">
