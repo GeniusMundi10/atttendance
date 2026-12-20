@@ -426,7 +426,7 @@ tr:last-child td{border-bottom:0}
 .place .people-rows{border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
 .place-none{margin:0;padding:14px 12px;border-top:1px solid var(--line);font-size:13px}
 .nav-rows{border:1px solid var(--line);border-radius:20px;background:var(--surface);overflow:hidden}
-.nav-rows>*+*{border-top:1px solid var(--line)}
+.nav-rows>:is(button,a)+:is(button,a){border-top:1px solid var(--line)}
 .nav-rows button>svg:last-child,.nav-rows a>svg:last-child{flex:none;color:var(--muted)}
 .back{all:unset;display:inline-flex;align-items:center;min-height:44px;margin-top:2px;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
 .back svg{transform:rotate(180deg)}
