@@ -165,10 +165,10 @@ function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => voi
     </div>}
     {day && (day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
       <p className="rp-daynote">{[day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${day.shortLeaveHours} h short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
-    {breakdown.length > 0 && <table className="rp-tab rp-breakdown">
-      <caption>Breakdown</caption>
+    {breakdown.length > 0 && <div className="rec-folds rp-bd"><Fold title="Breakdown" sub={breakdown.slice(0, 3).map(([l, n]) => `${num(n)} ${l.toLowerCase()}`).join(' · ')}>
+    <table className="rp-tab rp-breakdown">
       <tbody>{breakdown.map(([label, n, why]) => <tr key={label}><th scope="row">{label}{why && <small>{why}</small>}</th><td>{num(n)}</td></tr>)}</tbody>
-    </table>}
+    </table></Fold></div>}
     <div className="rec-folds"><Fold title="How days are counted">
       <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
     </Fold></div>

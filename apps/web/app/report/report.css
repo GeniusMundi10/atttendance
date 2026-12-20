@@ -64,3 +64,5 @@
 .rp-pay small{font-size:11px;color:var(--muted)}
 .rp-team a>svg{flex:none;color:var(--muted)}
 .rp-dayline .slim-label:has(b){width:80px}
+.rp-bd{margin-top:14px}
+.rp-bd .rp-tab{margin:0 0 12px}
