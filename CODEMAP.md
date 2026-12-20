@@ -74,6 +74,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Database schema | the feature's migrations folder, then `scripts/migrate.ts` |
 | Brand name, logo, colours | `apps/web/app/brand.ts`, `apps/web/app/styles.css` |
 | Trying a screen locally | `scripts/walk.ts` |
+| Zoho People import (employees, punch history export) | `scripts/zoho-discover.ts`, `scripts/zoho-export.ts`, `scripts/zoho-import.ts` |
 | Deployment and secrets | `DEPLOYMENT.md` |
 
 ## Traps
@@ -86,6 +87,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - A new table must also go in the row-security list in `scripts/migrate.ts`.
 - Do not `SELECT … FOR UPDATE` a signed-in employee's `access_employees` row: sign-in holds it `FOR SHARE`, so two requests can deadlock. Use an advisory lock.
 - A test that backdates a punch can cross into yesterday just after midnight IST; query both days.
+- Zoho People API: ids are 17 digits (parse them as strings), refusals can be HTTP 200 with `{"error"}`, regularization silently ignores `sdate`/`edate`, and `getAttendanceEntries` refuses a former employee's `empId` or email ("Invalid User") but accepts their record id as `erecno`. `dateFormat` also formats the answer: a date-only one strips punch times and makes some days 500, so leave it off `getAttendanceEntries`.
 
 ## Rules that must not break
 
@@ -159,7 +161,7 @@ Shifts, assignments, holiday calendars, late grace. Unassigned employees get the
 
 ### scripts
 
-`migrate.ts` · `test-features.ts` · `check-codemap.mjs` · `dev-web.mjs` · `dev-db.mjs` · `walk.ts` · `schedule-whatsapp.sql`
+`migrate.ts` · `test-features.ts` · `check-codemap.mjs` · `dev-web.mjs` · `dev-db.mjs` · `walk.ts` · `zoho-discover.ts` · `zoho-export.ts` · `zoho-import.ts` · `schedule-whatsapp.sql`
 
 ## Apps
 
