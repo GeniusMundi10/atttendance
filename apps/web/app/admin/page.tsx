@@ -78,7 +78,7 @@ function Strip({ items, current, shown, onPick, label }: { items: { key: string,
 }
 
 function PanelHead({ title, sub, onHide, onHistory }: { title: string, sub: string, onHide: () => void, onHistory?: () => void }) {
-  return <div className="panel-head"><div><b>{title}</b><span> · {sub}</span></div><span className="tools">{onHistory && <button type="button" className="hide" onClick={onHistory}><Icon name="history" size={14} /> History</button>}<button type="button" className="hide" onClick={onHide}>Hide <Icon name="up" size={14} /></button></span></div>
+  return <div className="panel-head"><div><b>{title}</b>{sub && <span> · {sub}</span>}</div><span className="tools">{onHistory && <button type="button" className="hide" onClick={onHistory}><Icon name="history" size={14} /> History</button>}<button type="button" className="hide" onClick={onHide}>Hide <Icon name="up" size={14} /></button></span></div>
 }
 
 export default function AdminPage() {
@@ -364,7 +364,7 @@ export default function AdminPage() {
       <Strip label="Requests" items={reqs.map(r => ({ ...r, count: counts[r.key], stale: stale[r.key] }))} current={reqKey} shown={openStrip === 'req'} onPick={pickReq} />
       <Fold open={openStrip === 'req'}>
         <div className="panel">
-          <PanelHead title={REQ.find(r => r.key === reqKey)!.label + ' requests'} sub={counts[reqKey] ? counts[reqKey] + ' waiting' : 'all clear'} onHide={hide} onHistory={() => go('history')} />
+          <PanelHead title={REQ.find(r => r.key === reqKey)!.label + ' requests'} sub={counts[reqKey] ? counts[reqKey] + ' waiting' : ''} onHide={hide} onHistory={() => go('history')} />
           {reqs.map(r => <div key={r.key} hidden={r.key !== reqKey}>{reqPanels[r.key]}</div>)}
         </div>
       </Fold>
