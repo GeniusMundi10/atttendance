@@ -295,7 +295,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   }
 
   // Admin's sections switch inside one route, so they animate like a page change.
-  const go = (next: View) => startTransition(() => setView(next))
+  // A new view starts at the top, like opening a new page.
+  const go = (next: View) => { startTransition(() => setView(next)); window.scrollTo({ top: 0 }) }
   const page = (node: ReactNode) => <ViewTransition key={view} enter="page-in" exit="page-out" default="none">{node}</ViewTransition>
 
   if (view === 'people') return page(<section className="admin">
