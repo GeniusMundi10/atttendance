@@ -508,9 +508,4 @@ sup.wf{display:inline-block;margin-left:3px;padding:1px 5px;border-radius:6px;ba
 sup.wf.fd{background:#e6eefb;color:#25508f}
 
 /* Short leave: hour chips and the custom From / Until times */
-.sl-grp{display:grid;gap:6px}.sl-grp>span:first-child{font-size:13px;color:#5e5a54;font-weight:600}
-.sl-hours{display:flex;flex-wrap:wrap;gap:8px}
-.sl-hours button{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:600}
-.sl-hours button.on{background:var(--orange);border-color:var(--orange);color:#fff}
-.sl-hours button:disabled{background:#f6f2ef;color:#b9b3ac;cursor:not-allowed}
 .sl-times{display:grid;grid-template-columns:1fr 1fr;gap:10px}

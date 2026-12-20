@@ -151,9 +151,7 @@ function Portal() {
   const [reason,setReason]=useState('')
   const [leaveType,setLeaveType]=useState<LeaveType>('PAID')
   const [portion,setPortion]=useState<Portion>('FULL')
-  const [shortHours,setShortHours]=useState(1)
   const [shortEnd,setShortEnd]=useState('')
-  const [custom,setCustom]=useState(false)
   const [workDate,setWorkDate]=useState('')
   const [note,setNote]=useState('')
   const [balance,setBalance]=useState<Balance>()
@@ -184,9 +182,9 @@ function Portal() {
   const range=leaveType==='UNPAID'&&toDate!==''&&toDate!==workDate
   const paidLeft=balance?.available??0, hoursLeft=balance?.shortHoursLeft??0
   // Custom length is Until - From; a preset chip is its own length.
-  const hours=custom?(shortStart&&shortEnd?(toMinutes(shortEnd)-toMinutes(shortStart))/60:0):shortHours
-  const customError=custom&&shortStart&&shortEnd?hours<0.5||hours>3||!Number.isInteger(hours*2)?'Until must be half an hour to 3 hours after From, in half-hour steps.':hours>hoursLeft?`Only ${hoursLeft} h of short leave left this month.`:'':''
-  const customBad=leaveType==='SHORT'&&custom&&(!shortStart||!shortEnd||customError!=='')
+  const hours=shortStart&&shortEnd?(toMinutes(shortEnd)-toMinutes(shortStart))/60:0
+  const customError=shortStart&&shortEnd?hours<0.5||hours>3||!Number.isInteger(hours*2)?'Until must be half an hour to 3 hours after From, in half-hour steps.':hours>hoursLeft?`Only ${hoursLeft} h of short leave left this month.`:'':''
+  const customBad=leaveType==='SHORT'&&(!shortStart||!shortEnd||customError!=='')
   async function apply(event:FormEvent) {
     event.preventDefault()
     if (!token || busy) return
@@ -208,7 +206,6 @@ function Portal() {
       if (forId) router.push('/admin/employee?id='+encodeURIComponent(forId))
     } catch(e) {setMessage(e instanceof Error?e.message:'service_unavailable')} finally {setBusy(false)}
   }
-  useEffect(()=>{if (hoursLeft>=0.5&&shortHours>hoursLeft) setShortHours(hoursLeft)},[hoursLeft,shortHours])
   return <section className="leave">
     <h1>Leave</h1>
     <p className="page-lead">{forId?`Applying for ${forName||'this employee'}. It is approved straight away and logged.`:'From the 1st of last month up to 60 days ahead.'}</p>
@@ -232,22 +229,11 @@ function Portal() {
         {([['FULL','Full day'],['FIRST_HALF','1st half'],['SECOND_HALF','2nd half']] as [Portion,string][]).map(([p,t])=><button type="button" key={p} role="radio" aria-checked={portion===p} className={portion===p?'on':undefined} onClick={()=>setPortion(p)}>{t}</button>)}
       </div>}
       {leaveType==='SHORT'&&<>
-        <div className="sl-grp"><span>How long</span>
-          <div className="sl-hours" role="group" aria-label="How long">
-            {[1,1.5,2,3].map(o=><button type="button" key={o} className={!custom&&shortHours===o?'on':undefined} aria-pressed={!custom&&shortHours===o} disabled={o>hoursLeft} onClick={()=>{setCustom(false);setShortHours(o)}}>{o} h</button>)}
-            <button type="button" className={custom?'on':undefined} aria-pressed={custom} disabled={hoursLeft<0.5} onClick={()=>setCustom(true)}>Custom</button>
-          </div>
+        <div className="sl-times">
+          <label>From<input type="time" step={1800} required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
+          <label>Until<input type="time" step={1800} required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
         </div>
-        {custom?<>
-          <div className="sl-times">
-            <label>From<input type="time" step={1800} required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
-            <label>Until<input type="time" step={1800} required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
-          </div>
-          {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
-        </>:<>
-          <label>From<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
-          {shortStart&&<p className="muted small">Until {addHours(shortStart,shortHours)}</p>}
-        </>}
+        {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
       </>}
       <label>{leaveType==='UNPAID'?'From date':'Date'}<input type="date" required min={forId?undefined:lastMonthFirst()} max={forId?undefined:ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>
       {leaveType==='UNPAID'&&<label>To date (optional)<input type="date" min={workDate||(forId?undefined:lastMonthFirst())} max={forId?undefined:ist(60)} value={toDate} onChange={e=>setToDate(e.target.value)}/></label>}
