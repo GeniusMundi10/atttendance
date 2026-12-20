@@ -64,7 +64,7 @@ export function ResetRequest({ initialEmail = '', onBack }: { initialEmail?: str
       </form>
       {message && <p className="form-error" role="alert">{message}</p>}
     </>}
-    <a href="/reset-password?code=1">I have a code</a>
+    <a className="link-button" href="/reset-password?code=1">I have a code</a>
     <button type="button" className="link-button" onClick={() => { setAssisted(false); setSent(false); setMessage('') }}>Back to email reset</button>
   </>
 
@@ -77,7 +77,7 @@ export function ResetRequest({ initialEmail = '', onBack }: { initialEmail?: str
     </form>
     {message && <p className="form-error" role="alert">{message}</p>}
     <button type="button" className="link-button" onClick={() => { setAssisted(true); setMessage('') }}>Can’t reach your email? Ask your Admin</button>
-    <a href="/reset-password?code=1">I have a code from my Admin</a>
+    <a className="link-button" href="/reset-password?code=1">I have a code from my Admin</a>
     {onBack && <button type="button" className="link-button" onClick={onBack}>Back to sign in</button>}
   </>
 }

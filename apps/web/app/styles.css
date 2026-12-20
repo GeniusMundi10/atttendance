@@ -29,7 +29,7 @@ button.secondary{background:var(--surface);color:var(--ink);border-color:var(--l
 @media(hover:hover){button.secondary:hover:not(:disabled){background:var(--orange-soft)}}
 button:disabled{opacity:.5;cursor:not-allowed}
 button.full{width:100%;margin-top:8px}
-.link-button{background:none;border:0;color:var(--orange);padding:8px 0;min-height:0;width:100%}
+.link-button{display:block;text-align:center;background:none;border:0;color:var(--orange);padding:8px 0;min-height:0;width:100%}
 .link-button:hover:not(:disabled){background:none;text-decoration:underline}
 :focus-visible{outline:3px solid var(--orange);outline-offset:2px}
 form,label{display:grid;gap:6px}
