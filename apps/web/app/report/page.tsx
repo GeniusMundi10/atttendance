@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ApiError, api, useAuth } from '../AppShell'
+import { minutesText } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals } from '../../../../features/reports/report.ts'
 import './report.css'
@@ -66,7 +67,7 @@ function Report() {
     ['Employee', r.displayName], ['Code', r.employeeCode], ['Month', r.month], [],
     ['Date', 'Status', 'In', 'Out', 'Worked', 'Late', 'Short hours', 'Short leave (h)', 'Absent (days)', 'Holiday'],
     ...r.days.map(d => [d.date, STATUS[d.status], d.in ? time.format(new Date(d.in)) : '', d.out ? time.format(new Date(d.out)) : '',
-      hours(d.workedMinutes), d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours || '', d.absentDays || '', d.holidayName ?? '']),
+      hours(d.workedMinutes), d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours ? +d.shortLeaveHours.toFixed(2) : '', d.absentDays || '', d.holidayName ?? '']),
     [], ...TOTALS.map(([k, label]) => [label, r.totals[k]]),
   ])
   const exportTeam = (rows: TeamRow[]) => download(`attendance-team-${month}.csv`, [
@@ -93,7 +94,7 @@ function Report() {
         <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th></tr></thead>
         <tbody>{card.days.filter(d => d.status !== 'UPCOMING').map(d => <tr key={d.date} className={d.late ? 'late' : d.absentDays ? 'absent' : undefined}>
           <td>{dayName.format(new Date(d.date + 'T00:00:00Z'))}</td>
-          <td>{STATUS[d.status]}{d.holidayName ? ` · ${d.holidayName}` : ''}{d.late ? ' · Late' : ''}{d.shortLeaveHours ? ` · ${d.shortLeaveHours} h short leave` : ''}</td>
+          <td>{STATUS[d.status]}{d.holidayName ? ` · ${d.holidayName}` : ''}{d.late ? ' · Late' : ''}{d.shortLeaveHours ? ` · ${minutesText(Math.round(d.shortLeaveHours * 60))} short leave` : ''}</td>
           <td>{d.in ? time.format(new Date(d.in)) : ''}</td><td>{d.out ? time.format(new Date(d.out)) : ''}</td><td>{hours(d.workedMinutes)}</td>
         </tr>)}</tbody>
       </table>

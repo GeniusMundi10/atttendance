@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { exportJWK, SignJWT } from 'jose'
 import { startDatabase } from './database.ts'
+import { leaveHttp } from '../features/leave/http.ts'
 import { api } from '../platform/api.ts'
 import { database } from '../platform/db.ts'
 import { migrate } from '../scripts/migrate.ts'
@@ -32,16 +33,24 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   async function call(as: string, path: string, body?: unknown) {
     const token = await new SignJWT({ role: 'authenticated', aal: 'aal1' }).setProtectedHeader({ alg: 'ES256', kid: 'portal' })
       .setIssuer(issuer).setAudience('authenticated').setSubject(as).setExpirationTime('5m').sign(keys.privateKey)
-    const response = await api(new Request('http://portal.invalid/api/' + path, {
+    const request = new Request('http://portal.invalid/api/' + path, {
       method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-    }), path.split('?')[0]!.split('/'))
+    })
+    // Leave has its own route files; everything else goes through api().
+    const response = path.startsWith('leave/') ? await leaveHttp(request, path.split('/')[1]!.split('?')[0] as 'balance') : await api(request, path.split('?')[0]!.split('/'))
     const data = await response.json() as any
     assert.ok(response.ok, `${path}: ${response.status} ${data.error}`)
     return data
   }
 
   assert.equal((await call(admin, 'employees-admin/' + employee, { managerId: manager })).managerId, manager)
+  // The leave balance is the asked date's month.
+  assert.equal((await call(employee, 'leave/balance?date=2026-03-15')).balance.month, '2026-03')
+  // Several leave dates in one request: `days` must get through the HTTP layer. The person is separate, so nothing below sees this leave.
+  const open = (await call(manager, 'leave/days')).days.filter((d: any) => d.state === 'open').slice(0, 2).map((d: any) => d.date)
+  const trip = await call(manager, 'leave/requests', { note: 'Trip', days: [{ date: open[0], leaveType: 'PAID' }, { date: open[1], leaveType: 'UNPAID' }] })
+  assert.deepEqual(trip.days, open)
   await call(admin, `field/employees/${employee}/enabled`, { kind: 'WFH', enabled: true })
   const settings = await call(admin, `field/employees/${employee}/credits`, { kind: 'WFH', amount: 3, reference: 'Email' })
   assert.equal(settings.balances.WFH, 3)

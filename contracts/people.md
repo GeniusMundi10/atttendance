@@ -222,7 +222,7 @@ Deactivated = `access_employees.active = false`. Existing checks already refuse 
 
 Routes in `profileApi`'s module, new prefix `employees-admin` (`/api/employees-admin/`): GET `` (query `q,status,department,offset`) → `{employees,total}`; GET `:id` → `EmployeeDetail`; POST `:id` → update; POST `:id/email` `{email}`; POST `:id/active` `{active, reason}`.
 
-`EmployeeDetail.managerId` and `updateEmployee({managerId})` set the one active reporting manager (same company, not self, null clears; `400 invalid_manager`; audit `employee.manager`). That manager also approves the person's leave and corrections. `workType` is retired: stored and accepted, but it no longer allows any punch.
+`EmployeeDetail.managerId` and `updateEmployee({managerId})` set the one active reporting manager (same company, not self, null clears; `400 invalid_manager`; audit `employee.manager`). Only that manager sees and decides the person's leave and corrections (`access_reviews`, migration `011_default_manager.sql`); with none set it is the company's `access_companies.default_manager_id` (returned as `EmployeeDetail.defaultManager`), and with neither, or for the default manager's own requests, that company's HR and Admins. `workType` is retired: stored and accepted, but it no longer allows any punch.
 
 ## 9. Live updates: `features/live`
 

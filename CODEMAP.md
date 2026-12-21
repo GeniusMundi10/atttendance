@@ -11,7 +11,9 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - **Work from home / field work:** Admin records management's approval and adds day credits (only there, never at approval) → employee applies for one or more days on a calendar, as a full day or the first (morning) or second (afternoon) half (today included; a pending day holds a credit, a half day half of one) → Admin approves from the WFH/Field tab, skipping single days with a message, or rejects all (a manager screen comes later) → on an approved day Home shows one work from home card (check in, on duty, check out) in place of the kiosk card; the phone saves its location. Pending and upcoming requests show by default, decided ones behind History.
 - **Work from home markers:** `GET /api/field/marks` → `useFieldMarks` (`apps/web/app/field/marks.tsx`) → a house/pin icon in the hours pill of attendance rows (`apps/web/app/history/DayRow.tsx`, Admin records) and a superscript `WFH`/`FIELD` tag on names (People, person page, leave requests); a half day adds `½` and names the half in the tooltip (`halves` in the same response). A work from home person with no punch yet today reads "Not in", not "Absent".
 - **Present breakdown:** Admin home → Present opens Office / Work from home (`apps/web/app/admin/PresentBreakdown.tsx`). `splitPresent` in `apps/web/app/admin/digest.ts` puts each present person in one place: Work from home if they have an approved work from home day today (from `useFieldMarks`; a half day stays there, tagged with the half), otherwise Office. Field work counts as Office and is tagged "Field work". It reloads on the same live `punch` and `field` signals as the rest of the page.
-- **Short leave:** employee picks 1, 1.5, 2, 3 h or a custom half-hour length (0.5 to 3 h, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx` → `features/leave/leave.ts` checks step, shift and month limit (`features/leave/migrations/005_short_leave_halves.sql`) → approved like other leave; the report counts it in minutes.
+- **Short leave:** employee picks From and Until with the device's own time picker (a clock on Android), to the minute (up to 3 h, 8 h a month) on `apps/web/app/leave/LeavePortal.tsx`, which checks them against the balance of the chosen date's month → `features/leave/leave.ts` checks length, shift and month limit (`features/leave/migrations/007_short_leave_minutes.sql`) → approved like other leave; the report counts it in minutes.
+- **Who handles leave and corrections:** the SQL function `access_reviews(reviewer, employee)` (`features/access/migrations/011_default_manager.sql`) decides for lists, decisions and attachments: only the person's reporting manager; if none is set, the company's `access_companies.default_manager_id` (ELT: Rajul Jain); if that is empty too, or it is the default manager's own request, that company's HR and Admins. Managers without a role use "Team requests" on Leave and the review list on Corrections. Who is on leave today comes from `teamToday`, for the whole company.
+- **Leave on several days:** the employee taps dates on a calendar (`GET /api/leave/days`) and gives each its own full-day type; the form fills in paid first, then without pay. One request, one `batch_id`, one decision for all the dates.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
 ## Contracts
@@ -57,7 +59,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Face registration | `features/biometrics/self-service.ts`, `contracts/face-enrollment.md` |
 | Kiosk screens and messages | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` |
 | Sign-in, roles, companies | `features/access/access.ts`, `apps/web/app/AppShell.tsx` |
-| Employee records, reporting manager | `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
+| Employee records, reporting manager, default manager | `features/access/migrations/011_default_manager.sql`, `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
 | Home screen | `apps/web/app/Home.tsx` |
 | Attendance history | `apps/web/app/history/page.tsx`, `apps/web/app/history/DayRow.tsx` |
 | Corrections | `features/corrections/corrections.ts`, `features/corrections/http.ts`, `apps/web/app/corrections/page.tsx`, `features/corrections/corrections.test.ts` |
@@ -95,6 +97,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 
 ## Rules that must not break
 
+- Leave can be requested from the 1st of last month to 60 days ahead. Paid days and short hours always come from the leave date's own month, never simply this month.
 - A check-out within 120 s of check-in is refused, on the database clock. IN/OUT order resets each IST day.
 - A punch face match needs at least 0.50 and a 0.10 lead over the runner-up. Registration calls a face a duplicate at 0.65. Server and kiosk values change together.
 - Punch times are the server's. The kiosk shows success only after reading a committed receipt.
@@ -136,7 +139,7 @@ Employee documents in private storage, with review.
 
 ### features/leave
 
-Paid, unpaid, half-day, short (half-hour steps, up to 3 h) and optional-holiday leave.
+Paid, unpaid, half-day, short (to the minute, up to 3 h) and optional-holiday leave.
 `leave.ts` · `http.ts` · `provision-work-date.ts`
 
 ### features/live
@@ -182,7 +185,7 @@ Next.js employee and admin portal. `next.config.mjs`
 - Field and onboarding: `field/page.tsx` · `field/FieldCard.tsx` · `field/TodayCard.tsx` · `field/marks.tsx` · `field/DayPicker.tsx` · `field/requests.tsx` · `field/usePunch.ts` · `onboarding/page.tsx` · `onboarding/OnboardingProgress.tsx`
 - Password reset: `reset-password/page.tsx` · `reset-password/recovery.ts`
 - Admin: `admin/page.tsx` · `admin/employee/page.tsx` · `admin/digest.ts` · `admin/people-types.ts` · `admin/Birthdays.tsx` · `admin/DocumentsReview.tsx` · `admin/Cards.tsx` · `admin/ExpiringDocs.tsx` · `admin/FieldQueue.tsx` · `admin/FieldPunches.tsx` · `admin/FieldSettings.tsx` · `admin/OnboardingRow.tsx` · `admin/PeopleList.tsx` · `admin/PolicyEditor.tsx` · `admin/PresentBreakdown.tsx` · `admin/ShiftTimings.tsx`
-- API: `api/[...path]/route.ts` · `api/internal/whatsapp/route.ts` · `api/leave/balance/route.ts` · `api/leave/requests/route.ts` · `api/leave/requests/[id]/decision/route.ts` · `api/leave/requests/[id]/attachment/route.ts` · `api/leave/requests/[id]/attachment/confirm/route.ts`
+- API: `api/[...path]/route.ts` · `api/internal/whatsapp/route.ts` · `api/leave/balance/route.ts` · `api/leave/days/route.ts` · `api/leave/requests/route.ts` · `api/leave/requests/[id]/decision/route.ts` · `api/leave/requests/[id]/attachment/route.ts` · `api/leave/requests/[id]/attachment/confirm/route.ts`
 
 ### apps/android/app/src/main/java/com/elt/attendance/kiosk
 

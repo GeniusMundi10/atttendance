@@ -210,7 +210,7 @@ function Employee() {
         <label>Role<input maxLength={80} placeholder="e.g. Sales Executive" value={form.jobTitle} onChange={set('jobTitle')} /></label>
         <label>Reporting manager<select value={form.managerId} onChange={set('managerId')} disabled={peopleDown}>
           {/* Without the people list the current manager cannot be named, so the field is locked rather than showing "Not set". */}
-          {peopleDown ? <option value={form.managerId}>Unavailable right now</option> : <option value="">Not set</option>}
+          {peopleDown ? <option value={form.managerId}>Unavailable right now</option> : <option value="">{emp.defaultManager ? `Default: ${emp.defaultManager}` : 'Not set'}</option>}
           {!peopleDown && people.filter(p => p.employeeId !== id).map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}
         </select>{peopleDown && <small className="muted">The people list could not load, so the manager cannot be changed now. Pull down to try again.</small>}</label>
         <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />

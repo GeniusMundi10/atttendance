@@ -53,9 +53,10 @@ test('correction HTTP flow requires employee ownership and scoped, MFA protected
   const { days } = await created.json() as { days: { dayId: string; revision: number }[] };
   const dayId = days[0]!.dayId;
   assert.equal((await request(ids.outsider, '/api/corrections/requests?scope=review')).status, 200);
-  // A GROWBRO operator neither sees nor decides an ELT employee's correction; the ELT operator sees it.
+  // A GROWBRO operator neither sees nor decides an ELT employee's correction; ELT HR sees only the manager's own (nobody is set for them).
   assert.equal((await (await request(gbHr, '/api/corrections/requests?scope=review', 'GET', undefined, 'aal2')).json()).days.length, 0);
-  assert.equal((await (await request(ids.hr, '/api/corrections/requests?scope=review', 'GET', undefined, 'aal2')).json()).days.length, 2);
+  assert.equal((await (await request(ids.hr, '/api/corrections/requests?scope=review', 'GET', undefined, 'aal2')).json()).days.length, 1);
+  assert.equal((await (await request(ids.manager, '/api/corrections/requests?scope=review')).json()).days.length, 1);
   const decision = { decision: 'APPROVE', expectedRevision: 1, overrideReason: 'Verified schedule' };
   assert.equal((await request(ids.employee, `/api/corrections/days/${dayId}/decision`, 'POST', decision)).status, 403);
   assert.equal((await request(ids.outsider, `/api/corrections/days/${dayId}/decision`, 'POST', decision)).status, 403);

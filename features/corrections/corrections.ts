@@ -23,7 +23,7 @@ export function correctionLimit(): number {
 export type CorrectionDecision = 'APPROVE' | 'REJECT';
 export type CorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type CorrectionDay = {
-  dayId: string; requestId: string; employeeId: string; date: string;
+  dayId: string; requestId: string; employeeId: string; employeeName?: string; date: string;
   proposedIn: string | null; proposedOut: string | null;
   reason: string; status: CorrectionStatus; revision: number;
   overrideReason: string | null; decidedBy: string | null; decidedAt: string | null;
@@ -61,7 +61,7 @@ function text(value: unknown, code: string): string {
 function fromRow(row: Record<string, unknown>): CorrectionDay {
   const iso = (value: unknown) => value == null ? null : new Date(value as string | Date).toISOString();
   return {
-    dayId: String(row.day_id), requestId: String(row.request_id), employeeId: String(row.employee_id),
+    dayId: String(row.day_id), requestId: String(row.request_id), employeeId: String(row.employee_id), employeeName: String(row.employee_name),
     date: String(row.work_date).slice(0, 10), proposedIn: iso(row.proposed_in_at), proposedOut: iso(row.proposed_out_at),
     reason: String(row.reason), status: row.status as CorrectionStatus, revision: Number(row.revision),
     overrideReason: row.decision_reason == null ? null : String(row.decision_reason),
@@ -69,8 +69,8 @@ function fromRow(row: Record<string, unknown>): CorrectionDay {
   };
 }
 const daySelect = `SELECT d.day_id,d.request_id,d.employee_id,d.work_date::text AS work_date,d.proposed_in_at,d.proposed_out_at,
-  d.status,d.revision,d.decision_reason,d.decided_by,d.decided_at,r.reason
-  FROM correction_days d JOIN correction_requests r ON r.request_id=d.request_id`;
+  d.status,d.revision,d.decision_reason,d.decided_by,d.decided_at,r.reason,w.display_name AS employee_name
+  FROM correction_days d JOIN correction_requests r ON r.request_id=d.request_id JOIN access_employees w ON w.id=d.employee_id`;
 
 async function checkedActor(client: QueryClient, actor: Actor): Promise<Actor> {
   const resolved = await resolveAuthenticatedSubject(client, actor);
@@ -130,9 +130,8 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
 export async function listCorrectionDays(client: QueryClient, actor: Actor, scope: 'mine' | 'review'): Promise<CorrectionDay[]> {
   const viewer = await checkedActor(client, actor);
   if (scope !== 'mine' && scope !== 'review') throw new CorrectionError(400, 'invalid_scope');
-  const condition = scope === 'mine' ? 'd.employee_id=$1' : `d.status='PENDING' AND d.employee_id<>$1 AND (
-    EXISTS(SELECT 1 FROM access_operator_roles o WHERE o.employee_id=$1 AND o.active AND o.role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of(d.employee_id))
-    OR EXISTS(SELECT 1 FROM access_manager_reports m WHERE m.manager_id=$1 AND m.report_id=d.employee_id AND m.active))`;
+  // Only the person's reporting manager reviews (access_reviews; HR and Admins step in when someone has no manager at all).
+  const condition = scope === 'mine' ? 'd.employee_id=$1' : "d.status='PENDING' AND access_reviews($1,d.employee_id)";
   const result = await client.query(`${daySelect} WHERE ${condition} ORDER BY d.work_date DESC,d.day_id LIMIT 100`, [viewer.employeeId]);
   return result.rows.map(fromRow);
 }
@@ -152,10 +151,7 @@ export async function decideCorrectionDay(client: QueryClient, actor: Actor, day
   if (reviewer.employeeId === owner) throw new CorrectionError(403, 'self_approval_denied');
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('correction:month:' || $1 || ':' || $2, 0))",
     [owner, `${date.slice(0, 7)}-01`]);
-  const authorized = await client.query<{ allowed: boolean }>(`SELECT (
-    EXISTS(SELECT 1 FROM access_operator_roles o WHERE o.employee_id=$1 AND o.active AND o.role IN ('HR','ADMIN') AND access_company_of($1)=access_company_of($2))
-    OR EXISTS(SELECT 1 FROM access_manager_reports m WHERE m.manager_id=$1 AND m.report_id=$2 AND m.active)) AS allowed`,
-  [reviewer.employeeId, owner]);
+  const authorized = await client.query<{ allowed: boolean }>('SELECT access_reviews($1,$2) AS allowed', [reviewer.employeeId, owner]);
   if (!authorized.rows[0]?.allowed) throw new CorrectionError(403, 'access_denied');
   const current = await client.query('SELECT revision,status FROM correction_days WHERE day_id=$1 FOR UPDATE', [dayId]);
   if (current.rows[0]?.status !== 'PENDING' || current.rows[0]?.revision !== expectedRevision) {
