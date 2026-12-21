@@ -64,3 +64,7 @@ place of `workDate`/`toDate`: one batch. Per month, paid days must fit the balan
 days need the month's paid leave used, reserved or picked in the same request (`paid_leave_available`).
 The employee may cancel their own request while it is `PENDING`. The status is read under a lock shared with decisions,
 so exactly one of the two wins; the other gets `409 already_decided` or `409 request_cancelled`. The paid day is released.
+
+## Short leave column (`migrations/007_short_leave_minutes.sql`)
+
+Came from an interim hotfix on `main`. It lets the column hold whole minutes; the code still asks for half-hour steps, which the column accepts. Kept so a fresh database matches production if production already ran it.
