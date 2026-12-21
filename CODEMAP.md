@@ -100,7 +100,8 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 ## Traps
 
 - Empty sections are not shown at all (no heading, no "Nothing here" line); when only past items exist, just the History link stays. Screens someone opens on purpose (History, an Admin request tile, Override) still say they are empty.
-- HR Flow 1.0 (3 Dec 2026) has no location code or permission, so work from home check-in cannot work in it; 1.1 adds both.
+- HR Flow 1.0 (3 Dec 2026) has no location code or permission, so work from home check-in cannot work in it; 1.1 adds both. 1.1 is signed with a new key (`apps/mobile/README.md`), so 1.0 must be uninstalled first.
+- `attendance.eltcorporate.com` has no DNS record yet; the phone app is built for `atttendance-wine.vercel.app` until it does.
 
 Each of these has cost time. Add a line when something new does; delete a line once a test or check catches it.
 
