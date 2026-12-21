@@ -22,7 +22,7 @@ test('employees: authorization, search, edit, audit, deactivate and email change
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin', '008_joined_on', '009_company']) await db.query(await read(`./migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '006_employee_admin', '008_joined_on', '009_company', '011_default_manager']) await db.query(await read(`./migrations/${f}.sql`))
     for (const f of ['001_biometrics', '002_face_enrollment']) await db.query(await read(`../biometrics/migrations/${f}.sql`))
 
     const [plain, mgr, hr, admin, asha] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()]

@@ -118,7 +118,7 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     const team=(d:string)=>teamToday(db,hrActor,d)
     assert.equal((await team('2026-11-08'))[employee]!.kind,'HOLIDAY')
     assert.equal((await team('2026-11-15'))[employee]!.kind,'WEEKLY_OFF')
-    assert.deepEqual((await team('2026-11-09'))[employee],{kind:'WORKING',startTime:'09:30',graceMinutes:15})
+    assert.deepEqual((await team('2026-11-09'))[employee],{kind:'WORKING',startTime:'09:30',graceMinutes:15,onLeave:false})
     for (const d of [...days.slice(0,3),...await listShifts(db,employeeActor)]) assert.ok(!('graceMinutes' in d) && !('grace_minutes' in d))
     // Calendar list follows the employee's site and effective shift for each holiday date.
     assert.equal((await listHolidays(db,employeeActor,{employeeId:employee,year:2026})).length,14) // Dec 25 falls under the new shift

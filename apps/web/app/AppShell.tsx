@@ -54,7 +54,7 @@ const liveListeners = new Set<(kind: LiveKind) => void>()
 // Which remembered answers each kind of change can affect; everything else stays.
 const LIVE_PATHS: Record<LiveKind, string[]> = {
   punch: ['/api/employees/', '/api/field/'],
-  leave: ['/api/leave/'],
+  leave: ['/api/leave/', '/api/schedule/today'],
   correction: ['/api/corrections/', '/api/employees/'],
   signup: ['/api/hr/signups', '/api/admin/candidates', '/api/employees-admin'],
   face: ['/api/me/face-enrollment', '/api/hr/face-enrollment', '/api/employees-admin', '/api/onboarding/'],

@@ -6,7 +6,7 @@ import { dayText, timeText } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
 
-type Day = {dayId:string,requestId:string,employeeId:string,date:string,proposedIn:string|null,proposedOut:string|null,
+type Day = {dayId:string,requestId:string,employeeId:string,employeeName:string,date:string,proposedIn:string|null,proposedOut:string|null,
   reason:string,status:'PENDING'|'APPROVED'|'REJECTED',revision:number,overrideReason:string|null,decidedAt:string|null}
 type Draft = {date:string,proposedIn:string,proposedOut:string}
 const empty = ():Draft => ({date:'',proposedIn:'',proposedOut:''})
@@ -37,6 +37,7 @@ export default function CorrectionsPage() {
   const [needMfa,setNeedMfa]=useState(false)
   const [reload,setReload]=useState(0)
   const [limit,setLimit]=useState<number|null>(null)
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date())
   useOnRefresh(()=>setReload(n=>n+1))
   useLive(['correction'],()=>setReload(n=>n+1))
   useEffect(()=>{setMine([]);setReview([]);setNeedMfa(false)},[token])
@@ -71,10 +72,10 @@ export default function CorrectionsPage() {
   const change=(index:number,field:keyof Draft,value:string)=>setDrafts(current=>current.map((item,i)=>i===index?{...item,[field]:value}:item))
   useEffect(()=>{if (needMfa) requireMfa()},[needMfa])
   return <section><h1>Attendance corrections</h1>
-    <p>Select up to {limit??'…'} distinct IST dates per calendar month. Pending and approved dates use a slot; rejected dates release it.</p>
+    <p>Correct today or any past date, up to {limit??'…'} dates per calendar month. Pending and approved dates use a slot; rejected dates release it.</p>
     <form className="wide-form" onSubmit={submit}><h2>Request a correction</h2>
       {drafts.map((day,index)=><div className="date-row" key={index}>
-        <label>IST date<input type="date" required value={day.date} onChange={event=>change(index,'date',event.target.value)}/></label>
+        <label>IST date<input type="date" required max={today} value={day.date} onChange={event=>change(index,'date',event.target.value)}/></label>
         <label>Proposed in (IST)<input type="time" value={day.proposedIn} onChange={event=>change(index,'proposedIn',event.target.value)}/></label>
         <label>Proposed out (IST)<input type="time" value={day.proposedOut} onChange={event=>change(index,'proposedOut',event.target.value)}/></label>
         {drafts.length>1&&<button className="secondary" type="button" onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}>Remove</button>}
@@ -90,7 +91,7 @@ export default function CorrectionsPage() {
       {day.overrideReason&&<p>Decision reason: {day.overrideReason}</p>}
     </article>):<p>No correction dates requested.</p>}
     <h2>Dates awaiting your review</h2>{review.length?review.map(day=><article className="status-card" key={day.dayId}>
-      <strong>{dayText(day.date)}</strong><p>Employee: <span className="ref">{day.employeeId}</span></p><p>Request: {day.reason}</p>
+      <strong>{day.employeeName} · {dayText(day.date)}</strong><p>Request: {day.reason}</p>
       <p>Proposed in {day.proposedIn?timeText(day.proposedIn):'no change'} · out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
       <label>Decision reason<input maxLength={1000} value={decisionReasons[day.dayId]||''} onChange={event=>setDecisionReasons(current=>({...current,[day.dayId]:event.target.value}))}/></label>
       <div className="controls"><button disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'APPROVE')}>Approve</button><button className="secondary" disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'REJECT')}>Reject</button></div>

@@ -7,7 +7,7 @@ import type { DayInfo } from '../../../../features/attendance/field.ts'
 const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const addMonth = (month: string, n: number) => { const d = new Date(month + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7) }
 
-export function DayPicker({ days, picked, today, onChange }: { days: DayInfo[], picked: string[], today: string, onChange: (dates: string[]) => void }) {
+export function DayPicker({ days, picked, today, onChange, legend = 'Tap the days you need. Grey days are weekly offs, holidays, leave, past, or already requested.' }: { legend?: string, days: DayInfo[], picked: string[], today: string, onChange: (dates: string[]) => void }) {
   const [month, setMonth] = useState(today.slice(0, 7))
   const byDate = new Map(days.map(d => [d.date, d.state]))
   const first = days[0]?.date.slice(0, 7) ?? month, last = days.at(-1)?.date.slice(0, 7) ?? month
@@ -35,6 +35,6 @@ export function DayPicker({ days, picked, today, onChange }: { days: DayInfo[], 
         })}
       </div>
     </div>
-    <p className="cal-legend">Tap the days you need. Grey days are weekly offs, holidays, leave, past, or already requested.</p>
+    <p className="cal-legend">{legend}</p>
   </div>
 }

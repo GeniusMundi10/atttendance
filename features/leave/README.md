@@ -3,8 +3,8 @@
 
 This first slice grants exactly one full paid day per employee per month, with no
 carry forward. A pending request reserves the day; approval moves it to used;
-rejection releases it. Dates must be strictly after today's Asia/Kolkata date and
-within the same calendar month. The database holds a single balance row per
+rejection releases it. Dates run from the 1st of last month to 60 days ahead
+(Asia/Kolkata), each counted in its own month. The database holds a single balance row per
 employee and month and serializes writes with `FOR UPDATE`.
 
 Leave validates dates against the employee's effective shift through
@@ -25,16 +25,16 @@ note (`note_required`), a date can hold only one non-rejected request
 (`date_already_requested`), and the latest decision reason is returned with each
 request so employees see why a request was rejected.
 `migrations/003_policy.sql` adds the rest of the policy: `portion` (FULL, FIRST_HALF, SECOND_HALF) for paid and
-unpaid leave (a half paid day reserves 0.5), `SHORT` leave of 0.5–3 hours in half-hour steps with 8 hours a month (`short_leave_limit`),
+unpaid leave (a half paid day reserves 0.5), `SHORT` leave of up to 3 hours, to the minute (`007_short_leave_minutes.sql`), with 8 hours a month (`short_leave_limit`),
 and `OPTIONAL` holiday on a restricted holiday once a calendar year, from three months after `joined_on`
 (`not_restricted_holiday`, `optional_holiday_not_yet`, `optional_holiday_used`). Unpaid leave is refused while any paid
 leave is left this month (`paid_leave_available`). The balance also returns `shortHoursLeft`, `optionalHolidayLeft` and
 `optionalHolidayFrom`. `PAYROLL-DECISIONS.md` records how the open policy questions were settled; `features/reports`
 applies them.
 
-Managers can decide pending requests only for current assigned reports. Rejection
-requires a reason. HR and admins can change pending or decided requests with a
-reason and verified `aal2` MFA. Nobody can decide their own request. Decision
+Only the reporting manager sees and decides a person's requests (`access_reviews`: the set manager, else the
+company's default manager, else that company's HR and Admins). Rejection requires a reason. A manager
+who is also HR or Admin can change decided requests too, with a reason (HR needs verified `aal2` MFA). Nobody can decide their own request. Decision
 history is append only. All roles, subject links, and report scope come from the
 database; routes use the existing verified portal bearer token.
 
@@ -49,8 +49,10 @@ create and drop their own schema with synthetic identities.
 
 ## Range, short start, window and attachments (`migrations/004_leave_more.sql`)
 
-Every leave type may be requested from tomorrow up to 60 days ahead (`date_out_of_window`); the paid balance belongs
-to the work date's month. Unpaid leave may take `toDate` (up to 31 calendar days): one row per working day, sharing a
+Every leave type may be requested from the 1st of last month up to 60 days ahead (`date_out_of_window`); the paid
+balance and short hours belong to the work date's month, which `GET /api/leave/balance?date=YYYY-MM-DD` reads (default: this month). `days` (`[{date, leaveType}]`, up to 31)
+asks for several full days at once, together or apart, each PAID, UNPAID or OPTIONAL: all are accepted or none, as one batch
+with one decision; `GET /api/leave/days` feeds its calendar. Unpaid leave may also take `toDate` (up to 31 calendar days): one row per working day, sharing a
 `batch_id`, each in its own month; offs and holidays are skipped, and every month touched needs its paid day used or
 reserved first. Approving or rejecting any row decides the whole batch (same status). Short leave needs `shortStart`
 (`HH:MM`) and must fit inside the day's shift (`short_outside_shift`). One optional PDF/JPEG/PNG (5 MB) attachment per

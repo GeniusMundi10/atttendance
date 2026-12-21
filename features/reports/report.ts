@@ -55,7 +55,7 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     if (s.date > today) return { ...day, status: 'UPCOMING' }
     if (s.date === today && !(inAt && outAt)) return { ...day, status: 'TODAY' }
     const half = l && l.leaveType !== 'SHORT' ? l : null
-    const extra = day.shortLeaveHours * 60
+    const extra = Math.round(day.shortLeaveHours * 60)
     const lateExtra = l?.leaveType === 'SHORT' && l.shortStart !== null && clockMinutes(l.shortStart) > clockMinutes(s.startTime) ? 0 : extra
     // Arriving in the afternoon after a morning half-day leave is not late.
     day.late = !!inAt && half?.portion !== 'FIRST_HALF' && istMinutes(inAt) > clockMinutes(s.startTime) + (graceByShift.get(s.shiftId ?? '') ?? 0) + lateExtra
