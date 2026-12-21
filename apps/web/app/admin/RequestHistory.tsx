@@ -33,7 +33,7 @@ export function historyLoader(key: string, token: string, nameOf: (id: string) =
     .map(r => ({ id: r.id, who: r.displayName, what: [r.employeeCode, r.email].filter(Boolean).join(' · '), status: STATUS_TEXT[r.status] ?? r.status[0] + r.status.slice(1).toLowerCase(), decidedBy: r.decidedBy, decidedAt: r.decidedAt, reason: '' }))
   return null
 }
-const STATUS_TEXT: Record<string, string> = { APPROVED: 'Approved', REJECTED: 'Rejected', ISSUED: 'Code issued', EXPIRED: 'Expired', CANCELLED: 'Cancelled' }
+const STATUS_TEXT: Record<string, string> = { APPROVED: 'Approved', REJECTED: 'Rejected', ISSUED: 'Code issued', EXPIRED: 'Expired', CANCELLED: 'Rolled back' }
 
 export function RequestHistory({ load, hint }: { load: Load | null, hint?: string }) {
   const [rows, setRows] = useState<HistoryRow[] | null>(null)

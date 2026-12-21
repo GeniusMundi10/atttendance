@@ -32,16 +32,16 @@ leave is left this month (`paid_leave_available`). The balance also returns `sho
 `optionalHolidayFrom`. `PAYROLL-DECISIONS.md` records how the open policy questions were settled; `features/reports`
 applies them.
 
-Managers can decide pending requests only for current assigned reports. Rejection
-requires a reason. HR and admins can change pending or decided requests with a
-reason and verified `aal2` MFA. Nobody can decide their own request. Decision
+Only the reporting manager sees and decides a request (`access_reviews`: the set manager, else the
+company's default manager, else that company's HR and Admins). Rejection requires a reason. A manager
+who is also HR or Admin can change decided requests, with a reason (HR: verified `aal2` MFA). Nobody can decide their own request. Decision
 history is append only. All roles, subject links, and report scope come from the
 database; routes use the existing verified portal bearer token.
 
 Apply `migrations/001_paid_leave.sql` after the access migration. The coordinator
 migrator must include all `leave_*` tables in its RLS and grant restrictions.
-Routes are `GET /api/leave/balance`, `GET|POST /api/leave/requests`, and
-`POST /api/leave/requests/:id/decision`. The portal is `/leave`.
+Routes are `GET /api/leave/balance`, `GET|POST /api/leave/requests`,
+`POST /api/leave/requests/:id/decision` and `POST /api/leave/requests/:id/cancel`. The portal is `/leave`.
 
 Feature test command: `node --experimental-strip-types --test features/leave/leave.test.ts`
 with `LEAVE_TEST_DATABASE_URL` set to a disposable PostgreSQL database. Tests
@@ -56,3 +56,11 @@ reserved first. Approving or rejecting any row decides the whole batch (same sta
 (`HH:MM`) and must fit inside the day's shift (`short_outside_shift`). One optional PDF/JPEG/PNG (5 MB) attachment per
 request or batch lives in the private `leave-attachments` bucket: `POST …/:id/attachment` (upload link),
 `POST …/:id/attachment/confirm`, `GET …/:id/attachment` (60 s link). Only the owner may attach, only while pending.
+
+## Picked days and roll back (`migrations/006_cancelled.sql`)
+
+`POST /api/leave/requests` takes `days: [{date, leaveType: PAID|UNPAID, portion}]` (1 to 31 distinct working days) in
+place of `workDate`/`toDate`: one batch. Per month, paid days must fit the balance (`no_paid_day_available`), and unpaid
+days need the month's paid leave used, reserved or picked in the same request (`paid_leave_available`).
+The employee may cancel their own request while it is `PENDING`. The status is read under a lock shared with decisions,
+so exactly one of the two wins; the other gets `409 already_decided` or `409 request_cancelled`. The paid day is released.

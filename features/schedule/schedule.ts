@@ -96,15 +96,16 @@ export async function operator(client:QueryClient,actor:Actor):Promise<string> {
   return current.employeeId
 }
 /** Admin-digest view of one date. Grace stays server-side: it is not part of Shift or ScheduleDay. */
-export type TeamDay = { kind:DayKind, startTime:string|null, graceMinutes:number }
+export type TeamDay = { kind:DayKind, startTime:string|null, graceMinutes:number, onLeave?:boolean }
 /** Operator only. Same day rules as scheduleDays, in one query for every employee listReadableEmployees returns (max 100). */
 export async function teamToday(client:QueryClient,actor:Actor,date:string):Promise<Record<string,TeamDay>> {
   await operator(client,actor)
   isoDate(date)
   const ids=(await listReadableEmployees(client,actor,{limit:TEAM_LIMIT})).map(e=>e.employeeId)
-  const result=await client.query<{id:string,shift_id:string|null,start_time:string|null,grace:number|null,weekly_off:boolean|null,classification:string|null}>(
+  const result=await client.query<{id:string,shift_id:string|null,start_time:string|null,grace:number|null,weekly_off:boolean|null,classification:string|null,on_leave:boolean}>(
     `SELECT e.id, s.id AS shift_id, to_char(COALESCE(t.start_time,s.start_time),'HH24:MI') AS start_time, s.grace_minutes AS grace,
-        (EXTRACT(ISODOW FROM $2::date)::smallint = ANY(s.weekly_off_days)) AS weekly_off, h.classification
+        (EXTRACT(ISODOW FROM $2::date)::smallint = ANY(s.weekly_off_days)) AS weekly_off, h.classification,
+        EXISTS(SELECT 1 FROM leave_requests q WHERE q.employee_id=e.id AND q.work_date=$2::date AND q.status='APPROVED') AS on_leave
       FROM unnest($1::uuid[]) e(id)
       LEFT JOIN LATERAL (SELECT a.site_id,a.shift_id FROM schedule_assignments a
           WHERE a.employee_id=e.id AND a.effective_from<=$2::date ORDER BY a.effective_from DESC LIMIT 1) x ON true
@@ -117,7 +118,7 @@ export async function teamToday(client:QueryClient,actor:Actor,date:string):Prom
           ORDER BY hd.classification='HOLIDAY' DESC LIMIT 1) h ON true`,[ids,date,STANDARD_SHIFT_ID])
   return Object.fromEntries(result.rows.map(r=>{
     const kind:DayKind=r.shift_id===null?'UNASSIGNED':r.classification==='HOLIDAY'?'HOLIDAY':r.weekly_off===true?'WEEKLY_OFF':'WORKING'
-    return [r.id,{kind,startTime:r.start_time,graceMinutes:r.grace??10}]
+    return [r.id,{kind,startTime:r.start_time,graceMinutes:r.grace??10,onLeave:r.on_leave}]
   }))
 }
 /** Employee, assigned manager, or HR/admin may read a schedule; the same scope as receipts. */

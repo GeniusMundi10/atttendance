@@ -48,6 +48,7 @@ test('corrections reserve three IST dates and preserve an auditable effective vi
         '../access/migrations/002_employee_code.sql',
         '../access/migrations/003_signup_requests.sql',
         '../access/migrations/009_company.sql',
+        '../access/migrations/011_default_manager.sql',
         '../attendance/migrations/001_punches.sql',
         './migrations/001_corrections.sql',
       ]) await setup.query(await readFile(new URL(file, import.meta.url), 'utf8'));
@@ -74,7 +75,7 @@ test('corrections reserve three IST dates and preserve an auditable effective vi
       await client.query("INSERT INTO access_operator_roles(employee_id,role) VALUES($1,'HR')", [gbHr]);
     });
     assert.equal((await tx(client => listCorrectionDays(client, actor(gbHr, 'aal2'), 'review'))).length, 0);
-    assert.equal((await tx(client => listCorrectionDays(client, actor(ids.hr, 'aal2'), 'review'))).length, 2);
+    assert.equal((await tx(client => listCorrectionDays(client, actor(ids.hr, 'aal2'), 'review'))).length, 0); // not their reporting manager
     await assert.rejects(tx(client => decideCorrectionDay(client, actor(gbHr, 'aal2'), first[0]!.dayId,
       { decision: 'APPROVE', expectedRevision: 1, overrideReason: 'Cross company' })),
       error => error instanceof CorrectionError && error.code === 'access_denied');
@@ -104,6 +105,12 @@ test('corrections reserve three IST dates and preserve an auditable effective vi
       reason: 'Revised times', days: [proposed('2026-11-10')],
     }));
     assert.equal(replacement.length, 1);
+    await assert.rejects(tx(client => decideCorrectionDay(client, actor(ids.hr, 'aal2'), replacement[0]!.dayId,
+      { decision: 'APPROVE', expectedRevision: 1, overrideReason: 'Not the manager' })),
+      error => error instanceof CorrectionError && error.code === 'access_denied');
+    // With no manager set and no default, HR and Admins of the company step in.
+    await tx(client => client.query('UPDATE access_manager_reports SET active=false'));
+    assert.equal((await tx(client => listCorrectionDays(client, actor(ids.hr, 'aal2'), 'review'))).length, 3);
     const approved = await tx(client => decideCorrectionDay(client, actor(ids.hr, 'aal2'), replacement[0]!.dayId,
       { decision: 'APPROVE', expectedRevision: 1, overrideReason: 'Verified timesheet' }));
     assert.equal(approved.status, 'APPROVED');

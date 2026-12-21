@@ -1,7 +1,7 @@
 <!-- PURPOSE: Describe the correction workflow and feature-owned PostgreSQL test. -->
 # Attendance corrections
 
-Employees submit one or more IST work dates with proposed IN, OUT, or both and a reason. A date remains reserved while pending or approved. Each employee may hold `CORRECTION_MONTHLY_LIMIT` (default three) distinct dates in each IST calendar month; `GET /api/corrections/requests` returns the limit. Rejection releases the date. A manager assigned to the employee, or an HR/admin user with MFA, decides each date with an override reason. Each decision checks the displayed revision. Original kiosk punches remain immutable; approved values appear in the effective day view with correction provenance.
+Employees submit one or more IST work dates with proposed IN, OUT, or both and a reason. A date remains reserved while pending or approved. Each employee may hold `CORRECTION_MONTHLY_LIMIT` (default three) distinct dates in each IST calendar month; `GET /api/corrections/requests` returns the limit. Rejection releases the date. Only the employee's reporting manager (or the company default, see `access_reviews`) sees and decides each date; HR and admins do so only when there is no such manager, and give an override reason. Each decision checks the displayed revision. Original kiosk punches remain immutable; approved values appear in the effective day view with correction provenance.
 
 Run the feature suite with a dedicated PostgreSQL test database:
 

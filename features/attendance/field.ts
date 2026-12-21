@@ -286,7 +286,7 @@ export async function applyFieldRequest(db: QueryClient, actor: Actor, input: Re
   const schedule = await scheduleDays(db, employeeId, dates[0]!, dates.at(-1)!)
   if (dates.some(d => schedule.find(s => s.date === d)?.kind !== 'WORKING')) throw new HttpError(400, 'not_working_day')
   // Whole-day leave blocks any portion; half-day leave blocks only the half it covers.
-  const leave = (await db.query(`SELECT work_date::text AS d, portion FROM leave_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status <> 'REJECTED' AND leave_type <> 'SHORT'`, [employeeId, dates])).rows
+  const leave = (await db.query(`SELECT work_date::text AS d, portion FROM leave_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status IN ('PENDING','APPROVED') AND leave_type <> 'SHORT'`, [employeeId, dates])).rows
   if (days.some(d => leave.some(l => l.d === d.date && (l.portion === 'FULL' || (d.portion !== 'FULL' && l.portion === d.portion))))) throw new HttpError(409, 'on_leave')
   const taken = await db.query(`SELECT 1 FROM attendance_field_requests WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND status IN ('PENDING','APPROVED')`, [employeeId, dates])
   if (taken.rows.length) throw new HttpError(409, 'date_already_requested')
@@ -456,7 +456,7 @@ export async function fieldDays(db: QueryClient, actor: Actor, forEmployeeId?: s
   const from = day(-back), to = day(REQUEST_WINDOW_DAYS)
   const schedule = await scheduleDays(db, employeeId, from, to)
   const set = async (sql: string) => new Set((await db.query(sql, [employeeId, from, to])).rows.map(x => String(x.d)))
-  const leave = await set(`SELECT work_date::text AS d FROM leave_requests WHERE employee_id = $1 AND work_date BETWEEN $2 AND $3 AND status <> 'REJECTED' AND portion = 'FULL' AND leave_type <> 'SHORT'`)
+  const leave = await set(`SELECT work_date::text AS d FROM leave_requests WHERE employee_id = $1 AND work_date BETWEEN $2 AND $3 AND status IN ('PENDING','APPROVED') AND portion = 'FULL' AND leave_type <> 'SHORT'`)
   const taken = await set(`SELECT work_date::text AS d FROM attendance_field_requests WHERE employee_id = $1 AND work_date BETWEEN $2 AND $3 AND status IN ('PENDING','APPROVED')`)
   return schedule.map(s => ({ date: s.date, state: s.kind === 'HOLIDAY' ? 'holiday' : s.kind !== 'WORKING' ? 'off' : leave.has(s.date) ? 'leave' : taken.has(s.date) ? 'requested' : 'open' }))
 }

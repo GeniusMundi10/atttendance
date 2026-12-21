@@ -206,6 +206,14 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       .then(r => { if (!controller.signal.aborted) setResets(r.requests) }).catch(() => {})
     return () => controller.abort()
   }, [liveReset])
+  // Any leave change (a decision here, a live signal) can change who is on leave today.
+  useEffect(() => {
+    if (!operator || !leave.length) return
+    const controller = new AbortController()
+    api<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday(), token, { signal: controller.signal })
+      .then(t => { if (!controller.signal.aborted) setTeam(t.team) }).catch(() => {})
+    return () => controller.abort()
+  }, [leave])
   useEffect(() => {
     if (!roster.length) return
     const controller = new AbortController()
@@ -241,7 +249,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const nameOf = (id: string) => roster.find(e => e.employeeId === id)?.displayName ?? 'Employee'
 
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
-  const onLeave = new Set(leave.filter(r => r.status === 'APPROVED' && r.workDate === today).map(r => r.employeeId))
+  // From the server for the whole company: the leave list holds only this person's own team.
+  const onLeave = new Set(Object.keys(team).filter(id => team[id]!.onLeave))
   const { off, groups } = digest(roster, attendance, onLeave, today, team)
   // HR without a second factor gets only their own requests back; those are not theirs to decide.
   const fieldQueue = field.filter(r => r.canDecide)

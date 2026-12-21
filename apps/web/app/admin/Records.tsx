@@ -40,7 +40,7 @@ const sumReports = (list: MonthReport[]): MonthReport => list.length === 1 ? lis
 }
 const PORTION: Record<string, string> = { FULL: 'Full day', FIRST_HALF: '1st half', SECOND_HALF: '2nd half' }
 const TYPE: Record<string, string> = { PAID: 'Paid', UNPAID: 'Unpaid', OPTIONAL: 'Optional holiday', SHORT: 'Short' }
-const STATUS: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected' }
+const STATUS: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Rolled back' }
 
 function Person({ id, month, days, punches, kinds, halves }: { id: string, month: string, days: EffectiveDay[], punches: Receipt[], kinds: Record<string, 'WFH' | 'FIELD'> | undefined, halves: Record<string, 'FIRST_HALF' | 'SECOND_HALF'> | undefined }) {
   const { token } = useAuth()

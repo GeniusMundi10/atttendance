@@ -9,6 +9,7 @@ import { database } from '../platform/db.ts'
 import { migrate } from '../scripts/migrate.ts'
 import * as leaveBalance from '../apps/web/app/api/leave/balance/route.ts'
 import * as leaveRequests from '../apps/web/app/api/leave/requests/route.ts'
+import * as leaveCancel from '../apps/web/app/api/leave/requests/[id]/cancel/route.ts'
 
 test('manager, credits, request and approval through the HTTP routes', async t => {
   const cluster = await startDatabase()
@@ -40,7 +41,8 @@ test('manager, credits, request and approval through the HTTP routes', async t =
     })
     // Leave is served by its own Next routes, not the shared API table.
     const leave = path.startsWith('leave/balance') ? leaveBalance.GET : path.startsWith('leave/requests') ? (body ? leaveRequests.POST : leaveRequests.GET) : null
-    const response = leave ? await leave(request) : await api(request, path.split('?')[0]!.split('/'))
+    const cancel = path.match(/^leave\/requests\/([^/]+)\/cancel$/)
+    const response = cancel ? await leaveCancel.POST(request, { params: Promise.resolve({ id: cancel[1]! }) }) : leave ? await leave(request) : await api(request, path.split('?')[0]!.split('/'))
     const data = await response.json() as any
     assert.ok(response.ok, `${path}: ${response.status} ${data.error}`)
     return data
@@ -120,6 +122,17 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   const [made] = (await call(admin, `leave/requests?employeeId=${employee}`)).requests
   assert.deepEqual([made.workDate, made.status, made.decidedBy, made.decisionReason], [past, 'APPROVED', 'Person', 'Told by phone'])
   assert.equal((await call(admin, `leave/balance?employeeId=${employee}`)).balance.credit, 1)
+  // Several picked days in one request, seen by the reporting manager only, then rolled back by the employee.
+  const { calendar } = await call(employee, 'leave/balance')
+  const month = Object.keys(calendar.paidLeft)[2]!
+  const [p1, p2] = calendar.days.filter((d: any) => d.date.startsWith(month) && d.state === 'open').map((d: any) => d.date)
+  const several = await call(employee, 'leave/requests', { note: 'Trip', days: [{ date: p1, leaveType: 'PAID' }, { date: p2, leaveType: 'UNPAID', portion: 'FIRST_HALF' }] })
+  assert.deepEqual(several.days, [p1, p2])
+  const queued = async (as: string) => (await call(as, 'leave/requests')).requests.filter((r: any) => r.batchId === several.batchId).length
+  assert.deepEqual([await queued(manager), await queued(admin)], [2, 0])
+  assert.match(await refused(manager, `leave/requests/${several.id}/cancel`, {}), /403 access_denied/)
+  await call(employee, `leave/requests/${several.id}/cancel`, {})
+  assert.match(await refused(employee, `leave/requests/${several.id}/cancel`, {}), /409 request_cancelled/)
   // Corrections: an Admin filing for someone passes forEmployeeId and reason through the route; it lands approved and shows in the person scope.
   const filed = (await call(admin, 'corrections/requests', { reason: 'Kiosk was down', forEmployeeId: employee,
     days: [{ date: '2026-12-14', proposedIn: '2026-12-14T04:00:00Z' }] })).days[0]

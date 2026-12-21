@@ -420,56 +420,77 @@ tr:last-child td{border-bottom:0}
 .people-rows .more{padding:0}
 .people-rows .more button{all:unset;box-sizing:border-box;width:100%;min-height:44px;display:grid;place-items:center;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
 .place-list{display:grid;gap:8px}
-/* Open panels under the Admin Home strips: as slim as the strips. */
-.digest .panel-head{padding:6px 2px 4px 6px}
-.digest :is(.rq-list,.people-rows,.place,.panel .empty){border-radius:12px}
-.digest :is(.rq-head,.place-head){min-height:46px;padding:7px 10px;gap:10px}
-.digest .people-rows li{padding:7px 10px;gap:10px}
-.digest .tile{width:30px;height:30px;border-radius:9px}
-.digest .tile svg{width:16px;height:16px}
-.digest .who b{font-size:13.5px}
-.digest .who small{font-size:11px}
-.digest .when{font-size:12px}
-.digest .rq-body{padding:0 10px 10px}
-.digest .place-list{gap:6px}
-.digest .place-count{font-size:18px}
-.digest .dept-filter{grid-template-columns:auto 1fr;align-items:center;gap:8px;margin:0 2px 6px;font-size:12px}
-.digest .dept-filter select{min-height:44px;padding:4px 10px;font-size:13px}
-.digest .rq-body{font-size:12.5px}
-.digest .leave-note{margin-top:6px;padding:6px 9px;font-size:12.5px}
-.digest .leave-note{display:block}
-.digest .leave-note b{margin-right:6px;font-size:11px}
-.digest .status{padding:2px 8px;font-size:11px}
-.digest .who small.wrap{white-space:normal}
-.digest .rq-meta{flex:none;align-self:flex-start}
-.digest .who small.asked{font-size:12.5px;font-weight:600;color:var(--ink)}
-.digest .applied-on{margin:5px 2px 0;font-size:11.5px;color:#5e5a54}
-.digest .applied-on.old{color:#b53d12;font-weight:600}
+/* Open panels under the Admin Home strips, and the request lists on Leave (.rq-slim): as slim as the strips. */
+:is(.digest,.rq-slim) .panel-head{padding:6px 2px 4px 6px}
+:is(.digest,.rq-slim) :is(.rq-list,.people-rows,.place,.panel .empty){border-radius:12px}
+:is(.digest,.rq-slim) :is(.rq-head,.place-head){min-height:46px;padding:7px 10px;gap:10px}
+:is(.digest,.rq-slim) .people-rows li{padding:7px 10px;gap:10px}
+:is(.digest,.rq-slim) .tile{width:30px;height:30px;border-radius:9px}
+:is(.digest,.rq-slim) .tile svg{width:16px;height:16px}
+:is(.digest,.rq-slim) .who b{font-size:13.5px}
+:is(.digest,.rq-slim) .who small{font-size:11px}
+:is(.digest,.rq-slim) .when{font-size:12px}
+:is(.digest,.rq-slim) .rq-body{padding:0 10px 10px}
+:is(.digest,.rq-slim) .place-list{gap:6px}
+:is(.digest,.rq-slim) .place-count{font-size:18px}
+:is(.digest,.rq-slim) .dept-filter{grid-template-columns:auto 1fr;align-items:center;gap:8px;margin:0 2px 6px;font-size:12px}
+:is(.digest,.rq-slim) .dept-filter select{min-height:44px;padding:4px 10px;font-size:13px}
+:is(.digest,.rq-slim) .rq-body{font-size:12.5px}
+:is(.digest,.rq-slim) .leave-note{margin-top:6px;padding:6px 9px;font-size:12.5px}
+:is(.digest,.rq-slim) .leave-note{display:block}
+:is(.digest,.rq-slim) .leave-note b{margin-right:6px;font-size:11px}
+:is(.digest,.rq-slim) .status{padding:2px 8px;font-size:11px}
+:is(.digest,.rq-slim) .who small.wrap{white-space:normal}
+:is(.digest,.rq-slim) .rq-meta{flex:none;align-self:flex-start}
+:is(.digest,.rq-slim) .who small.asked{font-size:12.5px;font-weight:600;color:var(--ink)}
+:is(.digest,.rq-slim) .applied-on{margin:5px 2px 0;font-size:11.5px;color:#5e5a54}
+:is(.digest,.rq-slim) .applied-on.old{color:#b53d12;font-weight:600}
 /* A card's icon is as tall as its two lines (name and the line under it). */
-.digest .rq-head .tile{width:38px;height:38px;border-radius:10px}
-.digest .rq-head .tile svg{width:18px;height:18px}
-.digest .rq-meta .kind{padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-.digest .rq-meta .kind.paid{background:var(--green-soft);color:#14552f;box-shadow:none}
-.digest .rq-meta .kind.unpaid{background:var(--orange-soft);color:#b53d12;box-shadow:none}
-.digest .leave-note{color:var(--ink)}
-.digest .leave-note b{color:#5e5a54}
-.digest .status.pending{display:none}
+:is(.digest,.rq-slim) .rq-head .tile{width:38px;height:38px;border-radius:10px}
+:is(.digest,.rq-slim) .rq-head .tile svg{width:18px;height:18px}
+:is(.digest,.rq-slim) .rq-meta .kind{padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+:is(.digest,.rq-slim) .rq-meta .kind.paid{background:var(--green-soft);color:#14552f;box-shadow:none}
+:is(.digest,.rq-slim) .rq-meta .kind.unpaid{background:var(--orange-soft);color:#b53d12;box-shadow:none}
+:is(.digest,.rq-slim) .leave-note{color:var(--ink)}
+:is(.digest,.rq-slim) .leave-note b{color:#5e5a54}
+:is(.digest,.rq-slim:not(.mine)) .status.pending{display:none}
 /* Message, Approve and Reject in one row; the message gets a little more room. */
-.digest .decide{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6px;margin-top:8px;padding-top:0;border-top:0}
-.digest .rq-body .decide label{display:block;margin:0;padding:0;line-height:0}
-.digest .decide .decide-buttons{display:contents}
-.digest .decide input{display:block;width:100%;min-height:36px;height:36px;padding:0 12px;border-radius:6px;font-size:13.5px}
-.digest .rq-body label{margin-top:6px;font-size:12px}
-.digest .own-note{margin:6px 0 0;font-size:12px}
-.digest .decide-buttons{margin-top:6px}
+:is(.digest,.rq-slim) .decide{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6px;margin-top:8px;padding-top:0;border-top:0}
+:is(.digest,.rq-slim) .rq-body .decide label{display:block;margin:0;padding:0;line-height:0}
+:is(.digest,.rq-slim) .decide .decide-buttons{display:contents}
+:is(.digest,.rq-slim) .decide input{display:block;width:100%;min-height:36px;height:36px;padding:0 12px;border-radius:6px;font-size:13.5px}
+:is(.digest,.rq-slim) .rq-body label{margin-top:6px;font-size:12px}
+:is(.digest,.rq-slim) .decide-buttons{margin-top:6px}
 /* Small pills: 34 px to the eye, 44 px to the finger (the transparent border is part of the tap area). */
-.digest .rq-body .decide-buttons button{flex:none;min-height:44px;padding:0 6px;border:4px solid transparent;background-clip:padding-box;border-radius:10px;font-size:12.5px;font-weight:700;letter-spacing:.01em}
-.digest .rq-body .decide-buttons button.secondary{background:var(--surface);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
-@media(hover:hover){.digest .rq-body .decide-buttons button.secondary:hover:not(:disabled){background:var(--hover);color:var(--ink)}}
-.digest .rq-body .decide-buttons button:active:not(:disabled){transform:scale(.96)}
-.digest .days{margin-top:6px}
-.digest .days li{min-height:40px;padding:0 0 0 10px}
-.digest .field-rq .info{margin:6px 0 0;font-size:11.5px}
+:is(.digest,.rq-slim) .rq-body .decide-buttons button{flex:none;min-height:44px;padding:0 6px;border:4px solid transparent;background-clip:padding-box;border-radius:10px;font-size:12.5px;font-weight:700;letter-spacing:.01em}
+:is(.digest,.rq-slim) .rq-body .decide-buttons button.secondary{background:var(--surface);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+@media(hover:hover){:is(.digest,.rq-slim) .rq-body .decide-buttons button.secondary:hover:not(:disabled){background:var(--hover);color:var(--ink)}}
+:is(.digest,.rq-slim) .rq-body .decide-buttons button:active:not(:disabled){transform:scale(.96)}
+:is(.digest,.rq-slim) .days{margin-top:6px}
+:is(.digest,.rq-slim) .days li{min-height:40px;padding:0 0 0 10px}
+:is(.digest,.rq-slim) .field-rq .info{margin:6px 0 0;font-size:11.5px}
+/* Leave: the apply calendar (green paid, orange unpaid), the days of a mixed request, and Roll back. */
+.lv-paid{--m:var(--wfh-second)}.lv-unpaid{--m:var(--wfh-full)}
+.leave-form.leave-form{gap:10px;padding:12px}
+.leave-form .segmented{padding:3px;border-radius:10px}
+.leave-form .segmented button{min-height:34px;font-size:13px}
+.leave-form .cal{padding:2px 6px 6px;border-radius:12px}
+.leave-form .cal-head{font-size:13.5px}
+.leave-form .cal-grid b{padding:0 0 2px}
+.leave-form .cal-grid button{height:38px;font-size:13px;border-radius:10px}
+.leave-form label{font-size:12.5px}
+.leave-form textarea{padding:8px 12px;font-size:14px}
+:is(.leave-form,.rq-slim) .form-error{margin:0 0 8px;font-size:12.5px}
+.leave-form>button:last-of-type{min-height:44px;padding:8px 18px;font-size:14px}
+.lv-sum{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px;font-size:12.5px;color:#5e5a54}
+.lv-days{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px;padding:0;list-style:none}
+.lv-days li{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:11.5px;font-weight:600;color:var(--ink)}
+.lv-days i{width:6px;height:6px;border-radius:50%;background:var(--m)}
+.undo{display:flex;align-items:center;justify-content:flex-end;gap:2px;margin-top:4px;font-size:12.5px;color:#5e5a54}
+.undo span{margin-right:auto}
+.rq-body .undo button{min-height:44px;padding:0 12px;border:5px solid transparent;background-clip:padding-box;border-radius:11px;font-size:12.5px}
+.rq-body .undo button.secondary{box-shadow:inset 0 0 0 1px var(--line);color:#5e5a54}
+.status.cancelled{background:#ece5df;color:var(--muted)}
 .place{border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
 .place-head{all:unset;display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:56px;padding:12px;cursor:pointer}
 .place-head:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}

@@ -1,6 +1,7 @@
 'use client'
 // PURPOSE: Let a signed-in employee apply for leave under the policy (paid, unpaid, short leave, optional holiday; full or half days)
-// and see their requests; LeaveRequests also serves Admin for decisions. Multi-day leave without pay arrives as one batch (one card, one decision);
+// and see their requests or roll back a pending one; LeaveRequests also serves the reporting manager (Admin Home, or "Team requests" here).
+// Paid and unpaid days are picked on one calendar, each with its own type and length, and arrive as one batch (one card, one decision);
 // an optional attachment (pdf/jpg/png, 5 MB) goes to Storage through a signed URL after the request is created.
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -9,11 +10,16 @@ import { dayLabel } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
 import { FieldTag, useFieldMarks } from '../field/marks'
+import { DayPicker } from '../field/DayPicker'
+import '../field/field.css'
 
 type Balance={month:string,credit:number,available:number,reserved:number,used:number,shortHoursLeft:number,optionalHolidayLeft:number,optionalHolidayFrom:string|null}
 type LeaveType='PAID'|'UNPAID'|'OPTIONAL'|'SHORT'
 type Portion='FULL'|'FIRST_HALF'|'SECOND_HALF'
-export type LeaveRequest={id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,portion:Portion,shortHours:number|null,status:'PENDING'|'APPROVED'|'REJECTED',note:string,decisionReason:string,createdAt:string,canDecide:boolean,canOverride:boolean,batchId:string|null,shortStart:string|null,hasAttachment:boolean}
+type Calendar={days:{date:string,state:'open'|'off'|'holiday'|'requested'}[],paidLeft:Record<string,number>}
+/** What a tap on the calendar gives a day: its type and its length. */
+type Mode=`${'PAID'|'UNPAID'}:${Portion}`
+export type LeaveRequest={id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,portion:Portion,shortHours:number|null,status:'PENDING'|'APPROVED'|'REJECTED'|'CANCELLED',note:string,decisionReason:string,createdAt:string,canDecide:boolean,canOverride:boolean,batchId:string|null,shortStart:string|null,hasAttachment:boolean}
 const labels:Record<string,string>={
   date_out_of_window:'Pick a date from the 1st of last month up to 60 days ahead.',
   admin_only:'Only an administrator can apply for someone else.',
@@ -27,7 +33,8 @@ const labels:Record<string,string>={
   invalid_file:'Attach a PDF, JPG or PNG up to 5 MB.',
   storage_unavailable:'File storage is not available right now. Try again later.',
   not_scheduled_work_date:'That day is already off (Sunday or a holiday). Pick a working day.',
-  no_paid_day_available:'Not enough paid leave left this month for that.',
+  no_paid_day_available:'Not enough paid leave left in that month.',
+  invalid_days:'Pick the days on the calendar first.',
   paid_leave_available:'Use your paid leave first. Leave without pay is only for after it is used.',
   short_leave_limit:'That would go over the 8 hours of short leave this month.',
   invalid_short_hours:'Short leave is half an hour to 3 hours, in half-hour steps.',
@@ -40,11 +47,12 @@ const labels:Record<string,string>={
   reason_required:'Enter a reason for this decision.',
   self_decision_forbidden:'You cannot decide your own request.',
   manager_cannot_override:'Only HR or an administrator can override a decision.',
-  already_decided:'This request has already been decided. Pull down to see it.',
+  already_decided:'This request was already decided, so it cannot be changed here. The list now shows its latest status.',
+  request_cancelled:'This request was already rolled back. The list now shows its latest status.',
   access_denied:'You do not have access to this request.',
   sign_in_required:'Sign in to continue.',
 }
-const statusText={PENDING:'Pending',APPROVED:'Approved',REJECTED:'Rejected'}
+const statusText={PENDING:'Pending',APPROVED:'Approved',REJECTED:'Rejected',CANCELLED:'Rolled back'}
 const typeText:Record<LeaveType,string>={PAID:'Paid leave',UNPAID:'Leave without pay',OPTIONAL:'Optional holiday',SHORT:'Short leave'}
 const portionText:Record<Portion,string>={FULL:'',FIRST_HALF:' · first half',SECOND_HALF:' · second half'}
 const addHours=(t:string,h:number)=>{const [a,b]=t.split(':').map(Number),m=Math.min(a*60+b+h*60,1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
@@ -97,7 +105,17 @@ function TimePick({label,value,options,disabled,onPick}:{label:string,value:stri
 }
 const MAX_FILE=5*1024*1024
 const dayOf=(d:string)=>dayLabel.format(new Date(d+'T12:00:00+05:30'))
-const tagText=(r:LeaveRequest)=>(r.leaveType==='SHORT'?`Short · ${r.shortHours} h`:({PAID:'Paid',UNPAID:'Unpaid',OPTIONAL:'Optional'} as const)[r.leaveType])+({FULL:'',FIRST_HALF:' · 1st half',SECOND_HALF:' · 2nd half'} as const)[r.portion]
+const tagText=(r:LeaveRequest)=>(r.leaveType==='SHORT'?`Short · ${r.shortHours} h`:({PAID:'Paid',UNPAID:'Unpaid',OPTIONAL:'Optional'} as const)[r.leaveType])+HALF[r.portion]
+const units=(p:Portion)=>p==='FULL'?1:0.5
+/** "1 paid · 3.5 unpaid" for days of more than one type or length. */
+const split=(days:{leaveType:string,portion:Portion}[])=>(['PAID','UNPAID'] as const).map(t=>[days.reduce((n,d)=>d.leaveType===t?n+units(d.portion):n,0),t.toLowerCase()] as const).filter(x=>x[0]>0).map(x=>x.join(' ')).join(' · ')
+const mixed=(g:LeaveRequest[])=>g.some(r=>r.leaveType!==g[0].leaveType||r.portion!==g[0].portion)
+/** Days missing in the middle (a Sunday between two days does not count): the first and last date alone would mislead. */
+const gaps=(g:LeaveRequest[])=>g.some((r,i)=>{if (!i) return false;const from=Date.parse(g[i-1].workDate),n=(Date.parse(r.workDate)-from)/864e5;return n>2||(n===2&&new Date(from+864e5).getUTCDay()!==0)})
+const HALF:Record<Portion,string>={FULL:'',FIRST_HALF:' · 1st half',SECOND_HALF:' · 2nd half'}
+const look=(m:Mode)=>{const [type,portion]=m.split(':') as ['PAID'|'UNPAID',Portion]
+  return {cls:'lv-'+type.toLowerCase(),label:{FULL:'F',FIRST_HALF:'1H',SECOND_HALF:'2H'}[portion],name:(type==='PAID'?'Paid':'Unpaid')+HALF[portion]}}
+const monthText=(m:string)=>new Intl.DateTimeFormat('en-IN',{month:'long',timeZone:'UTC'}).format(new Date(m+'-01T00:00:00Z'))
 const appliedAt=new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})
 const done=['Request submitted for approval.','Decision recorded.']
 // Through the shared api(): reads are remembered and dropped on a leave signal or any write. Errors keep their code as the message.
@@ -112,9 +130,10 @@ function Message({message}:{message:string}) {
   return friendly?<p role="status" className={done.includes(message)?'notice':'form-error'}>{friendly}</p>:null
 }
 
-/** Own requests (`mine`), or requests this reader may decide (Admin). `refresh` reloads when it changes. */
+/** Own requests (`mine`), or those of the people who report to this reader. With a `title` the second kind hides while empty. `refresh` reloads when it changes. */
 export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,title?:string,refresh?:number,onLoaded?:(requests:LeaveRequest[])=>void}) {
-  const {token}=useAuth()
+  const {token,me}=useAuth()
+  const [undo,setUndo]=useState('')
   const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
   const [reasons,setReasons]=useState<Record<string,string>>({})
   const {marks,halves}=useFieldMarks(ist(0),ist(60),!mine)
@@ -132,16 +151,17 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
       .catch(e=>{if (!controller.signal.aborted) setMessage(e instanceof Error?e.message:'service_unavailable')})
     return ()=>controller.abort()
   },[token,reload,refresh])
-  async function decide(id:string,decision:'APPROVE'|'REJECT') {
+  // The server checks the current status, so a screen left open can fail here; either way the list is read again.
+  async function send(path:string,body:object,ok:string) {
     if (!token || busy) return
     setBusy(true)
     try {
-      await call('/api/leave/requests/'+id+'/decision',token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision,reason:reasons[id]??''})})
-      toast('Decision recorded.');setMessage('');setReload(x=>x+1)
-    } catch(e) {setMessage(e instanceof Error?e.message:'service_unavailable')} finally {setBusy(false)}
+      await call('/api/leave/requests/'+path,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      toast(ok);setMessage('')
+    } catch(e) {setMessage(e instanceof Error?e.message:'service_unavailable')} finally {setUndo('');setReload(x=>x+1);setBusy(false)}
   }
-  // Admin lists everything it can see, own requests included (read-only: nobody decides their own leave).
-  const rows=(requests??[]).filter(r=>!mine||!(r.canDecide||r.canOverride))
+  const decide=(id:string,decision:'APPROVE'|'REJECT')=>send(id+'/decision',{decision,reason:reasons[id]??''},'Decision recorded.')
+  const rows=(requests??[]).filter(r=>!!me&&(r.employeeId===me.employeeId)===mine)
     .sort((a,b)=>Number(b.status==='PENDING')-Number(a.status==='PENDING'))
   // One card per batch (rows sharing a batchId); a row without one stands alone. Decisions use the first row's id.
   const batches=new Map<string,LeaveRequest[]>()
@@ -158,29 +178,33 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
       if (tab) tab.location.href=url; else toast('Allow pop-ups to view the attachment.')
     } catch(e) {tab?.close();setMessage(e instanceof Error?e.message:'service_unavailable')}
   }
-  return <>
-    <Message message={message}/>
+  if (!mine&&title&&!rows.length) return null
+  return <div className={'rq-slim'+(mine?' mine':'')}>
     <div className={title?'section-head':'leave-tools'}>{title&&<h2>{title}</h2>}<button type="button" className="hide" aria-pressed={history} onClick={()=>setHistory(h=>!h)}><Icon name="history" size={14}/> {history?'Back to open':'History'}</button></div>
-    {requests===null?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((group,index)=>{const request=group[0],last=group[group.length-1];return <li key={request.batchId??request.id} className="rq" style={{'--i':index} as CSSProperties}>
+    <Message message={message}/>
+    {requests===null||!me?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((group,index)=>{const request=group[0],last=group[group.length-1];return <li key={request.batchId??request.id} className="rq" style={{'--i':index} as CSSProperties}>
       <div className="rq-head">
         <span className="tile"><Icon name="leave" size={18}/></span>
         {/* A reviewer reads: who and when they applied, then what they ask for (days and type), then why. */}
-        {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=kindText(request)+(group.length>1?` · ${group.length} working days`:'')
+        {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=(mixed(group)?split(group)+' days':kindText(request))+(group.length>1?` · ${group.length} working days`:'')
           if(mine) return <span className="who"><b>{dates}</b><small>{kind}</small></span>
           // Left: name, and the days asked for under it. Right: the type. When they applied goes under the reason.
           const extra=request.leaveType==='SHORT'?(request.shortStart&&request.shortHours?` · ${request.shortStart}–${addHours(request.shortStart,request.shortHours)}`:''):group.length>1?` · ${group.length} working days`:''
           return <><span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b>
               <small className="asked wrap">{dates}{extra}</small></span>
-            <span className="rq-meta"><span className={'kind '+request.leaveType.toLowerCase()}>{tagText(request)}</span></span></>})()}
+            <span className="rq-meta"><span className={'kind '+(mixed(group)?'':request.leaveType.toLowerCase())}>{mixed(group)?split(group):tagText(request)}</span></span></>})()}
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
       </div>
       <div className="rq-body">
+      {group.length>1&&(mixed(group)||gaps(group))&&<ul className="lv-days" aria-label="Days">{group.map(r=><li key={r.id} className={'lv-'+r.leaveType.toLowerCase()}><i/>{dayOf(r.workDate)}{HALF[r.portion]}</li>)}</ul>}
       {request.hasAttachment&&<button type="button" className="secondary" onClick={()=>void view(request.id)}>View attachment</button>}
       {request.note && <p className="leave-note"><b>Reason</b>{request.note}</p>}
       {!mine&&(()=>{const old=request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*864e5
         return <p className={'applied-on'+(old?' old':'')}>Applied on {appliedAt.format(new Date(request.createdAt))}{old&&' · waiting over 2 days'}</p>})()}
       {request.decisionReason && <p className={'leave-note '+request.status.toLowerCase()}><b>{request.status==='REJECTED'?'Rejection reason':'Decision note'}</b>{request.decisionReason}</p>}
-      {!mine&&!(request.canDecide||request.canOverride)&&<p className="muted small own-note">Your request · needs another HR or admin to decide</p>}
+      {mine&&request.status==='PENDING'&&<div className="undo">{undo===request.id
+        ?<><span>Roll back this request?</span><button type="button" disabled={busy} onClick={()=>void send(request.id+'/cancel',{},'Request rolled back.')}>Yes, roll back</button><button type="button" className="secondary" disabled={busy} onClick={()=>setUndo('')}>Keep</button></>
+        :<button type="button" className="secondary" onClick={()=>setUndo(request.id)}>Roll back</button>}</div>}
       {(request.canDecide||request.canOverride)&&!mine&&(()=>{
         // Rejections and HR overrides must carry a message; a manager approving a pending request need not.
         const reason=(reasons[request.id]??'').trim()
@@ -191,12 +215,12 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         </div>
       })()}
       </div>
-    </li>})}</ul>:<p className="muted">{history?'Nothing decided yet.':mine?'No open leave requests.':'No leave requests to handle.'}</p>}
-  </>
+    </li>})}</ul>:<p className="muted">{history?'Nothing decided yet.':mine?'No open leave requests.':'No leave requests from your team.'}</p>}
+  </div>
 }
 
 function Portal() {
-  const {token}=useAuth()
+  const {token,operator}=useAuth()
   const router=useRouter()
   const params=useSearchParams(), forId=params.get('for')
   const [forName,setForName]=useState('')
@@ -208,6 +232,9 @@ function Portal() {
   // ?date= comes from History's Breakdown ("Apply leave" on an absent day).
   const [workDate,setWorkDate]=useState(()=>/^\d{4}-\d{2}-\d{2}$/.test(params.get('date')??'')?params.get('date')!:'')
   const [note,setNote]=useState('')
+  // Paid and unpaid leave: every tapped day keeps the type and length chosen at that moment.
+  const [picks,setPicks]=useState<Record<string,Mode>>(()=>workDate&&(leaveType==='PAID'||leaveType==='UNPAID')?{[workDate]:`${leaveType}:${portion}`}:{})
+  const [calendar,setCalendar]=useState<Calendar>()
   const [balance,setBalance]=useState<Balance>()
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
@@ -219,8 +246,14 @@ function Portal() {
   useEffect(()=>{
     if (!token) return
     const controller=new AbortController()
-    call<{balance:Balance}>('/api/leave/balance'+(forId?'?employeeId='+encodeURIComponent(forId):''),token,{signal:controller.signal})
-      .then(a=>{if (!controller.signal.aborted) setBalance(a.balance)})
+    call<{balance:Balance,calendar:Calendar}>('/api/leave/balance'+(forId?'?employeeId='+encodeURIComponent(forId):''),token,{signal:controller.signal})
+      .then(a=>{
+        if (controller.signal.aborted) return
+        setBalance(a.balance);setCalendar(a.calendar)
+        // Drop days that cannot be requested any more (a link from History, or a request made elsewhere).
+        const open=new Set(a.calendar.days.filter(d=>d.state==='open').map(d=>d.date))
+        setPicks(p=>Object.fromEntries(Object.entries(p).filter(([d])=>open.has(d))))
+      })
       .catch(e=>{if (!controller.signal.aborted) setMessage(e instanceof Error?e.message:'service_unavailable')})
     return ()=>controller.abort()
   },[token,reload,live,forId])
@@ -229,12 +262,18 @@ function Portal() {
     api<{displayName:string}>('/api/employees-admin/'+encodeURIComponent(forId),token).then(e=>setForName(e.displayName)).catch(()=>setForName(''))
   },[token,forId])
   // No paid leave left: default to leave without pay so the form stays usable.
-  useEffect(()=>{if (balance?.available===0 && leaveType==='PAID') setLeaveType('UNPAID')},[balance?.available])
-  const [toDate,setToDate]=useState('')
+  useEffect(()=>{if (balance?.available===0 && leaveType==='PAID' && !picked.length) setLeaveType('UNPAID')},[balance?.available])
   const [shortStart,setShortStart]=useState('')
   const [file,setFile]=useState<File|null>(null)
-  // A half day is always one date: picking a half hides To date and ignores any range.
-  const range=leaveType==='UNPAID'&&portion==='FULL'&&toDate!==''&&toDate!==workDate
+  const onCalendar=leaveType==='PAID'||leaveType==='UNPAID'
+  const picked=Object.keys(picks).sort(), days=picked.map(date=>{const [type,part]=picks[date]!.split(':') as [LeaveType,Portion];return {date,leaveType:type,portion:part}})
+  const between=picked.length>1?(calendar?.days??[]).filter(d=>d.state==='open'&&d.date>picked[0]!&&d.date<picked.at(-1)!&&!picks[d.date]).map(d=>d.date):[]
+  // The same rules the server applies, said before sending: each month has its own paid day, and unpaid comes after it.
+  const problem=!onCalendar||!calendar?'':picked.length>31?'At most 31 days in one request.':[...new Set(picked.map(d=>d.slice(0,7)))].map(m=>{
+    const inMonth=days.filter(d=>d.date.startsWith(m)), left=calendar.paidLeft[m]??0, paid=inMonth.reduce((n,d)=>d.leaveType==='PAID'?n+units(d.portion):n,0)
+    if (paid>left) return left?`${monthText(m)} has ${left} paid day left. Mark the other days Unpaid.`:`No paid day left in ${monthText(m)}. Mark those days Unpaid.`
+    return left>paid&&inMonth.some(d=>d.leaveType==='UNPAID')?`Use your paid day in ${monthText(m)} first: mark ${left-paid===1?'one day':'a half day'} as Paid.`:''
+  }).find(Boolean)??''
   const paidLeft=balance?.available??0, hoursLeft=balance?.shortHoursLeft??0
   // Custom length is Until - From; a preset chip is its own length.
   const hours=shortStart&&shortEnd?(toMinutes(shortEnd)-toMinutes(shortStart))/60:0
@@ -247,7 +286,7 @@ function Portal() {
     setBusy(true)
     const form=event.currentTarget as HTMLFormElement
     try {
-      const body={workDate,note:forId?'':note,leaveType,...(forId?{forEmployeeId:forId,reason}:{}),...(leaveType==='SHORT'?{shortHours:hours,shortStart}:leaveType==='OPTIONAL'?{}:{portion:range?'FULL':portion}),...(range?{toDate}:{})}
+      const body={note:forId?'':note,...(forId?{forEmployeeId:forId,reason}:{}),...(onCalendar?{days}:{workDate,leaveType}),...(leaveType==='SHORT'?{shortHours:hours,shortStart}:{})}
       const created=await call<{id:string}>('/api/leave/requests',token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
       let upFailed=false
       if (file) try {
@@ -256,7 +295,7 @@ function Portal() {
         if (!put.ok) throw Error('upload_failed')
         await call('/api/leave/requests/'+created.id+'/attachment/confirm',token,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
       } catch { upFailed=true }
-      setWorkDate('');setToDate('');setShortStart('');setShortEnd('');setNote('');setReason('');setFile(null);form.reset()
+      setPicks({});setWorkDate('');setShortStart('');setShortEnd('');setNote('');setReason('');setFile(null);form.reset()
       toast(upFailed?'Leave requested, but the attachment could not be uploaded.':forId?'Leave recorded.':'Request submitted for approval.');setMessage('');setReload(x=>x+1)
       if (forId) router.push('/admin/employee?id='+encodeURIComponent(forId))
     } catch(e) {setMessage(e instanceof Error?e.message:'service_unavailable')} finally {setBusy(false)}
@@ -268,10 +307,10 @@ function Portal() {
     <form onSubmit={apply} className="card leave-form">
       {(()=>{
         const types:[LeaveType,string,boolean,string][]=[
-          ['PAID','Paid',paidLeft===0,balance?`${paidLeft} of ${balance.credit} paid ${balance.credit===1?'day':'days'} left this month`:''],
+          ['PAID','Paid',!!calendar&&Object.values(calendar.paidLeft).every(n=>n===0),balance?`${paidLeft} of ${balance.credit} paid ${balance.credit===1?'day':'days'} left this month`:''],
           ['SHORT','Short',(balance?.shortHoursLeft??0)<0.5,balance?`${balance.shortHoursLeft} of 8 h short leave left this month`:''],
           ['OPTIONAL','Optional',(balance?.optionalHolidayLeft??0)<1||(!forId&&!!balance?.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)),!balance?'':balance.optionalHolidayLeft<1?'Optional holiday used this year':balance.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)?`Optional holiday from ${dayOf(balance.optionalHolidayFrom)}`:'1 optional holiday a year'],
-          ['UNPAID','Unpaid',paidLeft>0,'Without pay, any length'],
+          ['UNPAID','Unpaid',false,'Without pay, once the month’s paid day is used'],
         ]
         return <div>
           <div className="segmented four" role="radiogroup" aria-label="Leave type">
@@ -280,7 +319,7 @@ function Portal() {
           <p className="muted small type-left">{types.find(t=>t[0]===leaveType)?.[3]}</p>
         </div>
       })()}
-      {(leaveType==='PAID'||leaveType==='UNPAID')&&!range&&<div className="segmented" role="radiogroup" aria-label="Length">
+      {onCalendar&&<div className="segmented" role="radiogroup" aria-label="Length">
         {([['FULL','Full day'],['FIRST_HALF','1st half'],['SECOND_HALF','2nd half']] as [Portion,string][]).map(([p,t])=><button type="button" key={p} role="radio" aria-checked={portion===p} className={portion===p?'on':undefined} onClick={()=>setPortion(p)}>{t}</button>)}
       </div>}
       {leaveType==='SHORT'&&<>
@@ -290,17 +329,22 @@ function Portal() {
         </div>
         {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
       </>}
-      <label>{leaveType==='UNPAID'&&portion==='FULL'?'From date':'Date'}<input type="date" required min={forId?undefined:lastMonthFirst()} max={forId?undefined:ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>
-      {leaveType==='UNPAID'&&portion==='FULL'&&<label>To date (optional)<input type="date" min={workDate||(forId?undefined:lastMonthFirst())} max={forId?undefined:ist(60)} value={toDate} onChange={e=>setToDate(e.target.value)}/></label>}
+      {onCalendar?<>
+        {calendar?<DayPicker days={calendar.days} picked={picks} mode={`${leaveType as 'PAID'|'UNPAID'}:${portion}`} look={look} today={ist(0)} start={workDate||undefined} onChange={setPicks}/>:<p className="muted">Loading…</p>}
+        <div className="lv-sum"><span>{picked.length?`${picked.length} ${picked.length===1?'day':'days'} · ${split(days)}`:'Tap the days you need, each as Paid, Unpaid or half.'}</span>
+          {between.length>0&&<button type="button" className="hide" onClick={()=>setPicks(p=>({...p,...Object.fromEntries(between.map(d=>[d,`${leaveType}:${portion}` as Mode]))}))}><Icon name="plus" size={14}/> Fill between</button>}</div>
+        {problem&&<p role="status" className="form-error">{problem}</p>}
+      </>:<label>Date<input type="date" required min={forId?undefined:lastMonthFirst()} max={forId?undefined:ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>}
       {forId?<label>Reason<textarea required maxLength={500} rows={2} placeholder="Why you are applying for them" value={reason} onChange={e=>setReason(e.target.value)}/></label>
         :<label>Reason<textarea required maxLength={1000} rows={2} placeholder="e.g. Family function" value={note} onChange={e=>setNote(e.target.value)}/></label>}
       <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
-      <button disabled={busy||customBad||(leaveType==='PAID'&&paidLeft===0)}>{busy?'Submitting…':`Apply for ${typeText[leaveType].toLowerCase()}`}</button>
+      <button disabled={busy||customBad||(onCalendar&&(!picked.length||!!problem))}>{busy?'Submitting…':onCalendar?picked.length>1?`Apply for ${picked.length} days`:'Apply for leave':`Apply for ${typeText[leaveType].toLowerCase()}`}</button>
       <Message message={message}/>
     </form>
     <p className="muted small">One paid day a month; unused paid leave is encashed, not carried forward.</p>
 
-    {!forId&&<LeaveRequests mine title="My requests" refresh={reload}/>}
+    {!forId&&!operator&&<LeaveRequests mine={false} title="Team requests"/>}
+    {!forId&&<LeaveRequests mine title="My requests" refresh={reload} onLoaded={()=>setLive(n=>n+1)}/>}
   </section>
 }
 export function LeavePortal() { return <Suspense fallback={<p className="muted">Loading…</p>}><Portal/></Suspense> }

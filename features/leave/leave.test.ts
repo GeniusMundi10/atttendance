@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { AccessDeniedError, AccessMfaRequiredError, resolveAuthenticatedSubject } from '../access/access.ts'
-import { applyForPaidLeave, attachmentDownloadUrl, attachmentUploadUrl, confirmAttachment, decidePaidLeave, getLeaveBalance, LeaveError, listLeaveRequests } from './leave.ts'
+import { applyForPaidLeave, attachmentDownloadUrl, attachmentUploadUrl, cancelLeave, confirmAttachment, decidePaidLeave, getLeaveBalance, leaveCalendar, LeaveError, listLeaveRequests } from './leave.ts'
 
 test('monthly paid day is reserved once and only scoped actors decide it',{
   skip: !process.env.LEAVE_TEST_DATABASE_URL && 'Set LEAVE_TEST_DATABASE_URL for PostgreSQL test',
@@ -24,7 +24,7 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const scheduleSql=await readFile(fileURLToPath(new URL('../schedule/migrations/001_schedule.sql',import.meta.url)),'utf8')
     const leaveTypeSql=await readFile(fileURLToPath(new URL('./migrations/002_leave_type.sql',import.meta.url)),'utf8')
     await a.query(accessSql);await a.query(leaveSql);await a.query(leaveTypeSql);await a.query(scheduleSql)
-    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)
     const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID(),admin=randomUUID()
@@ -95,8 +95,14 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
       month:today.slice(0,7),credit:1,available:0,reserved:0,used:1,shortHoursLeft:8,optionalHolidayLeft:1,optionalHolidayFrom:null})
     await assert.rejects(tx(a,()=>decidePaidLeave(a,managerActor,{id,decision:'REJECT',reason:'Late'})),
       (error:unknown)=>error instanceof LeaveError && error.code==='manager_cannot_override')
-    await assert.rejects(tx(a,()=>decidePaidLeave(a,adminActor,{id,decision:'REJECT'})),
-      (error:unknown)=>error instanceof LeaveError && error.code==='reason_required')
+    // Only the reporting manager: an Admin or HR who is not theirs neither sees nor decides it, until they become the manager.
+    for (const other of [adminActor,hrActor]) {
+      assert.ok(!(await listLeaveRequests(a,other)).some(r=>r.id===id))
+      await assert.rejects(tx(a,()=>decidePaidLeave(a,other,{id,decision:'REJECT',reason:'Not mine'})),AccessDeniedError)
+    }
+    await a.query('UPDATE access_manager_reports SET active=false WHERE report_id=$1',[employee])
+    await a.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)',[hr,employee])
+    assert.ok(!(await listLeaveRequests(a,managerActor)).some(r=>r.id===id))
     await assert.rejects(tx(a,()=>decidePaidLeave(a,hrActor,{id,decision:'REJECT'})),
       (error:unknown)=>error instanceof LeaveError && error.code==='reason_required')
     await tx(a,()=>decidePaidLeave(a,hrActor,{id,decision:'REJECT',reason:'Schedule correction'}))
@@ -120,7 +126,7 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
       assert.equal(before.available,0)
       const unpaid=await tx(a,()=>applyForPaidLeave(a,employeeActor,{workDate:later,note:'Travel',leaveType:'UNPAID'}))
       assert.equal((await listLeaveRequests(a,employeeActor)).find(r=>r.id===unpaid.id)?.leaveType,'UNPAID')
-      await tx(a,()=>decidePaidLeave(a,managerActor,{id:unpaid.id,decision:'APPROVE'}))
+      await tx(a,()=>decidePaidLeave(a,hrActor,{id:unpaid.id,decision:'APPROVE',reason:'ok'}))
       assert.deepEqual(await getLeaveBalance(a,employeeActor),before)
     }
 
@@ -191,7 +197,7 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await a.query(`CREATE SCHEMA "${schema}"`)
     await a.query(`SET search_path TO "${schema}"`)
     for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
-      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
+      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
       await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const add=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
@@ -356,5 +362,100 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await a.query('RESET search_path').catch(()=>{})
     await a.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
     await a.end()
+  }
+})
+
+test('picked days, roll back while pending, and the default manager',{
+  skip: !process.env.LEAVE_TEST_DATABASE_URL && 'Set LEAVE_TEST_DATABASE_URL for PostgreSQL test',
+},async ()=>{
+  const pg=await import('pg')
+  const schema='leave_pick_'+randomUUID().replaceAll('-','')
+  const clients=[0,1].map(()=>new pg.default.Client({connectionString:process.env.LEAVE_TEST_DATABASE_URL}))
+  const [a,b]=clients as [InstanceType<typeof pg.default.Client>,InstanceType<typeof pg.default.Client>]
+  await Promise.all(clients.map(c=>c.connect()))
+  try {
+    await a.query(`CREATE SCHEMA "${schema}"`)
+    for (const c of clients) await c.query(`SET search_path TO "${schema}"`)
+    for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
+      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
+      await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    const person=async(name:string,role?:'ADMIN')=>{
+      const id=randomUUID()
+      await a.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)',[id,name])
+      await a.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)',['issuer',id,id])
+      if (role) await a.query('INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,$2)',[id,role])
+      return {id,actor:await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:id,aal:'aal1'})}
+    }
+    async function tx<T>(work:()=>Promise<T>,c=a):Promise<T> {
+      await c.query('BEGIN')
+      try {const r=await work();await c.query('COMMIT');return r}
+      catch(error) {await c.query('ROLLBACK');throw error}
+    }
+    const code=(c:string)=>(error:unknown)=>error instanceof LeaveError && error.code===c
+    const emp=await person('Emp'), boss=await person('Boss','ADMIN'), admin=await person('Admin','ADMIN'), lead=await person('Lead')
+
+    // Next month: always inside the window, with a full paid day, whatever today is.
+    const calendar=await leaveCalendar(a,emp.actor)
+    const next=Object.keys(calendar.paidLeft)[2]!
+    const free=calendar.days.filter(d=>d.date.startsWith(next)&&d.state==='open').map(d=>d.date)
+    const [d1,d2,d3,d4]=free as [string,string,string,string]
+    assert.equal(calendar.paidLeft[next],1)
+    assert.ok(calendar.days.some(d=>d.state==='off'))
+    const day=(date:string,leaveType:string,portion='FULL')=>({date,leaveType,portion})
+    const pick=(days:unknown)=>tx(()=>applyForPaidLeave(a,emp.actor,{days,note:'Trip'}))
+    await assert.rejects(pick([]),code('invalid_days'))
+    await assert.rejects(pick([day(d1,'PAID'),day(d1,'UNPAID')]),code('invalid_days'))
+    await assert.rejects(pick([day(d1,'SHORT')]),code('invalid_leave_type'))
+    await assert.rejects(pick([day(d1,'PAID'),day(d2,'PAID')]),code('no_paid_day_available'))
+    await assert.rejects(pick([day(d1,'UNPAID'),day(d2,'UNPAID')]),code('paid_leave_available'))
+    await assert.rejects(pick([day(d1,'PAID','FIRST_HALF'),day(d2,'UNPAID')]),code('paid_leave_available'))
+    await assert.rejects(pick([day(calendar.days.find(d=>d.state==='off'&&d.date.startsWith(next))!.date,'PAID')]),code('not_scheduled_work_date'))
+    const left=async()=>(await leaveCalendar(a,emp.actor)).paidLeft[next]
+    assert.equal(await left(),1)  // refused requests hold nothing
+    // Paid first, then unpaid, days apart, one with a half: one batch.
+    const made=await pick([day(d4,'UNPAID','SECOND_HALF'),day(d1,'PAID'),day(d3,'UNPAID')])
+    assert.deepEqual(made.days,[d1,d3,d4])
+    const mine=async()=>(await listLeaveRequests(a,emp.actor)).filter(r=>r.batchId===made.batchId).sort((x,y)=>x.workDate.localeCompare(y.workDate))
+    assert.deepEqual((await mine()).map(r=>[r.workDate,r.leaveType,r.portion]),[[d1,'PAID','FULL'],[d3,'UNPAID','FULL'],[d4,'UNPAID','SECOND_HALF']])
+    assert.equal(await left(),0)
+    assert.equal((await leaveCalendar(a,emp.actor)).days.find(d=>d.date===d3)?.state,'requested')
+
+    // Nobody set and no default: any Admin of the company. With a default manager: only them. With a manager set: only that one.
+    const sees=async(p:typeof emp)=>(await listLeaveRequests(a,p.actor)).some(r=>r.batchId===made.batchId)
+    assert.deepEqual([await sees(boss),await sees(admin),await sees(lead)],[true,true,false])
+    await a.query("UPDATE access_companies SET default_manager_id=$1 WHERE code='ELT'",[boss.id])
+    assert.deepEqual([await sees(boss),await sees(admin),await sees(lead)],[true,false,false])
+    await a.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)',[lead.id,emp.id])
+    assert.deepEqual([await sees(boss),await sees(admin),await sees(lead)],[false,false,true])
+    // A manager who left does not hold requests up; the default manager's own requests go to the other Admins.
+    await a.query('UPDATE access_employees SET active=false WHERE id=$1',[lead.id])
+    assert.equal(await sees(boss),true)
+    const own=await tx(()=>applyForPaidLeave(a,boss.actor,{days:[day(d1,'PAID')],note:'Mine'}))
+    assert.ok((await listLeaveRequests(a,admin.actor)).some(r=>r.id===own.id&&r.canDecide))
+
+    // Roll back: own and pending only; the whole request goes, the paid day comes back and the dates are free again.
+    await assert.rejects(tx(()=>cancelLeave(a,admin.actor,made.id)),AccessDeniedError)
+    await tx(()=>cancelLeave(a,emp.actor,made.id))
+    assert.ok((await mine()).every(r=>r.status==='CANCELLED'&&!r.canDecide&&!r.canOverride))
+    assert.equal(await left(),1)
+    await assert.rejects(tx(()=>cancelLeave(a,emp.actor,made.id)),code('request_cancelled'))
+    await assert.rejects(tx(()=>decidePaidLeave(a,boss.actor,{id:made.id,decision:'APPROVE',reason:'Late'})),code('request_cancelled'))
+    // Stale screen: approved in the meantime, so the roll back is refused and nothing changes.
+    const again=await pick([day(d1,'PAID')])
+    await tx(()=>decidePaidLeave(a,boss.actor,{id:again.id,decision:'APPROVE',reason:'ok'}))
+    await assert.rejects(tx(()=>cancelLeave(a,emp.actor,again.id)),code('already_decided'))
+    assert.equal((await listLeaveRequests(a,emp.actor)).find(r=>r.id===again.id)?.status,'APPROVED')
+    // Both at once: exactly one wins, and the balance matches the winner.
+    const race=await pick([day(d2,'UNPAID')])
+    const raced=await Promise.allSettled([
+      tx(()=>cancelLeave(a,emp.actor,race.id)),
+      tx(()=>decidePaidLeave(b,boss.actor,{id:race.id,decision:'APPROVE',reason:'ok'}),b)])
+    assert.equal(raced.filter(r=>r.status==='fulfilled').length,1)
+    assert.ok(raced.every(r=>r.status==='fulfilled'||(r.reason instanceof LeaveError&&r.reason.status===409)))
+  } finally {
+    await Promise.all(clients.map(c=>c.query('ROLLBACK').catch(()=>{})))
+    await a.query('RESET search_path').catch(()=>{})
+    await a.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
+    await Promise.all(clients.map(c=>c.end()))
   }
 })

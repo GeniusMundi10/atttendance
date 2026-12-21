@@ -12,6 +12,8 @@ export type WorkType = typeof WORK_TYPES[number]
 export type EmployeeRow = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
   jobTitle: string | null, workType: WorkType, active: boolean, photoUrl: string | null }
 export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null, joinedOn: string | null, managerId: string | null,
+  /** Who handles leave and corrections when no manager is set; null for that person and in a company without a default. */
+  defaultManager: string | null,
   operatorRole: 'HR' | 'ADMIN' | null, faceRegistered: boolean, createdAt: string | null,
   history: { action: string, actorName: string | null, at: string, detail: Record<string, unknown> }[] }
 
@@ -66,11 +68,13 @@ export async function readEmployee(client: QueryClient, actor: Actor, employeeId
 
 async function detailOf(client: QueryClient, employeeId: string): Promise<EmployeeDetail> {
   const row = (await client.query<Row & { whatsapp_number: string | null, birth_date: string | null, joined_on: string | null, email: string | null,
-    created_at: Date | null, operator_role: 'HR' | 'ADMIN' | null, face_registered: boolean, manager_id: string | null }>(
+    created_at: Date | null, operator_role: 'HR' | 'ADMIN' | null, face_registered: boolean, manager_id: string | null, default_manager: string | null }>(
     `SELECT ${COLUMNS}, e.whatsapp_number, to_char(e.birth_date, 'YYYY-MM-DD') AS birth_date, to_char(e.joined_on, 'YYYY-MM-DD') AS joined_on,
             sr.email, sr.created_at,
             (SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active) AS operator_role,
             (SELECT m.manager_id FROM access_manager_reports m WHERE m.report_id = e.id AND m.active ORDER BY m.manager_id LIMIT 1) AS manager_id,
+            (SELECT d.display_name FROM access_companies c JOIN access_employees d ON d.id = c.default_manager_id AND d.active
+              WHERE c.code = e.company AND d.id <> e.id) AS default_manager,
             EXISTS (SELECT 1 FROM kiosk_face_registrations f WHERE f.employee_id = e.id AND f.registered_at IS NOT NULL) AS face_registered
        FROM access_employees e
        LEFT JOIN LATERAL (SELECT s.email, s.created_at FROM access_subject_links l
@@ -83,7 +87,7 @@ async function detailOf(client: QueryClient, employeeId: string): Promise<Employ
        FROM access_employee_audit h LEFT JOIN access_employees a ON a.id = h.actor_employee_id
       WHERE h.employee_id = $1 ORDER BY h.id DESC LIMIT 20`, [employeeId])).rows
   const photo = row.photo_path ? (await signDownloads('profile-photos', [row.photo_path], 3600)).get(row.photo_path) ?? null : null
-  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date, joinedOn: row.joined_on, managerId: row.manager_id,
+  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date, joinedOn: row.joined_on, managerId: row.manager_id, defaultManager: row.default_manager,
     operatorRole: row.operator_role, faceRegistered: row.face_registered, createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
     history: history.map(h => ({ action: h.action, actorName: h.actor_name, at: new Date(h.created_at).toISOString(), detail: h.detail })) }
 }
