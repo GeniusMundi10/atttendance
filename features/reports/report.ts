@@ -8,6 +8,8 @@ import { HttpError } from '../../platform/http.ts'
 
 /** Occasions a month that carry no deduction, and the absent fraction for each one after that (policy). */
 export const FREE_OCCASIONS = 3, DEDUCTION_PER_OCCASION = 0.25
+/** Payable days in a full month, for every month. */
+export const PAY_DAYS = 30
 
 export type DayStatus = 'PRESENT' | 'SHORT_HOURS' | 'HALF_DAY' | 'ABSENT' | 'MISSED_PUNCH' | 'PAID_LEAVE' | 'UNPAID_LEAVE'
   | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
@@ -84,17 +86,17 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
   const shortHoursDeduction = Math.max(0, shortCount - FREE_OCCASIONS) * DEDUCTION_PER_OCCASION
   const totalAbsentDays = days.reduce((a, d) => a + d.absentDays, 0) + lateDeduction + shortHoursDeduction
   const monthDays = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()
-  // Payable days count from the joining date when it falls in (or after) this month.
+  // Every full month is paid on 30 days, whatever its length. Joining mid-month counts the actual days from the joining date, never over 30.
   const lastDate = month + '-' + String(monthDays).padStart(2, '0')
-  const calendarDays = !joinedOn || joinedOn <= month + '-01' ? monthDays : joinedOn > lastDate ? 0 : monthDays - Number(joinedOn.slice(8, 10)) + 1
+  const calendarDays = !joinedOn || joinedOn <= month + '-01' ? PAY_DAYS : joinedOn > lastDate ? 0 : Math.min(PAY_DAYS, monthDays - Number(joinedOn.slice(8, 10)) + 1)
   return { days, totals: {
     calendarDays, workingDays: days.filter(d => !['HOLIDAY', 'WEEKLY_OFF', 'NOT_SCHEDULED', 'NOT_JOINED'].includes(d.status)).length,
     present: count('PRESENT', 'SHORT_HOURS'), shortHoursDays: shortCount, halfDays: count('HALF_DAY'), absent: count('ABSENT'),
     missedPunches: count('MISSED_PUNCH'), paidLeave: count('PAID_LEAVE') + count('HALF_PAID_LEAVE') / 2,
     unpaidLeave: count('UNPAID_LEAVE') + count('HALF_UNPAID_LEAVE') / 2, optionalHolidays: count('OPTIONAL_HOLIDAY'),
     holidays: count('HOLIDAY'), weeklyOffs: count('WEEKLY_OFF'), lateCount, lateDeduction, shortHoursDeduction, totalAbsentDays,
-    // ponytail: weekly offs and holidays are paid (calendar-day basis); change here if ELT settles a different divisor.
-    payableDays: calendarDays - totalAbsentDays,
+    // Weekly offs and holidays are paid.
+    payableDays: Math.max(0, calendarDays - totalAbsentDays),
   } }
 }
 

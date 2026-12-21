@@ -8,7 +8,7 @@ import { useOnRefresh } from '../PullToRefresh'
 import { KIND_LABELS, todayPunches, type DayPunch } from './FieldCard'
 import { TodayCard } from './TodayCard'
 import { DayPicker } from './DayPicker'
-import { MyRequests, PORTION_CHIP, dayLong, istToday, unitsOf } from './requests'
+import { MyRequests, PORTION_CHIP, PickSummary, dayLong, istToday, unitsOf } from './requests'
 import { useFieldPunch } from './usePunch'
 import './field.css'
 import { toast } from '../Toast'
@@ -35,25 +35,15 @@ const errors: Record<string, string> = {
 }
 const said = (e: unknown) => e instanceof ApiError ? errors[e.code] ?? 'That did not go through. Try again.' : 'That did not go through. Try again.'
 
-/** An Admin applying for someone: that person's switches and balances stand in for `/api/field/me`. */
+/** An Admin applying for someone: that person's balances stand in for `/api/field/me`. */
 async function forPerson(id: string, token: string, signal: AbortSignal): Promise<{ me: FieldMe, name: string }> {
   const [s, e] = await Promise.all([api<FieldSettings>('/api/field/employees/' + id, token, { signal }), api<{ displayName: string }>('/api/employees-admin/' + id, token, { signal })])
-  const options = (['WFH', 'FIELD'] as const).filter(k => s.enabled[k]).map(kind => ({ kind, balance: s.balances[kind] }))
+  const options = (['WFH', 'FIELD'] as const).map(kind => ({ kind, balance: s.balances[kind] }))
   return { me: { access: null, portion: null, options, toDecide: 0 }, name: e.displayName }
 }
 const mine = (token: string, signal: AbortSignal) => api<FieldMe>('/api/field/me', token, { signal }).then(me => ({ me, name: '' }))
 
 const MODES = Object.keys(PORTION_CHIP) as Portion[]
-const monthOf = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' })
-/** Sorted dates as "23, 24, 25 Dec · 2 Jan": days grouped under their month. */
-const dateList = (days: string[]) => {
-  const groups: [string, number[]][] = []
-  for (const d of days) {
-    const m = monthOf.format(new Date(d + 'T12:00:00Z')), last = groups.at(-1)
-    if (last?.[0] === m) last[1].push(Number(d.slice(8))); else groups.push([m, [Number(d.slice(8))]])
-  }
-  return groups.map(([m, ds]) => `${ds.join(', ')} ${m}`).join(' · ')
-}
 
 export default function Page() { return <Suspense fallback={<p className="muted">Loading…</p>}><Field /></Suspense> }
 
@@ -112,8 +102,7 @@ function Field() {
   const title = me?.access ? KIND_LABELS[me.access] : me && me.options.length === 1 ? KIND_LABELS[me.options[0]!.kind] : 'Work from home & field work'
   const dates = Object.keys(chosen).sort()
   const cost = dates.reduce((t, d) => t + unitsOf(chosen[d]!), 0)
-  const count = (p: Portion) => dates.filter(d => chosen[d] === p).length
-  const rows = MODES.map(p => ({ p, days: dates.filter(d => chosen[d] === p) })).filter(r => r.days.length)
+  const rows = MODES.map(p => ({ key: p, cls: 'm-' + p, label: PORTION_CHIP[p], portion: p, dates: dates.filter(d => chosen[d] === p) }))
   const left = kind ? kind.balance - cost : 0
   const none = me && me.options.length === 1 ? `No ${KIND_LABELS[me.options[0]!.kind].toLowerCase()} today` : 'No work from home or field work today'
 
@@ -160,7 +149,7 @@ function Field() {
           <button type="button" className="field-big in" disabled><Icon name="lock" size={20} />Check in</button>,
           <p className="field-note muted" style={{ margin: '0 0 12px' }}>This page updates by itself once it is approved.</p>)
         : me.options.length > 0 && nextDay && <div className="card next-card">
-          <span className="tile wfh-tile" style={{ width: 44, height: 44, borderRadius: 14 }}><Icon name="home" size={22} /></span>
+          <span className="tile wfh-tile"><Icon name="home" size={18} /></span>
           <span className="who"><b>{none}</b><small>Next approved day: {dayLong(nextDay)}</small></span>
         </div>}
       {message && <p className="form-error" role="alert">{message}</p>}
@@ -175,31 +164,21 @@ function Field() {
         {(applying || forId) && <form className="card field-apply" onSubmit={apply}>
           {forId && <p className="field-for">Applying for {forName || 'this person'}</p>}
           {me.options.length > 1 && <label>Type<select value={kind.kind} onChange={e => { setPicked(e.target.value as Kind); setChosen({}) }}>{me.options.map(o => <option key={o.kind} value={o.kind}>{KIND_LABELS[o.kind]}</option>)}</select></label>}
-          <div className="mode-pick" role="radiogroup" aria-label="Mode for the next day you tap">
-            {MODES.map(p => <button key={p} type="button" role="radio" aria-checked={mode === p} className={'m-' + p} onClick={() => setMode(p)}><i className="wfh-dot" />{PORTION_CHIP[p]}</button>)}
+          <div className="segmented" role="radiogroup" aria-label="Mode for the next day you tap">
+            {MODES.map(p => <button key={p} type="button" role="radio" aria-checked={mode === p} className={mode === p ? 'on' : undefined} onClick={() => setMode(p)}>{PORTION_CHIP[p]}</button>)}
           </div>
-          <DayPicker days={calendar} picked={chosen} mode={mode} today={today} onChange={setChosen} />
-          {dates.length > 0 && <table className="wfh-sum">
-            <thead><tr><th scope="col">Mode</th><th scope="col">Dates</th><th scope="col">Uses</th></tr></thead>
-            <tbody>{rows.map(({ p, days }) => <tr key={p} className={'m-' + p}>
-              <th scope="row"><i className="wfh-dot" />{PORTION_CHIP[p]}</th>
-              <td>{dateList(days)}</td>
-              <td>{days.length * unitsOf(p)} {days.length * unitsOf(p) === 1 ? 'day' : 'days'}</td>
-            </tr>)}</tbody>
-            <tfoot><tr className={left < 0 ? 'over' : undefined}><th scope="row">Total</th>
-              <td>{dates.length} {dates.length === 1 ? 'date' : 'dates'}</td>
-              <td>{cost} {cost === 1 ? 'day' : 'days'}</td></tr></tfoot>
-          </table>}
-          {dates.length > 0 && <p className={'wfh-sum-line' + (left < 0 ? ' over' : '')}>{left < 0 ? `You have only ${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left.` : `${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left now · ${left} after this request`}</p>}
+          <DayPicker days={calendar} picked={chosen} mode={mode} today={today} onChange={setChosen} foot={<p className="lv-key m-FULL"><span><i />Full day</span><span><i className="half" />Half day</span></p>} />
+          <PickSummary rows={rows} over={left < 0 && !forId} />
+          {dates.length > 0 && <p className={'wfh-sum-line' + (left < 0 && !forId ? ' over' : '')}>{left < 0 && !forId ? `You have only ${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left.` : `${kind.balance} ${kind.balance === 1 ? 'day' : 'days'} left now · ${left} after this request`}</p>}
           <label>Reason<textarea rows={2} required maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
           {forId && <label>Reason for applying on their behalf<textarea rows={2} required maxLength={500} value={why} onChange={e => setWhy(e.target.value)} /></label>}
-          <button type="submit" disabled={busy || dates.length === 0 || left < 0}>{forId ? 'Approve and record' : dates.length > 1 ? `Send for approval · ${dates.length} days` : 'Send for approval'}</button>
+          <button type="submit" disabled={busy || dates.length === 0 || (left < 0 && !forId)}>{forId ? 'Approve and record' : dates.length > 1 ? `Send for approval · ${dates.length} days` : 'Send for approval'}</button>
         </form>}
       </> : !me.access && !requests.length && <p className="muted">{forId ? 'Work from home and field work are not enabled for this person.' : 'Not switched on for you. Your Admin turns it on after management approval.'}</p>}
 
       {!forId && (requests.length > 0 || me.options.length > 0 || me.access) && <>
-        <div className="sec-head"><h2>Pending and upcoming</h2><button type="button" className="hide" onClick={openHistory}><Icon name="history" size={14} /> History</button></div>
-        {requests.length ? <MyRequests requests={requests} busy={busy} onCancel={cancel} /> : <p className="muted">Nothing pending.</p>}
+        <div className="sec-head">{requests.length > 0 && <h2>Pending and upcoming</h2>}<button type="button" className="hide" style={{ marginLeft: 'auto' }} onClick={openHistory}><Icon name="history" size={14} /> {requests.length ? 'History' : 'Past requests'}</button></div>
+        {requests.length > 0 && <MyRequests requests={requests} busy={busy} onCancel={cancel} />}
       </>}
     </>}
   </section>

@@ -11,6 +11,7 @@ import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
 import { FieldTag, useFieldMarks } from '../field/marks'
 import { DayPicker } from '../field/DayPicker'
+import { PickSummary } from '../field/requests'
 import '../field/field.css'
 import { autoTypes, units, type DayType } from './autoType'
 
@@ -61,48 +62,6 @@ const ist=(days:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata
 /** The earliest date leave can be applied for: the 1st of last month. */
 const lastMonthFirst=()=>{const [y,m]=ist(0).split('-').map(Number);return new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,10)}
 const toMinutes=(t:string)=>Number(t.slice(0,2))*60+Number(t.slice(3,5))
-// Short leave times in half hours, 7:00 AM to 10:00 PM.
-const SLOTS=Array.from({length:31},(_,i)=>String(7+Math.floor(i/2)).padStart(2,'0')+(i%2?':30':':00'))
-const ampm=(t:string)=>{const h=Number(t.slice(0,2));return `${h%12||12}:${t.slice(3)} ${h<12?'AM':'PM'}`}
-/** A time list that opens right under its field (a native select's popup can't be placed). */
-/** A round clock: pick AM or PM, tap the hour on the dial, then :00 or :30. Only times in `options` can be chosen. */
-function TimePick({label,value,options,disabled,onPick}:{label:string,value:string,options:[string,string][],disabled?:boolean,onPick:(v:string)=>void}) {
-  const [open,setOpen]=useState(false)
-  const box=useRef<HTMLDivElement>(null)
-  const allowed=new Set(options.map(o=>o[0]))
-  const first=value||options[0]?.[0]||'09:00'
-  const [pm,setPm]=useState(Number(first.slice(0,2))>=12)
-  const [hour,setHour]=useState<number|null>(value?Number(value.slice(0,2)):null)
-  useEffect(()=>{if (open) {setPm(Number(first.slice(0,2))>=12);setHour(value?Number(value.slice(0,2)):null)}},[open])
-  useEffect(()=>{
-    if (!open) return
-    const away=(e:Event)=>{if (!box.current?.contains(e.target as Node)) setOpen(false)}
-    const esc=(e:KeyboardEvent)=>{if (e.key==='Escape') setOpen(false)}
-    document.addEventListener('pointerdown',away);document.addEventListener('keydown',esc)
-    return ()=>{document.removeEventListener('pointerdown',away);document.removeEventListener('keydown',esc)}
-  },[open])
-  const h24=(h12:number)=>(h12%12)+(pm?12:0)
-  const at=(h:number,m:string)=>String(h).padStart(2,'0')+':'+m
-  const hourOn=(h12:number)=>allowed.has(at(h24(h12),'00'))||allowed.has(at(h24(h12),'30'))
-  const pickHour=(h12:number)=>{const h=h24(h12);setHour(h);const ms=['00','30'].filter(m=>allowed.has(at(h,m)));if (ms.length===1) {onPick(at(h,ms[0]!));setOpen(false)}}
-  const shown=hour!==null&&(hour>=12)===pm?hour:null
-  return <div className="tpick" ref={box}><span>{label}</span>
-    <button type="button" className="tpick-field" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(o=>!o)}>{options.find(o=>o[0]===value)?.[1]??'Choose'}<Icon name="clock" size={16}/></button>
-    {open&&<div className="clock" role="dialog" aria-label={label}>
-      <div className="segmented" role="radiogroup" aria-label="Morning or afternoon">
-        {[false,true].map(p=><button type="button" key={String(p)} role="radio" aria-checked={pm===p} className={pm===p?'on':undefined} onClick={()=>setPm(p)}>{p?'PM':'AM'}</button>)}
-      </div>
-      <div className="clock-face">
-        {shown!==null&&<i className="clock-hand" style={{transform:`rotate(${(shown%12)*30}deg)`}}/>}
-        {Array.from({length:12},(_,i)=>i+1).map(h12=>{const a=h12*Math.PI/6
-          return <button type="button" key={h12} disabled={!hourOn(h12)} aria-pressed={shown!==null&&shown%12===h12%12}
-            aria-label={`${h12} ${pm?'PM':'AM'}`} style={{left:`calc(50% + ${Math.sin(a)*39}% - 20px)`,top:`calc(50% - ${Math.cos(a)*39}% - 20px)`}} onClick={()=>pickHour(h12)}>{h12}</button>})}
-      </div>
-      <div className="clock-min">{['00','30'].map(m=>{const v=hour===null?'':at(hour,m)
-        return <button type="button" key={m} disabled={!v||!allowed.has(v)} aria-pressed={v===value} onClick={()=>{onPick(v);setOpen(false)}}>{hour===null?':'+m:ampm(v)}</button>})}</div>
-    </div>}
-  </div>
-}
 const MAX_FILE=5*1024*1024
 const dayOf=(d:string)=>dayLabel.format(new Date(d+'T12:00:00+05:30'))
 const tagText=(r:LeaveRequest)=>(r.leaveType==='SHORT'?`Short · ${r.shortHours} h`:({PAID:'Paid',UNPAID:'Unpaid',OPTIONAL:'Optional'} as const)[r.leaveType])+HALF[r.portion]
@@ -112,7 +71,7 @@ const mixed=(g:LeaveRequest[])=>g.some(r=>r.leaveType!==g[0].leaveType||r.portio
 /** Days missing in the middle (a Sunday between two days does not count): the first and last date alone would mislead. */
 const gaps=(g:LeaveRequest[])=>g.some((r,i)=>{if (!i) return false;const from=Date.parse(g[i-1].workDate),n=(Date.parse(r.workDate)-from)/864e5;return n>2||(n===2&&new Date(from+864e5).getUTCDay()!==0)})
 const HALF:Record<Portion,string>={FULL:'',FIRST_HALF:' · 1st half',SECOND_HALF:' · 2nd half'}
-const look=(type:DayType,portion:Portion)=>({cls:'lv-'+type.toLowerCase(),label:{FULL:'F',FIRST_HALF:'1H',SECOND_HALF:'2H'}[portion],name:(type==='PAID'?'Paid':'Unpaid')+HALF[portion]})
+const look=(type:DayType,portion:Portion)=>({cls:'lv-'+type.toLowerCase()+(portion==='FULL'?'':' half'),label:{FULL:'Full',FIRST_HALF:'1st half',SECOND_HALF:'2nd half'}[portion],name:(type==='PAID'?'Paid':'Unpaid')+HALF[portion]})
 const monthText=(m:string)=>new Intl.DateTimeFormat('en-IN',{month:'long',timeZone:'UTC'}).format(new Date(m+'-01T00:00:00Z'))
 const appliedAt=new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})
 const done=['Request submitted for approval.','Decision recorded.']
@@ -166,7 +125,8 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
   for (const r of rows) { const k=r.batchId??r.id; batches.set(k,[...(batches.get(k)??[]),r]) }
   // Open: waiting for a decision, or (own list) approved and still ahead. History: everything else.
   const open=(g:LeaveRequest[])=>g[0].status==='PENDING'||(mine&&g[0].status==='APPROVED'&&g[g.length-1].workDate>=ist(0))
-  const shown=[...batches.values()].map(g=>g.sort((a,b)=>a.workDate.localeCompare(b.workDate))).filter(g=>open(g)!==history)
+  const groups=[...batches.values()].map(g=>g.sort((a,b)=>a.workDate.localeCompare(b.workDate)))
+  const old=groups.filter(g=>!open(g)),past=history&&old.length>0,shown=past?old:groups.filter(open)
   async function view(id:string) {
     if (!token) return
     const tab=window.open('','_blank')
@@ -176,9 +136,11 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
       if (tab) tab.location.href=url; else toast('Allow pop-ups to view the attachment.')
     } catch(e) {tab?.close();setMessage(e instanceof Error?e.message:'service_unavailable')}
   }
-  if (!mine&&title&&!rows.length) return null
+  // A titled section with nothing in it is not shown; with only past requests, just the link to them is.
+  if (title&&!groups.length) return message?<Message message={message}/>:null
+  const quiet=!!title&&!shown.length
   return <div className={'rq-slim'+(mine?' mine':'')}>
-    <div className={title?'section-head':'leave-tools'}>{title&&<h2>{title}</h2>}<button type="button" className="hide" aria-pressed={history} onClick={()=>setHistory(h=>!h)}><Icon name="history" size={14}/> {history?'Back to open':'History'}</button></div>
+    <div className={title&&!quiet?'section-head':'leave-tools'}>{title&&!quiet&&<h2>{title}</h2>}{old.length>0&&<button type="button" className="hide" aria-pressed={past} onClick={()=>setHistory(!past)}><Icon name="history" size={14}/> {past?'Back to open':quiet?mine?'Past requests':'Leave history':'History'}</button>}</div>
     <Message message={message}/>
     {requests===null||!me?<p className="muted">Loading…</p>:shown.length?<ul className="rq-list">{shown.map((group,index)=>{const request=group[0],last=group[group.length-1];return <li key={request.batchId??request.id} className="rq" style={{'--i':index} as CSSProperties}>
       <div className="rq-head">
@@ -213,7 +175,7 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         </div>
       })()}
       </div>
-    </li>})}</ul>:<p className="muted">{history?'Nothing decided yet.':mine?'No open leave requests.':'No leave requests from your team.'}</p>}
+    </li>})}</ul>:!quiet&&<p className="muted">No leave requests from your team.</p>}
   </div>
 }
 
@@ -322,15 +284,17 @@ function Portal() {
       </div>}
       {leaveType==='SHORT'&&<>
         <div className="sl-times">
-          <TimePick label="From" value={shortStart} options={SLOTS.slice(0,-1).map(t=>[t,ampm(t)])} onPick={v=>{setShortStart(v);if (shortEnd&&(toMinutes(shortEnd)<=toMinutes(v)||toMinutes(shortEnd)-toMinutes(v)>Math.min(3,hoursLeft)*60)) setShortEnd('')}}/>
-          <TimePick label="Until" value={shortEnd} disabled={!shortStart} options={SLOTS.filter(t=>{const d=(toMinutes(t)-toMinutes(shortStart))/60;return d>=0.5&&d<=Math.min(3,hoursLeft)}).map(t=>[t,`${ampm(t)} · ${(toMinutes(t)-toMinutes(shortStart))/60} h`])} onPick={setShortEnd}/>
+          <label>From<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
+          <label>Until<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
         </div>
         {shortStart&&shortEnd&&(customError?<p role="status" className="form-error">{customError}</p>:<p className="muted small">{hours} h · {hoursLeft-hours<=0?'uses all that is left':`${hoursLeft-hours} h left this month`}</p>)}
       </>}
       {onCalendar?<>
-        {calendar?<DayPicker days={calendar.days} picked={picks} mode={portion} look={(p,d)=>look(types[d]??'UNPAID',p)} today={ist(0)} start={month} onMonth={setMonth} onChange={setPicks}/>:<p className="muted">Loading…</p>}
-        <div className="lv-sum"><span>{picked.length?`${picked.length} ${picked.length===1?'day':'days'} · ${split(days)}`:'Tap the days you need.'}</span>
-          {between.length>0&&<button type="button" className="hide" onClick={()=>setPicks(p=>({...p,...Object.fromEntries(between.map(d=>[d,portion]))}))}><Icon name="plus" size={14}/> Fill between</button>}</div>
+        {calendar?<DayPicker days={calendar.days} picked={picks} mode={portion} look={(p,d)=>look(types[d]??'UNPAID',p)} today={ist(0)} start={month} foot={<p className="lv-key"><span className="lv-paid"><i/>Paid</span><span className="lv-unpaid"><i/>Unpaid</span></p>} onMonth={setMonth} onChange={setPicks}/>:<p className="muted">Loading…</p>}
+        {(!picked.length||between.length>0)&&<div className="lv-sum"><span>{picked.length?'':'Tap the days you need.'}</span>
+          {between.length>0&&<button type="button" className="hide" onClick={()=>setPicks(p=>({...p,...Object.fromEntries(between.map(d=>[d,portion]))}))}><Icon name="plus" size={14}/> Fill between</button>}</div>}
+        <PickSummary rows={(['PAID','UNPAID'] as DayType[]).flatMap(t=>(['FULL','FIRST_HALF','SECOND_HALF'] as Portion[]).map(p=>({key:t+p,cls:'lv-'+t.toLowerCase(),
+          label:`${t==='PAID'?'Paid':'Unpaid'} · ${{FULL:'Full',FIRST_HALF:'1st half',SECOND_HALF:'2nd half'}[p]}`,portion:p,dates:days.filter(d=>d.leaveType===t&&d.portion===p).map(d=>d.date)})))}/>
         {problem&&<p role="status" className="form-error">{problem}</p>}
       </>:<label>Date<input type="date" required min={forId?undefined:lastMonthFirst()} max={forId?undefined:ist(60)} value={workDate} onChange={e=>setWorkDate(e.target.value)}/></label>}
       {forId?<label>Reason<textarea required maxLength={500} rows={2} placeholder="Why you are applying for them" value={reason} onChange={e=>setReason(e.target.value)}/></label>

@@ -13,7 +13,10 @@ import { DocumentsReview } from './DocumentsReview'
 import { ExpiringDocs } from './ExpiringDocs'
 import { FieldPunches } from './FieldPunches'
 import { Fold, RequestCard } from './Cards'
+import { Fold as Section } from './Fold'
 import { FieldQueue } from './FieldQueue'
+import { FixQueue } from './FixQueue'
+import type { CorrectionDay } from '../../../../features/corrections/corrections.ts'
 import { RequestHistory, historyLoader } from './RequestHistory'
 import { ResetQueue, type ResetRequest } from './ResetQueue'
 import { AttendanceLookup } from './Records'
@@ -36,7 +39,7 @@ type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { r
 type Signup = { requestId: string, email: string, displayName: string, createdAt: string }
 type AdminCandidate = { employeeId: string, employeeCode: string, displayName: string, email: string | null, role: 'HR' | 'ADMIN' | null }
 type Employee = { employeeId: string, displayName: string }
-type Correction = { dayId: string, employeeId: string, date: string, proposedIn: string | null, proposedOut: string | null, reason: string, revision: number }
+type Correction = CorrectionDay
 type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts' | 'wfh' | 'reset'
 type Dir = Record<string, DirectoryEntry>
 type View = 'home' | 'people' | 'records' | 'history'
@@ -121,7 +124,6 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set())
   useEffect(() => { setLeaving(new Set()) }, [corrections, signups, queue])
   const [showAll, setShowAll] = useState(false)
-  const [decisionReasons, setDecisionReasons] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [directory, setDirectory] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
   const [deptToday, setDeptToday] = useState('')
@@ -277,15 +279,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
 
   const reqPanels: Record<ReqKey, ReactNode> = {
     leave: <LeaveRequests mine={false} onLoaded={setLeave} />,
-    fixes: corrections.length ? <ul className="rq-list">{corrections.map((day, index) => <RequestCard key={day.dayId} icon="fix" name={nameOf(day.employeeId)} sub={dateChip.format(new Date(day.date + 'T12:00:00+05:30'))} tag="Pending" index={index} open={openCard === day.dayId} leaving={leaving.has(day.dayId)} stale={false} onToggle={() => toggleCard(day.dayId)}>
-      <p>{day.reason}</p>
-      <p className="muted small">In: {day.proposedIn ? stamp(day.proposedIn) : 'No change'} · Out: {day.proposedOut ? stamp(day.proposedOut) : 'No change'}</p>
-      <div className="decide"><label><span className="sr-only">Decision reason</span><input maxLength={1000} placeholder="Reason" value={decisionReasons[day.dayId] ?? ''} onChange={e => setDecisionReasons(c => ({ ...c, [day.dayId]: e.target.value }))} /></label>
-      <div className="decide-buttons">
-        <button disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${dayText(day.date)} approved.`, { decision: 'APPROVE', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Approve</button>
-        <button className="secondary" disabled={busy || !decisionReasons[day.dayId]?.trim()} onClick={() => void act(`/api/corrections/days/${day.dayId}/decision`, () => `${dayText(day.date)} rejected.`, { decision: 'REJECT', expectedRevision: day.revision, overrideReason: decisionReasons[day.dayId] ?? '' }, day.dayId)}>Reject</button>
-      </div></div>
-    </RequestCard>)}</ul> : <p className="muted empty">No correction requests are waiting.</p>,
+    fixes: <FixQueue days={corrections} onChanged={() => setReload(n => n + 1)} />,
     face: faceCount ? <ul className="rq-list">
       {queue?.pendingApprovals.map((p, index) => <RequestCard key={p.employeeId} icon="face" name={p.displayName} sub={p.employeeCode} tag="Approval" index={index} open={openCard === 'a' + p.employeeId} leaving={leaving.has('a' + p.employeeId)} stale={false} onToggle={() => toggleCard('a' + p.employeeId)}>
         <p>Waiting for approval to register a face.</p>
@@ -314,8 +308,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     <h1>People and access</h1>
     {message && <p className="notice" role="status">{message}</p>}
     <PeopleList />
-    {graceShifts.length > 0 && <div className="card">
-      <h2>Late grace</h2>
+    {graceShifts.length > 0 && <Section title="Late grace" icon="clock" group="people" sub={graceShifts.map(s => `${s.name} · ${s.graceMinutes} min`).join(', ')}>
       <ul className="action-list">{graceShifts.map(s => <li key={s.shiftId}>
         <div><strong>{s.name}</strong><span className="muted">Starts {s.startTime}</span></div>
         <form className="controls" onSubmit={e => { e.preventDefault(); void act('/api/schedule/shifts/' + encodeURIComponent(s.shiftId) + '/grace', () => `${s.name}: late after ${graceDraft[s.shiftId]} min.`, { graceMinutes: Number(graceDraft[s.shiftId]) }) }}>
@@ -323,13 +316,11 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
           <button type="submit" disabled={busy || graceDraft[s.shiftId] === undefined}>Save</button>
         </form>
       </li>)}</ul>
-    </div>}
-    <div className="card"><h2>Onboarding</h2><OnboardingRow /></div>
+    </Section>}
+    <Section title="Onboarding" icon="userplus" group="people" sub="People still joining"><OnboardingRow /></Section>
     <PolicyEditor />
     <DocumentsReview />
-    {operatorRole === 'ADMIN' && <details className="card fold-card" open={!!promotionTarget}>
-      {/* Promotion is rare, so the card stays folded and lists only the current admins. */}
-      <summary><h2>Admin access</h2><span className="muted">{adminCandidates.filter(c => c.role === 'ADMIN').map(c => c.displayName).join(', ') || 'Only you'}</span></summary>
+    {operatorRole === 'ADMIN' && <Section title="Admin access" icon="admin" group="people" sub={adminCandidates.filter(c => c.role === 'ADMIN').map(c => c.displayName).join(', ') || 'Only you'}>
       <label htmlFor="promote-employee">Give admin access to<select id="promote-employee" value={promotionTarget} onChange={e => setPromotionTarget(e.target.value)}>
         <option value="">Choose a person</option>
         {adminCandidates.filter(c => c.role !== 'ADMIN').map(c => <option key={c.employeeId} value={c.employeeId}>{c.displayName} · {c.employeeCode}{c.role === 'HR' ? ' · HR' : ''}</option>)}
@@ -339,7 +330,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
         <p>{promotee.employeeCode}{promotee.email ? ` · ${promotee.email}` : ''} will be able to approve accounts and manage attendance, leave, and face registration without an authenticator.</p>
         <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
       </div>}
-    </details>}
+    </Section>}
   </section>)
 
   if (view === 'history') return page(<section className="admin">
@@ -357,7 +348,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       <div className="card">
         <AttendanceLookup filter={<DepartmentFilter bare value={deptRecords} onChange={setDeptRecords} />} roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
       </div>
-      <FieldPunches link={false} />
+      <FieldPunches />
     </section>)
   }
 

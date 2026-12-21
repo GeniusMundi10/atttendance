@@ -33,6 +33,15 @@ Set these in the Vercel project settings. Scope Preview and Production separatel
 | `WHATSAPP_CRON_SECRET` | A random secret per environment. Store the same value in that environment's Supabase Vault as `elt_whatsapp_cron_secret`. |
 | `NODE_ENV=production` | Supplied by the Next.js production build/runtime. Leave the kiosk integrity dev bypass unset on all hosted environments. |
 
+## Phone notifications
+
+Push to the Android app needs Firebase (free), set up once by someone with the company's Google account:
+
+1. In the Firebase console create a project and add the Android app `com.elt.attendance.portal` (and `com.growbro.attendance.portal` for Growbro).
+2. Put the downloaded `google-services.json` in `apps/mobile/android/app/`, raise `versionCode`, then build and release the app.
+3. Project settings → Service accounts → Generate new private key. Set the whole JSON as the server variable `FCM_SERVICE_ACCOUNT` (secret; never in the repo). Do this only after step 2 is on people's phones: an older build without the plugin ignores it, a build made with the plugin but without `google-services.json` crashes when it signs up.
+4. Run `scripts/schedule-push.sql` once per environment. Messages go out right after each action; this schedule retries the ones that failed. It uses the same Vault secrets as the WhatsApp schedule. Pause with `SELECT cron.unschedule('elt-push-notifications');`.
+
 ## Vercel project settings
 
 Connect the repository through Vercel's Git integration. Select **Next.js**, set the **Root Directory** to `apps/web`, enable **Include source files outside of the Root Directory in the Build Step**, and select **Node.js 22.x**. The lockfile and shared server modules live at the repository root. Use the checked-in install and build commands and the default Next.js output directory. Set the production branch explicitly. Feature branches receive previews.

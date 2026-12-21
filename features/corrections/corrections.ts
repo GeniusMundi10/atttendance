@@ -200,6 +200,44 @@ export async function decideCorrectionDay(client: QueryClient, actor: Actor, day
   return fromRow(updated.rows[0]!);
 }
 
+/**
+ * An ADMIN settles one date of someone in their company, whatever was decided before and whoever the manager is: approve or reject it,
+ * or approve it with other times. Punches stay as recorded. The times and status replaced are kept in the person's change history.
+ */
+export async function overrideCorrectionDay(client: QueryClient, actor: Actor, dayId: string, raw: Record<string, unknown>): Promise<CorrectionDay> {
+  const admin = await checkedActor(client, actor);
+  if (admin.operatorRole !== 'ADMIN') throw new CorrectionError(403, 'admin_only');
+  if (!UUID.test(dayId)) throw new CorrectionError(400, 'invalid_day_id');
+  if (raw.decision !== 'APPROVE' && raw.decision !== 'REJECT') throw new CorrectionError(400, 'invalid_decision');
+  const reason = text(raw.reason, 'reason_required');
+  const initial = await client.query('SELECT employee_id,work_date::text AS work_date FROM correction_days WHERE day_id=$1', [dayId]);
+  if (!initial.rows[0]) throw new CorrectionError(404, 'correction_day_not_found');
+  const owner = String(initial.rows[0].employee_id), date = String(initial.rows[0].work_date).slice(0, 10);
+  if (owner === admin.employeeId) throw new CorrectionError(403, 'self_decision_forbidden');
+  await assertSameCompany(client, actor, owner);
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('correction:month:' || $1 || ':' || $2, 0))", [owner, `${date.slice(0, 7)}-01`]);
+  const was = (await client.query('SELECT revision,status,proposed_in_at,proposed_out_at FROM correction_days WHERE day_id=$1 FOR UPDATE', [dayId])).rows[0]!;
+  if (was.revision !== raw.expectedRevision) throw new CorrectionError(409, 'stale_correction_revision');
+  const iso = (value: unknown) => value == null ? null : new Date(value as string | Date).toISOString();
+  const to = raw.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', oldIn = iso(was.proposed_in_at), oldOut = iso(was.proposed_out_at);
+  // Times left out of the body stay as they are; a rejection never changes them.
+  const newIn = to === 'REJECTED' || raw.proposedIn === undefined ? oldIn : instant(raw.proposedIn, date);
+  const newOut = to === 'REJECTED' || raw.proposedOut === undefined ? oldOut : instant(raw.proposedOut, date);
+  if (!newIn && !newOut) throw new CorrectionError(400, 'proposed_time_required');
+  if (newIn && newOut && newIn >= newOut) throw new CorrectionError(400, 'invalid_proposed_order');
+  if (was.status === to && newIn === oldIn && newOut === oldOut) throw new CorrectionError(409, 'already_decided');
+  if (was.status === 'REJECTED') {
+    const occupied = await client.query("SELECT 1 FROM correction_days WHERE employee_id=$1 AND work_date=$2 AND status IN ('PENDING','APPROVED')", [owner, date]);
+    if (occupied.rows.length) throw new CorrectionError(409, 'correction_date_unavailable');
+  }
+  await client.query(
+    `UPDATE correction_days SET status=$2,revision=revision+1,decided_by=$3,decision_reason=$4,decided_at=clock_timestamp(),proposed_in_at=$5,proposed_out_at=$6
+      WHERE day_id=$1`, [dayId, to, admin.employeeId, reason, newIn, newOut]);
+  await client.query('INSERT INTO access_employee_audit(employee_id,actor_employee_id,action,detail) VALUES ($1,$2,$3,$4::jsonb)',
+    [owner, admin.employeeId, 'override.correction', JSON.stringify({ date, from: was.status, to, fromIn: oldIn, fromOut: oldOut, toIn: newIn, toOut: newOut, reason })]);
+  return fromRow((await client.query(`${daySelect} WHERE d.day_id=$1`, [dayId])).rows[0]!);
+}
+
 export async function listEffectiveDays(client: QueryClient, employeeId: string): Promise<EffectiveDay[]> {
   return (await listEffectiveDaysByEmployee(client, [employeeId])).get(employeeId)!;
 }

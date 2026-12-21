@@ -1,8 +1,8 @@
 'use client'
 // PURPOSE: Month calendar for the apply forms (work from home, leave): tap a day to give it the chosen mode; each picked day shows its mode
-// by colour and a letter. Days that are off, holidays, on leave or already requested stay grey.
+// by a solid (full day) or light (half day) tile and a word. Days that are off, holidays, on leave or already requested stay grey.
 import { Icon } from '../AppShell'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Portion } from '../../../../features/attendance/field.ts'
 import { PORTION_CHIP, PORTION_LABEL } from './requests'
 
@@ -10,10 +10,10 @@ const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numer
 const addMonth = (month: string, n: number) => { const d = new Date(month + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7) }
 
 type Look = { cls: string, label: string, name: string }
-const portionLook = (p: string): Look => ({ cls: 'm-' + p, label: PORTION_LABEL[p as Portion], name: PORTION_CHIP[p as Portion] })
+const portionLook = (p: string): Look => ({ cls: 'm-' + p + (p === 'FULL' ? '' : ' half'), label: PORTION_LABEL[p as Portion], name: PORTION_CHIP[p as Portion] })
 
-/** `look` gives a mode its colour class, cell letter and spoken name (default: the three day portions). `start` is the month shown first; `onMonth` reports a change of month. */
-export function DayPicker<M extends string>({ days, picked, mode, today, start = today, look = portionLook, onMonth, onChange }: { days: { date: string, state: string }[], picked: Record<string, M>, mode: M, today: string, start?: string, look?: (mode: M, date: string) => Look, onMonth?: (month: string) => void, onChange: (picked: Record<string, M>) => void }) {
+/** `look` gives a mode its colour class, tile word and spoken name (default: the three day portions). `start` is the month shown first; `onMonth` reports a change of month, `foot` sits under the days (a colour key). */
+export function DayPicker<M extends string>({ days, picked, mode, today, start = today, look = portionLook, foot, onMonth, onChange }: { days: { date: string, state: string }[], picked: Record<string, M>, mode: M, today: string, start?: string, look?: (mode: M, date: string) => Look, foot?: ReactNode, onMonth?: (month: string) => void, onChange: (picked: Record<string, M>) => void }) {
   const [month, setMonth] = useState(start.slice(0, 7))
   const go = (n: number) => { const next = addMonth(month, n); setMonth(next); onMonth?.(next) }
   const byDate = new Map(days.map(d => [d.date, d.state]))
@@ -45,6 +45,7 @@ export function DayPicker<M extends string>({ days, picked, mode, today, start =
             onClick={() => tap(date)}>{sel && <i className="cal-mode" aria-hidden="true">{look(sel, date).label}</i>}{i + 1}</button>
         })}
       </div>
+      {foot}
     </div>
   </div>
 }

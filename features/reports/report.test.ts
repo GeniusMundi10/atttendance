@@ -151,6 +151,17 @@ test('report queries: own month with punches, a correction and leave; team total
   }
 })
 
+test('every full month is paid on 30 days, whatever its length', () => {
+  const none = new Map([[SHIFT, 10]])
+  for (const month of ['2026-02', '2026-06', '2026-12']) {
+    const { totals } = buildMonth(month, month + '-01', [], [], [], none)
+    assert.equal(totals.calendarDays, 30)
+    assert.equal(totals.payableDays, 30)
+  }
+  assert.equal(buildMonth('2026-12', '2026-12-01', [], [], [], none, '2026-12-02').totals.payableDays, 30)
+  assert.equal(buildMonth('2026-12', '2026-12-01', [], [], [], none, '2026-12-31').totals.payableDays, 1)
+})
+
 test('nothing counts before the joining date, and payable days start from it', () => {
   // Joined on Thursday 18 June: the 1st–17th are not absent, and payable days are the 13 days from the 18th.
   const { days, totals } = buildMonth('2026-06', '2026-06-22', schedule(), [punch('2026-06-18', '09:25', '18:40')], [], new Map([[SHIFT, 10]]), '2026-06-18')

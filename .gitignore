@@ -16,3 +16,6 @@ dist/
 *.tsbuildinfo
 .claude/worktrees/
 zoho-export/
+
+# Firebase settings for the phone app: kept with the signing key, outside git (DEPLOYMENT.md, "Phone notifications").
+apps/mobile/android/app/google-services.json

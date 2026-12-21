@@ -50,7 +50,7 @@ export function ShiftTimings({ employeeId }: { employeeId: string }) {
   }
   const save = (e: FormEvent) => { e.preventDefault(); void send(start, end, 'Shift timings saved.') }
 
-  return <Fold title="Shift timings" sub={!data ? '' : data.current ? 'Own timings · ' + span(data.current.startTime, data.current.endTime) : data.shift.name}>
+  return <Fold title="Shift timings" icon="clock" group="person" sub={!data ? '' : data.current ? 'Own timings · ' + span(data.current.startTime, data.current.endTime) : data.shift.name}>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!data ? !error && <p className="muted">Loading…</p> : <>
       <div className="field-row">

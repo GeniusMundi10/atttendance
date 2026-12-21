@@ -244,18 +244,21 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     await assert.rejects(applyFieldRequest(db, empA, { kind: 'WFH', workDates: [m3, n1], note: 'x' }), status(409, 'date_already_requested'))
     const waiting = (await listFieldRequests(db, empA)).find(r => r.id === batch)!
     assert.deepEqual([waiting.status, dates(waiting)], ['PENDING', [m1, m2, m3, m4]])
-    assert.equal((await listFieldRequests(db, adminA, 'pending')).find(r => r.id === batch)?.canDecide, true)
+    // It waits for the reporting manager only: not in the Admin's queue, and the Admin cannot decide it (the override can).
+    assert.equal((await listFieldRequests(db, adminA, 'pending')).some(r => r.id === batch), false)
+    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE' }), AccessDeniedError)
+    assert.equal((await listFieldRequests(db, bossA, 'pending')).find(r => r.id === batch)?.canDecide, true)
     assert.equal((await listFieldRequests(db, empA, 'history')).some(r => r.id === batch), false)
     await assert.rejects(listFieldRequests(db, empA, 'all' as 'open'), status(400, 'invalid_request'))
-    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [m3] }), status(400, 'reason_required'))
-    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [n1] }), status(400, 'invalid_request'))
-    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [m1, m2, m3, m4] }), status(400, 'invalid_request'))
-    await decideFieldRequest(db, adminA, batch, { decision: 'APPROVE', skip: [m3], reason: 'Team demo that day' })
+    await assert.rejects(decideFieldRequest(db, bossA, batch, { decision: 'APPROVE', skip: [m3] }), status(400, 'reason_required'))
+    await assert.rejects(decideFieldRequest(db, bossA, batch, { decision: 'APPROVE', skip: [n1] }), status(400, 'invalid_request'))
+    await assert.rejects(decideFieldRequest(db, bossA, batch, { decision: 'APPROVE', skip: [m1, m2, m3, m4] }), status(400, 'invalid_request'))
+    await decideFieldRequest(db, bossA, batch, { decision: 'APPROVE', skip: [m3], reason: 'Team demo that day' })
     const decided = (await listFieldRequests(db, empA)).find(r => r.id === batch)!
     assert.deepEqual([decided.status, decided.reason, decided.days.map(d => d.status)], ['PARTIAL', 'Team demo that day', ['APPROVED', 'APPROVED', 'REJECTED', 'APPROVED']])
     assert.equal(await balance(), credits - 3)
     assert.equal((await listFieldRequests(db, adminA, 'pending')).some(r => r.id === batch), false)
-    await assert.rejects(decideFieldRequest(db, adminA, batch, { decision: 'APPROVE' }), status(409, 'already_decided'))
+    await assert.rejects(decideFieldRequest(db, bossA, batch, { decision: 'APPROVE' }), status(409, 'already_decided'))
     // The Admin may take back one approved day; the rest stay
     await decideFieldRequest(db, adminA, batch, { decision: 'REJECT', dates: [m4], reason: 'Plans changed' })
     assert.deepEqual((await listFieldRequests(db, empA)).find(r => r.id === batch)!.days.map(d => d.status), ['APPROVED', 'APPROVED', 'REJECTED', 'REJECTED'])
@@ -266,8 +269,8 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     assert.equal((await listFieldRequests(db, empA, 'history')).some(r => r.id === batch), true)
     // Reject all, and cancel all
     const two = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [n1, n2], note: 'Trip' })).id
-    await assert.rejects(decideFieldRequest(db, adminA, two, { decision: 'REJECT' }), status(400, 'reason_required'))
-    await decideFieldRequest(db, adminA, two, { decision: 'REJECT', reason: 'Busy week' })
+    await assert.rejects(decideFieldRequest(db, bossA, two, { decision: 'REJECT' }), status(400, 'reason_required'))
+    await decideFieldRequest(db, bossA, two, { decision: 'REJECT', reason: 'Busy week' })
     assert.equal((await listFieldRequests(db, empA)).find(r => r.id === two)!.status, 'REJECTED')
     assert.equal(await balance(), credits - 2)
     const three = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [n1, n2], note: 'Trip' })).id
@@ -278,7 +281,7 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     // Badge data: approved days only, an operator sees the company, an employee only themselves.
     const four = (await applyFieldRequest(db, empA, { kind: 'WFH', workDates: [n1], note: 'Marks' })).id
     assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), { marks: {}, halves: {} })
-    await decideFieldRequest(db, adminA, four, { decision: 'APPROVE' })
+    await decideFieldRequest(db, bossA, four, { decision: 'APPROVE' })
     assert.deepEqual(await fieldMarks(db, adminA, { from: n1, to: n2 }), { marks: { [empA.employeeId]: { [n1]: 'WFH' } }, halves: {} })
     assert.deepEqual(await fieldMarks(db, empA, { from: n1 }), { marks: { [empA.employeeId]: { [n1]: 'WFH' } }, halves: {} })
     // Admin History: the approved request (a day still ahead) is findable there; the pending queue no longer lists it.
@@ -399,7 +402,7 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     await applyFieldRequest(db, adminA, behalf({ ...modes([past[0]!, 'FULL']) }))
     assert.equal(await mixLeft(), 0)
     // The calendar of another person is for the Admin only
-    assert.equal((await fieldDays(db, adminA, mix)).length, 121)
+    assert.equal((await fieldDays(db, adminA, mix)).length, 271)
     await assert.rejects(fieldDays(db, hrA, mix), AccessDeniedError)
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})

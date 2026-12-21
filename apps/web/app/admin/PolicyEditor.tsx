@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, cached, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
+import { Fold } from './Fold'
 
 export function PolicyEditor() {
   const { token } = useAuth()
@@ -25,10 +26,9 @@ export function PolicyEditor() {
       setVersion(r.version); toast(`Saved as version ${r.version}`)
     } catch { setMessage('Could not save the policy.') }
   }
-  return <div className="card">
-    <h2>Onboarding policy</h2>
+  return <Fold title="Onboarding policy" icon="file" group="people" sub={version === null ? 'Not written yet' : `Version ${version}`}>
     <label>Policy text{version !== null && ` (version ${version})`}<textarea rows={8} value={text} onChange={e => setText(e.target.value)} /></label>
     <div className="controls"><button disabled={!text.trim()} onClick={() => void save()}>Save</button></div>
     {message && <p className="notice" role="status">{message}</p>}
-  </div>
+  </Fold>
 }

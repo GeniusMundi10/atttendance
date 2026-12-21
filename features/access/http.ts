@@ -7,7 +7,8 @@ import type { Actor, QueryClient } from './access.ts'
 import { changeEmployeeEmail, listEmployees, readEmployee, setEmployeeActive, updateEmployee } from './employees.ts'
 import { issueReset, listResets, rejectReset, requestReset } from './reset.ts'
 import { confirmPhoto, listDirectory, readProfile, startPhotoUpload, updateEmployeeProfile } from './profile.ts'
-/** Routes: GET me (employees change only their photo; HR sets birth date, department and role), POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET|POST :employeeId. */
+import { readTeam } from './team.ts'
+/** Routes: GET me (employees change only their photo; HR sets birth date, department and role), POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET team (own role, manager and people), GET|POST :employeeId. */
 export async function profileApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request)
   const get = request.method === 'GET', post = request.method === 'POST'
@@ -19,6 +20,8 @@ export async function profileApi(request: Request, parts: string[]): Promise<Res
     if (parts.length === 3 && post && parts[1] === 'photo' && parts[2] === 'confirm') { await body(request); return run((tx, a) => confirmPhoto(tx, a)) }
   } else if (parts.length === 1 && get && parts[0] === 'directory') {
     return run(async (tx, a) => ({ people: await listDirectory(tx, a) }))
+  } else if (parts.length === 1 && get && parts[0] === 'team') {
+    return run((tx, a) => readTeam(tx, a))
   } else if (parts.length === 1 && get) {
     const id = uuid(parts[0])
     return run((tx, a) => readProfile(tx, a, id))

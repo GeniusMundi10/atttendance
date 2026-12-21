@@ -24,6 +24,11 @@
 
         </activity>
 
+        <!-- Push notifications: the small icon in the status bar, its colour, and the channel used when a message names none. -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_notify" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/notification" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="requests" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

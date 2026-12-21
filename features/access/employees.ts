@@ -10,7 +10,9 @@ import type { Department } from './profile.ts'
 export const WORK_TYPES = ['OFFICE', 'FIELD', 'WFH'] as const
 export type WorkType = typeof WORK_TYPES[number]
 export type EmployeeRow = { employeeId: string, employeeCode: string, displayName: string, department: Department | null,
-  jobTitle: string | null, workType: WorkType, active: boolean, photoUrl: string | null }
+  jobTitle: string | null, workType: WorkType, active: boolean, photoUrl: string | null,
+  /** MANAGER: people report to them, or they are the company's default manager. It comes and goes with those people. */
+  role: 'ADMIN' | 'HR' | 'MANAGER' | null }
 export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null, joinedOn: string | null, managerId: string | null,
   /** Who handles leave and corrections when no manager is set; null for that person and in a company without a default. */
   defaultManager: string | null,
@@ -19,10 +21,13 @@ export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumbe
 
 const PAGE = 50
 type Row = { id: string, employee_code: string, display_name: string, department: Department | null, job_title: string | null,
-  work_type: WorkType, active: boolean, photo_path: string | null }
-const COLUMNS = `e.id, e.employee_code, e.display_name, e.department, e.job_title, e.work_type, e.active, e.photo_path`
+  work_type: WorkType, active: boolean, photo_path: string | null, role: EmployeeRow['role'] }
+const COLUMNS = `e.id, e.employee_code, e.display_name, e.department, e.job_title, e.work_type, e.active, e.photo_path,
+  COALESCE((SELECT o.role FROM access_operator_roles o WHERE o.employee_id = e.id AND o.active),
+    CASE WHEN EXISTS (SELECT 1 FROM access_manager_reports t JOIN access_employees p ON p.id = t.report_id AND p.active WHERE t.manager_id = e.id AND t.active)
+      OR EXISTS (SELECT 1 FROM access_companies dc WHERE dc.default_manager_id = e.id) THEN 'MANAGER' END) AS role`
 const rowOf = (r: Row, photoUrl: string | null): EmployeeRow => ({ employeeId: r.id, employeeCode: r.employee_code,
-  displayName: r.display_name, department: r.department, jobTitle: r.job_title, workType: r.work_type, active: r.active, photoUrl })
+  displayName: r.display_name, department: r.department, jobTitle: r.job_title, workType: r.work_type, active: r.active, photoUrl, role: r.role })
 
 /** The verified operator (database role, not a token claim). */
 async function operator(client: QueryClient, actor: Actor): Promise<ResolvedActor> {

@@ -65,12 +65,15 @@ export function FieldCard() {
     return <TodayCard kind={me.access} portion={me.portion} punches={punches} approvedBy={approver} check={check} />
   }
   const waiting = requests.some(r => r.days.some(d => d.date === today && d.status === 'PENDING'))
-  const card = waiting ? { title: 'Work from home & field work', line: 'Waiting for admin approval' }
-    : me.options.length ? { title: me.options.map(o => KIND_LABELS[o.kind]).join(' & '), line: me.options.map(o => `${o.balance} ${o.balance === 1 ? 'day' : 'days'} left`).join(' · ') + ' · Apply' } : null
-  if (!card) return null
-  return <Link href="/field" className="card quick-link">
-    <Icon name="home" size={24} />
-    <span><strong>{card.title}</strong><br />{card.line}</span>
-    <Icon name="chevron" size={18} />
+  if (!waiting && !me.options.length) return null
+  const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'} left`
+  // One option: its name on top, days below. Both: a short name before each count.
+  const [only, both] = me.options
+  return <Link href="/field" className="link-row wfh-link">
+    <span className="tile wfh-tile"><Icon name={only?.kind === 'FIELD' && !both ? 'pin' : 'home'} size={18} /></span>
+    <span className="who"><b>{both || !only ? 'WFH & field work' : KIND_LABELS[only.kind]}</b>
+      <small>{both ? me.options.map(o => `${o.kind === 'WFH' ? 'WFH' : 'Field'} ${o.balance}`).join(' · ') + ' days left' : only ? days(only.balance) : 'Today'}</small></span>
+    {waiting ? <span className="status pending">Waiting</span> : <span className="wfh-apply">Apply</span>}
+    <Icon name="chevron" size={16} />
   </Link>
 }

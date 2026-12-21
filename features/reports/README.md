@@ -12,7 +12,7 @@ Rules (Attendance & Leave Policy and HR Flow, with ELT's decisions of 7 Dec 2026
 - Late is check-in after shift start + the shift's grace (10 min). Short leave always adds to worked time; it moves the late cut-off only if it starts at or before shift start (older requests with no start time do too).
 - Late and short-hours days each have three free occasions a month; each one after that is 0.25 day absent (separate counters).
 - Full unpaid leave is 1 absent day; half-day leave covers half and the other half needs 4.5 h of work.
-- Holidays and weekly offs are never absent. Payable days = calendar days − total absent days (weekly offs and holidays paid).
+- Holidays and weekly offs are never absent. Payable days = 30 − total absent days for every full month, whatever its length (weekly offs and holidays paid); from a mid-month joining date, the days left in the month (at most 30).
 
 Routes: `GET /api/reports/month?employeeId=&month=YYYY-MM` (self, manager or HR/Admin) and
 `GET /api/reports/team?month=YYYY-MM` (totals for everyone the caller may read). The portal page is `/report`, with

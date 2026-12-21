@@ -32,9 +32,12 @@ cd apps/mobile/android && gradlew.bat assembleEltRelease
 ```
 Signing uses the same `ELT_PORTAL_KEYSTORE_*` variables. Point them at a separate Growbro keystore when you build Growbro, and back up that keystore and its passwords separately from the ELT keys. Use `BRAND=elt` (or leave it unset) for ELT.
 
+## Push notifications
+`@capacitor/push-notifications` shows requests and decisions on the phone. It needs `android/app/google-services.json` from Firebase; the steps are in `DEPLOYMENT.md`, "Phone notifications".
+
 ## EltLocation bridge
 `Capacitor.Plugins.EltLocation.current()` resolves `{latitude, longitude, accuracyM, fixAt, mock}`:
 - `fixAt` is ISO-8601 UTC from the fix's own time; `mock` is true when Android flags the fix as from a mock provider (the server rejects it).
-- It asks for fine/coarse location if needed, prefers GPS, falls back to network, and never returns a cached location.
+- It asks for fine/coarse location if needed, asks GPS, network and the phone's combined source together (GPS alone fails indoors), takes the first fix within 100 m or the best one after 20 s, and never returns a cached location.
 - Rejections: `permission_denied`, `location_off` (GPS and network both off), `location_timeout` (no fix in 20 s).
 - A missing plugin means the page is not inside the ELT app.

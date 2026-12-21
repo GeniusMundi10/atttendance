@@ -14,7 +14,6 @@
 .rp-hero{display:flex;align-items:baseline;gap:8px;margin:10px 0 4px}
 .rp-hero b{font-size:44px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .rp-hero span{color:var(--muted);font-size:15px}
-.rp-cut{margin:0 0 4px;color:var(--danger-ink);font-size:13px}
 /* The four key totals in one strip, split by thin lines, not four separate tiles. */
 .rp-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:12px 0;border:1px solid var(--line);background:var(--surface)}
 .rp-stats div{display:grid;justify-items:center;gap:1px;padding:8px 4px}

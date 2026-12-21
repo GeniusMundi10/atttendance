@@ -1,10 +1,18 @@
 /* PURPOSE: Styles for the People list and the per-employee page in Admin. */
-.pl-controls{display:grid;gap:10px;margin-bottom:12px}
+.pl-controls{display:grid;gap:8px;margin-bottom:8px}
+.pl-controls select{min-height:44px;font-size:14px}
+.pl-top{display:flex;gap:8px}
+.pl-top .search{flex:1;min-width:0;margin:0}
+.pl-filter{all:unset;box-sizing:border-box;flex:none;display:grid;place-items:center;width:48px;min-height:48px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--muted);cursor:pointer}
+.pl-filter[aria-expanded=true]{background:var(--paper);color:var(--ink)}
+.pl-filter.on{border-color:var(--orange);color:var(--accent-ink);background:var(--orange-soft)}
+.pl-filter:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
 .pl-controls .segmented{margin-bottom:0}
 .pl-list{list-style:none;margin:0;padding:0}
 .pl-list li{border-bottom:1px solid var(--line)}
 .pl-list li:last-child{border-bottom:0}
-.pl-list a{display:flex;align-items:center;gap:12px;padding:10px 4px;color:inherit;text-decoration:none;min-height:48px}
+.pl-list a{display:flex;align-items:center;gap:12px;padding:8px 2px;color:inherit;text-decoration:none;min-height:52px;box-sizing:border-box}
+.pl-list a>svg{flex:none;color:var(--muted)}
 .pl-list .who{flex:1;min-width:0;display:grid}
 .pl-list .who small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--paper);color:var(--muted);font-size:11px;font-weight:700;white-space:nowrap}
@@ -18,4 +26,26 @@
 .emp-history{list-style:none;margin:0;padding:0}
 .emp-history li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .emp-history li:last-child{border-bottom:0}
+/* Override: change a decision or apply for them. */
+.ov-hint{margin:0 2px 10px}
+.fold-card .segmented.two{grid-template-columns:1fr 1fr;margin-bottom:8px}
+@media(max-width:360px){.fold-card .segmented button{padding-inline:2px;font-size:12px;white-space:nowrap}}
+.ov-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ov-list li+li{border-top:1px solid var(--line)}
+.ov-row{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:7px 10px;color:var(--ink);cursor:pointer}
+.ov-row:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
+.ov-row .who{flex:1;min-width:0;display:grid}
+.ov-row .who b{font-size:14px}
+.ov-row .who small{color:var(--muted);font-size:12px}
+.ov-row>svg{flex:none;color:var(--muted);transition:transform .15s}
+.ov-row[aria-expanded=true]>svg{transform:rotate(90deg)}
+.ov-edit{display:grid;gap:10px;padding:2px 10px 12px;background:var(--surface)}
+.ov-edit p{margin:0}
+.ov-edit label{display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
+.ov-edit input{min-height:44px;font-size:14px}
+.ov-times{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ov-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ov-actions button{flex:1 1 auto;min-height:44px;padding:8px 14px;font-size:13.5px}
+.pl-row{display:flex;align-items:center;gap:12px;padding:8px 2px}
+.ov-empty{margin:12px 2px}
 a.link-btn{display:inline-flex;align-items:center;min-height:48px;padding:12px 22px;border-radius:999px;background:var(--orange);color:#fff;font-weight:700;text-decoration:none}

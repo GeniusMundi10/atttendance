@@ -9,6 +9,7 @@ import { PasswordField } from './PasswordField'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 import { PullToRefresh } from './PullToRefresh'
+import { forgetPhone, usePush } from './push'
 import { PullHint } from './PullHint'
 import { Toaster } from './Toast'
 
@@ -62,7 +63,7 @@ export function cached<T>(path: string): T | undefined {
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cache.clear() })
 
 // Live updates: the database sends only a signal {kind}; the section that cares re-reads its own data through the API.
-export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding' | 'field' | 'reset'
+export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding' | 'field' | 'reset' | 'notification'
 const liveListeners = new Set<(kind: LiveKind) => void>()
 // Which remembered answers each kind of change can affect; everything else stays.
 const LIVE_PATHS: Record<LiveKind, string[]> = {
@@ -75,6 +76,7 @@ const LIVE_PATHS: Record<LiveKind, string[]> = {
   onboarding: ['/api/onboarding/'],
   field: ['/api/field/'],
   reset: ['/api/password-reset/'],
+  notification: ['/api/profile/team', '/api/leave/', '/api/corrections/', '/api/field/'], // how a manager hears about their people
 }
 // A hidden tab ignores signals: coming back clears the cache and every screen reloads itself.
 const dispatchLive = (message: { payload?: { kind?: unknown } }) => {
@@ -308,6 +310,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   }, [auth, approved, userId, operator, company])
   useEffect(() => { if (auth && approved && token) auth.realtime.setAuth(token) }, [token])
 
+  usePush(token, approved)
+
   // Name and Employee ID for the top bar and Home. Another person never inherits the last one's.
   useEffect(() => { setMe(null) }, [userId])
   useLive(['face'], () => setMeLive(n => n + 1))
@@ -332,7 +336,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   if (session === undefined) return <Centered><p>Loading…</p></Centered>
   if (!auth) return <Centered><h1>Not configured</h1><p>Sign-in has not been configured on this server. Contact HR.</p></Centered>
   if (!session || !token) return <SignIn auth={auth} notice={wrongApp} />
-  const signOut = () => { void auth.auth.signOut() }
+  const signOut = () => { void forgetPhone(token).then(() => auth.auth.signOut()) }
   if (account === 'checking') return <Centered><p>Loading your account…</p></Centered>
   if (account === 'error') return <Centered><h1>Can’t reach attendance</h1><p>Check your connection and try again.</p><button onClick={() => setRecheck(n => n + 1)}>Try again</button><button className="link-button" onClick={signOut}>Sign out</button></Centered>
   if (account === 'deactivated') return <Centered><p>Your account has been deactivated. Contact HR.</p><button onClick={signOut}>Sign out</button></Centered>

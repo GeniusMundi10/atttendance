@@ -34,7 +34,7 @@ applies them.
 
 Only the reporting manager sees and decides a request (`access_reviews`: the set manager, else the
 company's default manager, else that company's HR and Admins). Rejection requires a reason. A manager
-who is also HR or Admin can change decided requests, with a reason (HR: verified `aal2` MFA). Nobody can decide their own request. Decision
+who is also HR or Admin can change decided requests, with a reason (HR: verified `aal2` MFA). An ADMIN can override any single day of anyone in their company (`POST requests/:id/override`: approve, reject, switch paid / unpaid), with a reason. Nobody can decide their own request. Decision
 history is append only. All roles, subject links, and report scope come from the
 database; routes use the existing verified portal bearer token.
 

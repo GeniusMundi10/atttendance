@@ -1,19 +1,19 @@
 /* PURPOSE: The few rules the field attendance screens and Admin field panels need beyond the shared styles. */
-.field-today{text-align:center}
+.field-today{text-align:center;padding:14px}
 .field-today.on{border-color:var(--green);background:linear-gradient(180deg,var(--green-soft),var(--surface) 55%)}
 .field-today-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
-.field-time{margin:18px 0 0;font-size:44px;font-weight:700;letter-spacing:-.045em;line-height:1.1;font-variant-numeric:tabular-nums}
-.field-state{margin:4px 0 16px;color:var(--muted);font-weight:600}
+.field-time{margin:10px 0 0;font-size:36px;font-weight:700;letter-spacing:-.045em;line-height:1.1;font-variant-numeric:tabular-nums}
+.field-state{margin:2px 0 12px;font-size:14px;color:var(--muted);font-weight:600}
 .field-today.on .field-state{color:var(--green)}
-.field-times{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;text-align:left}
-.field-times>span{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.field-times{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;text-align:left}
+.field-times>span{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .field-times>span>span{display:grid;line-height:1.3}
 .field-times small{color:var(--muted);font-size:12px}
-.field-times b{font-size:17px;font-variant-numeric:tabular-nums}
-.field-big{width:100%;min-height:60px;font-size:18px;display:flex;align-items:center;justify-content:center;gap:10px}
+.field-times b{font-size:15px;font-variant-numeric:tabular-nums}
+.field-big{width:100%;min-height:52px;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px}
 button.field-big.out{background:var(--ink);border-color:var(--ink)}
 @media(hover:hover){button.field-big.out:hover:not(:disabled){background:var(--accent-deep);border-color:var(--accent-deep)}}
-.field-note{display:flex;align-items:center;justify-content:center;gap:5px;margin:10px 0 0;font-size:13px}
+.field-note{display:flex;align-items:center;justify-content:center;gap:5px;margin:8px 0 0;font-size:12px}
 .field-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .field-row>div{flex:1;min-width:0;display:grid}
 .field-tag,.field-chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--orange-soft);color:var(--muted)}
@@ -31,7 +31,9 @@ button.field-big.out{background:var(--ink);border-color:var(--ink)}
 .field-ok{display:flex;align-items:center;justify-content:center;gap:6px;margin:-6px 0 14px;font-size:13px;color:#14552f;font-weight:600}
 button.field-big:disabled{background:#ece5df;border-color:#ece5df;color:var(--muted);opacity:1}
 button.field-big.again{background:var(--surface);color:var(--ink);border-color:var(--line)}
-.wfh-tile{background:var(--green-soft);color:var(--green);border-color:#c9ecd6}
+.wfh-tile{background:var(--orange-soft);color:var(--accent-ink);border-color:var(--edge2)}
+.wfh-link{text-decoration:none}
+.wfh-apply{flex:none;padding:3px 10px;border-radius:999px;background:var(--orange-soft);color:var(--accent-ink);font-size:12px;font-weight:700}
 .link-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:12px 14px;margin:14px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);color:var(--ink);font-weight:600}
 .link-row .who small{font-weight:400}
 .link-row>svg:last-child{color:var(--muted)}
@@ -82,11 +84,13 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .cal-grid b{padding:4px 0 6px;font-size:11px;color:var(--muted);font-weight:700}
 .cal-grid button{all:unset;box-sizing:border-box;position:relative;height:42px;display:grid;place-items:center;border-top:3px solid transparent;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer}
 .cal-grid button:disabled{color:#b9b3ac;font-weight:400;cursor:not-allowed}
-.cal-grid button.sel{padding-top:9px;border-top-color:var(--m);background:color-mix(in srgb,var(--m) 10%,var(--surface))}
-.cal-mode{position:absolute;top:2px;left:0;right:0;font-style:normal;font-size:9px;font-weight:700;line-height:1;color:var(--m)}
 .cal-grid button.today{box-shadow:inset 0 0 0 1.5px var(--orange)}
 .cal-grid button.hol::after{content:'';position:absolute;bottom:5px;width:4px;height:4px;border-radius:50%;background:#e0a100}
-.m-FULL{--m:var(--wfh-full)}.m-FIRST_HALF{--m:var(--wfh-first)}.m-SECOND_HALF{--m:var(--wfh-second)}
+.cal-mode{position:absolute;left:0;right:0;font-style:normal;line-height:1;text-align:center;pointer-events:none}
+/* Work from home and leave share one look: brand colour, and the dot is filled on the half of the day it covers. */
+.m-FULL,.m-FIRST_HALF,.m-SECOND_HALF{--m:var(--lv-paid)}
+.wfh-dot.FIRST_HALF{background:linear-gradient(90deg,var(--m) 50%,transparent 50%);box-shadow:inset 0 0 0 1px var(--m)}
+.wfh-dot.SECOND_HALF{background:linear-gradient(90deg,transparent 50%,var(--m) 50%);box-shadow:inset 0 0 0 1px var(--m)}
 .wfh-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--m)}
 .dchip small{display:inline-flex;align-items:center;gap:5px}
 .wfh-sum{display:table;width:100%;border-collapse:collapse;margin:4px 0;font-size:13px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
@@ -100,8 +104,6 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .wfh-sum-line.over{color:var(--danger-ink);font-weight:600}
 .wfh-sum-line{margin:0;font-size:13px;color:var(--muted)}
 .dchip small{font-size:11px;font-weight:600}
-.mode-pick{display:flex;flex-wrap:wrap;gap:8px}
-.mode-pick button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;transition:background-color .15s,border-color .15s}
-.mode-pick button[aria-checked=true]{background:var(--surface);border-color:var(--ink)}
-.mode-pick button:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+/* The key's half dot matches a light half-day tile. */
+.lv-key i.half{background:color-mix(in srgb,var(--m) 10%,var(--surface));box-shadow:inset 0 0 0 1.5px var(--m)}
 .field-for{margin:0;font-weight:600}

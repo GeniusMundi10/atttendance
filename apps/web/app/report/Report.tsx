@@ -161,7 +161,6 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
   const first = new Date(card.month + '-01T00:00:00Z'), lead = (first.getUTCDay() + 6) % 7
   const day = card.days.find(d => d.date === picked)
   const leave = t.paidLeave + t.unpaidLeave + t.optionalHolidays
-  const cut = t.lateDeduction + t.shortHoursDeduction
   // Each row: label, total, what it means, and the days behind it (opened on tap). Cuts list the days after the 3 free.
   const on = (...st: ReportDay['status'][]) => card.days.filter(d => st.includes(d.status))
   const late = card.days.filter(d => d.late), short = card.days.filter(d => d.shortHours)
@@ -187,7 +186,6 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
       <button type="button" className="rp-dl" aria-label="Download this month as an Excel file" onClick={onExport}><Icon name="download" size={18} /></button>
     </div>
     <p className="rp-hero"><b>{num(t.payableDays)}</b><span>payable {t.payableDays === 1 ? 'day' : 'days'} of {t.calendarDays}</span></p>
-    {cut > 0 && <p className="rp-cut">Includes {num(cut)} {cut === 1 ? 'day' : 'days'} cut: {[t.lateDeduction && `${t.lateCount} late arrivals`, t.shortHoursDeduction && `${t.shortHoursDays} short-hours days`].filter(Boolean).join(' and ')} (3 of each are free).</p>}
     <dl className="rp-stats">
       <div><dd>{num(t.present)}</dd><dt>Present</dt></div>
       <div><dd className={t.totalAbsentDays ? 'bad' : undefined}>{num(t.totalAbsentDays)}</dd><dt>Absent</dt></div>

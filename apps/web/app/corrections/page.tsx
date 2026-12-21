@@ -138,20 +138,21 @@ function Corrections() {
     </form>
     <p role="status">{message}</p>
     {!forId&&<>
-    <div className="section-head"><h2>My requests</h2><button type="button" className="hide" aria-pressed={history.mine} onClick={()=>setHistory(h=>({...h,mine:!h.mine}))}><Icon name="history" size={14}/> History</button></div>
+    {/* Empty sections show only the link to their past requests. */}
+    <div className="section-head">{mine.length>0&&<h2>My requests</h2>}<button type="button" className="hide" style={{marginLeft:'auto'}} aria-pressed={history.mine} onClick={()=>setHistory(h=>({...h,mine:!h.mine}))}><Icon name="history" size={14}/> {mine.length?'History':'Past requests'}</button></div>
     {mine.length?mine.map(day=><article className="status-card" key={day.dayId}>
       <strong>{dayText(day.date)} · {statusLabel[day.status]??day.status}</strong><p>{day.reason}</p>
       <p>In {day.proposedIn?timeText(day.proposedIn):'no change'} · Out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
-    </article>):<p className="muted">Nothing pending.</p>}
+    </article>):null}
     {history.mine&&(old.mine.length?old.mine.map(day=><Decided key={day.dayId} day={day}/>):<p>Nothing decided yet.</p>)}
     {(operator||review.length>0)&&<>
-    <div className="section-head"><h2>To review</h2><button type="button" className="hide" aria-pressed={history.review} onClick={()=>setHistory(h=>({...h,review:!h.review}))}><Icon name="history" size={14}/> History</button></div>
+    <div className="section-head">{review.length>0&&<h2>To review</h2>}<button type="button" className="hide" style={{marginLeft:'auto'}} aria-pressed={history.review} onClick={()=>setHistory(h=>({...h,review:!h.review}))}><Icon name="history" size={14}/> {review.length?'History':'Past reviews'}</button></div>
     {review.length?review.map(day=><article className="status-card" key={day.dayId}>
       <strong>{day.employeeName||'Employee'} · {dayText(day.date)}</strong><p>{day.reason}</p>
       <p>Proposed in {day.proposedIn?timeText(day.proposedIn):'no change'} · out {day.proposedOut?timeText(day.proposedOut):'no change'}</p>
       <label>Decision reason<input maxLength={1000} value={decisionReasons[day.dayId]||''} onChange={event=>setDecisionReasons(current=>({...current,[day.dayId]:event.target.value}))}/></label>
       <div className="controls"><button disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'APPROVE')}>Approve</button><button className="secondary" disabled={busy||!decisionReasons[day.dayId]?.trim()} onClick={()=>void decide(day,'REJECT')}>Reject</button></div>
-    </article>):<p className="muted">Nothing to review.</p>}
+    </article>):null}
     {history.review&&(old.review.length?old.review.map(day=><Decided key={day.dayId} day={day}/>):<p>Nothing decided yet.</p>)}
     </>}
     </>}

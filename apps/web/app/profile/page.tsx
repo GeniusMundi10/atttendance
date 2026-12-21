@@ -11,6 +11,7 @@ import type { Profile } from '../../../../features/access/profile.ts'
 import Documents from './Documents'
 import { Fold } from '../admin/Fold'
 import { toast } from '../Toast'
+import { useTeam } from '../team/TeamCard'
 import './profile.css'
 
 type Leave = { employeeId: string, workDate: string, leaveType: 'PAID' | 'UNPAID', status: string }
@@ -42,6 +43,7 @@ export default function ProfilePage() {
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [note, setNote] = useState('')
+  const team = useTeam()
   const [data, setData] = useState<{ profile: Profile, present: number, paid: number, unpaid: number, fixes: number, limit: number } | null>(null)
   const [message, setMessage] = useState('')
   const [reload, setReload] = useState(0)
@@ -113,6 +115,8 @@ export default function ProfilePage() {
         <dl className="profile-facts">
           <dt>Department</dt><dd>{p.department ? DEPARTMENT_LABELS[p.department] : 'Not set'}</dd>
           <dt>Role</dt><dd>{p.jobTitle ?? 'Not set'}</dd>
+          <dt>Access</dt><dd>{team ? { ADMIN: 'Admin', HR: 'HR', MANAGER: 'Reporting manager', EMPLOYEE: 'Employee' }[team.role] : '…'}</dd>
+          <dt>Reporting manager</dt><dd>{team ? team.manager ?? 'HR and Admins' : '…'}</dd>
           <dt>Birth date</dt><dd>{p.birthDate ? longDate.format(new Date(p.birthDate + 'T12:00:00Z')) : 'Not set'}</dd>
         </dl>
         <p className="muted small">HR keeps these up to date.</p>

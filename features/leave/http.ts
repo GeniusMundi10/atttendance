@@ -3,9 +3,9 @@ import { AccessDeniedError, AccessMfaRequiredError, resolveAuthenticatedSubject 
 import { portalIdentity } from '../../platform/auth.ts'
 import { transaction } from '../../platform/db.ts'
 import { HttpError, body, json } from '../../platform/http.ts'
-import { applyForPaidLeave, attachmentDownloadUrl, attachmentUploadUrl, cancelLeave, confirmAttachment, decidePaidLeave, getLeaveBalance, leaveCalendar, LeaveError, listLeaveRequests } from './leave.ts'
+import { applyForPaidLeave, attachmentDownloadUrl, attachmentUploadUrl, cancelLeave, confirmAttachment, decidePaidLeave, getLeaveBalance, leaveCalendar, LeaveError, listLeaveRequests, overrideLeave } from './leave.ts'
 
-type Action='balance'|'requests'|'decision'|'cancel'|'attachment'|'attachment-confirm'
+type Action='balance'|'requests'|'decision'|'override'|'cancel'|'attachment'|'attachment-confirm'
 async function serve(request:Request, action:Action, id?:string):Promise<Response> {
   const subject=await portalIdentity(request)
   return transaction(async client=>{
@@ -23,6 +23,11 @@ async function serve(request:Request, action:Action, id?:string):Promise<Respons
     if (action==='decision' && request.method==='POST' && id) {
       const data=await body(request)
       await decidePaidLeave(client,actor,{id,decision:data.decision,reason:data.reason})
+      return json({ok:true})
+    }
+    if (action==='override' && request.method==='POST' && id) {
+      const data=await body(request)
+      await overrideLeave(client,actor,{id,decision:data.decision,leaveType:data.leaveType,reason:data.reason})
       return json({ok:true})
     }
     if (action==='cancel' && request.method==='POST' && id) { await cancelLeave(client,actor,id); return json({ok:true}) }

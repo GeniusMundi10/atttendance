@@ -48,7 +48,7 @@ export function FieldSettings({ employeeId }: { employeeId: string }) {
     if (await send('/credits', { kind, amount: Number(amount), reference }, 'Credits updated.')) { setAmount(''); setReference('') }
   }
 
-  return <Fold title="Work from home & field work" sub={!data ? '' : KINDS.filter(k => data.enabled[k]).map(k => `${KIND_LABELS[k]} · ${data.balances[k]} left`).join(' · ') || 'Off'}>
+  return <Fold title="Work from home & field work" icon="home" group="person" sub={!data ? '' : KINDS.filter(k => data.enabled[k]).map(k => `${KIND_LABELS[k]} · ${data.balances[k]} left`).join(' · ') || 'Off'}>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!data ? !error && <p className="muted">Loading…</p> : <>
       {KINDS.map(k => <div key={k} className="field-row">

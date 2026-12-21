@@ -7,6 +7,7 @@ import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
 import { useOnRefresh } from './PullToRefresh'
 import { FieldCard, useFieldToday } from './field/FieldCard'
+import { TeamCard } from './team/TeamCard'
 import { OnboardingProgress } from './onboarding/OnboardingProgress'
 
 type Receipt = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
@@ -177,6 +178,7 @@ export function Home({ brief = false }: { brief?: boolean }) {
           : <><strong><span className="check" aria-hidden="true" />Checked out at {clock.format(new Date(last.recordedAt))}</strong><p>Total worked today: {duration(Date.parse(last.recordedAt) - Date.parse((firstIn ?? last).recordedAt))}</p></>}
       </div>
     </div>}
+    <TeamCard />
     <FieldCard />
 
     {faceStatus && !faceStatus.registered && <div className="card setup">
@@ -216,8 +218,8 @@ export function Home({ brief = false }: { brief?: boolean }) {
       <div><strong>Re-registration requested</strong><p>HR will reset your face.</p></div>
     </div>}
 
-    {!brief && <><div className="section-head"><h2>Recent attendance</h2>{days.length > 0 && <Link href="/history">View all<Icon name="chevron" size={16} /></Link>}</div>
+    {!brief && (punches === null || days.length > 0) && <><div className="section-head"><h2>Recent attendance</h2>{days.length > 0 && <Link href="/history">View all<Icon name="chevron" size={16} /></Link>}</div>
     {days.length ? <div className="day-rows">{days.slice(0, 3).map(day => <DayRow key={day.date} day={day} punches={punches ?? []} />)}</div>
-      : <p className="muted">{punches === null ? 'Loading…' : 'No attendance yet.'}</p>}</>}
+      : <p className="muted">Loading…</p>}</>}
   </section>
 }

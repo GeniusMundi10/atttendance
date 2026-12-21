@@ -317,6 +317,42 @@ export async function decidePaidLeave(client:QueryClient,actor:Actor,input:{id:s
   }
 }
 
+/**
+ * An ADMIN settles ONE day of someone in their company, whatever was decided before and whoever the manager is: approve or reject it,
+ * or (paid / unpaid leave) switch its type. The day leaves its batch, so the other days keep their own status. The month's single paid day
+ * still holds: a paid approval beyond it is refused. Logged in leave_decisions and in the person's change history.
+ */
+export async function overrideLeave(client:QueryClient,actor:Actor,input:{id:string,decision:unknown,leaveType?:unknown,reason?:unknown}):Promise<void> {
+  const actorId=await verified(client,actor)
+  if (input.decision!=='APPROVE' && input.decision!=='REJECT') throw new LeaveError('invalid_decision')
+  const reason=note(input.reason)
+  if (!reason) throw new LeaveError('reason_required')
+  const {employeeId,from,balances,rows}=await lockRequest(client,input.id)
+  await operatorFor(client,actorId,employeeId,['ADMIN'])
+  if (actorId===employeeId) throw new LeaveError('self_decision_forbidden',403)
+  if (from==='CANCELLED') throw new LeaveError('request_cancelled',409)
+  const row=rows.find(r=>r.id===input.id), to=input.decision==='APPROVE'?'APPROVED':'REJECTED'
+  if (!row) throw new LeaveError('already_decided',409)
+  const switchable=(t:unknown)=>t==='PAID'||t==='UNPAID'
+  const type=(input.leaveType===undefined||to==='REJECTED'?row.leave_type:input.leaveType) as LeaveType
+  if (type!==row.leave_type && !(switchable(type)&&switchable(row.leave_type))) throw new LeaveError('invalid_leave_type')
+  if (from===to && type===row.leave_type) throw new LeaveError('already_decided',409)
+  if (from==='REJECTED') {
+    const taken=await client.query("SELECT 1 FROM leave_requests WHERE employee_id=$1 AND work_date=$2 AND status IN ('PENDING','APPROVED')",[employeeId,row.work_date])
+    if (taken.rows.length) throw new LeaveError('date_already_requested',409)
+  }
+  const held=balances.get(row.month_start)!, amount=days(row.portion)
+  const reserved=number(held.reserved)-(row.leave_type==='PAID'&&from==='PENDING'?amount:0)
+  const used=number(held.used)-(row.leave_type==='PAID'&&from==='APPROVED'?amount:0)+(type==='PAID'&&to==='APPROVED'?amount:0)
+  if (reserved+used>number(held.credit)) throw new LeaveError('no_paid_day_available',409)
+  await client.query('UPDATE leave_balances SET reserved=$3,used=$4 WHERE employee_id=$1 AND month_start=$2',[employeeId,row.month_start,reserved,used])
+  await client.query('UPDATE leave_requests SET status=$2,leave_type=$3,batch_id=NULL,updated_at=now() WHERE id=$1',[row.id,to,type])
+  await client.query(`INSERT INTO leave_decisions(id,request_id,actor_employee_id,from_status,to_status,reason,is_override)
+    VALUES ($1,$2,$3,$4,$5,$6,true)`,[randomUUID(),row.id,actorId,from,to,reason])
+  await client.query('INSERT INTO access_employee_audit(employee_id,actor_employee_id,action,detail) VALUES ($1,$2,$3,$4::jsonb)',
+    [employeeId,actorId,'override.leave',JSON.stringify({date:row.work_date,from,to,fromType:row.leave_type,toType:type,reason})])
+}
+
 /** Reads (no lock) the request an attachment call names and checks the caller may touch its attachment. */
 async function attachmentTarget(client:QueryClient,actor:Actor,id:string,view:boolean) {
   const actorId=await verified(client,actor)

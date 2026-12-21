@@ -1,5 +1,8 @@
 {
   "name": "elt-attendance-mobile",
   "private": true,
-  "description": "Capacitor shell for the ELT Attendance portal; dependencies resolve from the repository root."
+  "description": "Capacitor shell for the ELT Attendance portal; dependencies resolve from the repository root; plugins are listed here too because cap sync reads this file.",
+  "dependencies": {
+    "@capacitor/push-notifications": "^8.1.0"
+  }
 }

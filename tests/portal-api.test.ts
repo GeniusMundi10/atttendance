@@ -60,7 +60,7 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   await call(manager, `field/requests/${id}/decision`, { decision: 'APPROVE' })
   const [request] = (await call(employee, 'field/requests')).requests
   assert.deepEqual([request.status, request.days], ['APPROVED', [{ date: workDate, status: 'APPROVED', portion: 'FULL' }]])
-  // Several days in one application: the Admin sees it as one pending item and skips a day by name.
+  // Several days in one application: the manager sees it as one pending item and skips a day by name.
   const more: string[] = []
   for (let n = 1; more.length < 3; n++) {
     const d = new Date(Date.now() + 330 * 60000 + (ahead + 8 + n) * 86400000).toISOString().slice(0, 10)
@@ -68,13 +68,13 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   }
   await call(admin, `field/employees/${employee}/credits`, { kind: 'WFH', amount: 2, reference: 'Email' })
   const batch = (await call(employee, 'field/requests', { kind: 'WFH', workDates: more, note: 'Exams' })).id
-  const queue = (await call(admin, 'field/requests?scope=pending')).requests
+  const queue = (await call(manager, 'field/requests?scope=pending')).requests
   assert.deepEqual(queue.map((r: any) => [r.id, r.days.length]), [[batch, 3]])
   assert.equal((await call(admin, 'field/days')).days.length, 61)
-  await call(admin, `field/requests/${batch}/decision`, { decision: 'APPROVE', skip: [more[1]], reason: 'Demo day' })
+  await call(manager, `field/requests/${batch}/decision`, { decision: 'APPROVE', skip: [more[1]], reason: 'Demo day' })
   const [partly] = (await call(employee, 'field/requests?scope=open')).requests.filter((r: any) => r.id === batch)
   assert.deepEqual([partly.status, partly.reason, partly.days.map((d: any) => d.status)], ['PARTIAL', 'Demo day', ['APPROVED', 'REJECTED', 'APPROVED']])
-  assert.deepEqual((await call(admin, 'field/requests?scope=pending')).requests, [])
+  assert.deepEqual((await call(manager, 'field/requests?scope=pending')).requests, [])
   assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 2 }])
   // A half day: `portion` must get through the HTTP layer, cost half a credit and come back on the request and the markers.
   let halfDay = ''
@@ -84,9 +84,9 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   }
   const afternoon = (await call(employee, 'field/requests', { kind: 'WFH', workDates: [halfDay], portion: 'SECOND_HALF', note: 'Afternoon at home' })).id
   assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 1.5 }])
-  const [pending] = (await call(admin, 'field/requests?scope=pending')).requests
+  const [pending] = (await call(manager, 'field/requests?scope=pending')).requests
   assert.deepEqual([pending.id, pending.days], [afternoon, [{ date: halfDay, status: 'PENDING', portion: 'SECOND_HALF' }]])
-  await call(admin, `field/requests/${afternoon}/decision`, { decision: 'APPROVE' })
+  await call(manager, `field/requests/${afternoon}/decision`, { decision: 'APPROVE' })
   const marks = await call(admin, `field/marks?from=${halfDay}&to=${halfDay}`)
   assert.deepEqual([marks.marks[employee][halfDay], marks.halves[employee][halfDay]], ['WFH', 'SECOND_HALF'])
   // Mixed days and an Admin acting for the employee: `days`, `forEmployeeId` and `reason` all reach the server.

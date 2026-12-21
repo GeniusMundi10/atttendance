@@ -64,25 +64,21 @@ function Person({ id, month, days, punches, kinds, halves }: { id: string, month
   return <>
     {!t ? <p className="muted">Loading…</p> : <div className="rec-totals">{cells.map(([label, value]) => <div key={label}><b>{value}</b><span>{label}</span></div>)}</div>}
     <div className="rec-folds">
-    <Fold title="Days" sub={days.length ? `${total(days)} worked · ${n(days.length, 'day')}` : 'No attendance'}>
-    {days.length ? <>
+    {days.length > 0 && <Fold title="Days" sub={`${total(days)} worked · ${n(days.length, 'day')}`}>
       <div className="day-rows">{days.map(d => <DayRow key={d.date} slim day={d} punches={punches} kind={kinds?.[d.date]} half={halves?.[d.date]} />)}</div>
-    </> : <p className="muted">No attendance this month.</p>}
-    </Fold>
-    <Fold title="Leave" sub={leave === null ? '' : leave.length ? n(leave.length, 'request') : 'None'}>
-    {leave === null || !t ? <p className="muted">Loading…</p> : <>
-      {leave.length ? <ul className="rec-list">{leave.map(r => <li key={r.id}>
+    </Fold>}
+    {!!leave?.length && <Fold title="Leave" sub={n(leave.length, 'request')}>
+      <ul className="rec-list">{leave.map(r => <li key={r.id}>
         <b>{dayText(r.workDate)}</b><span>{TYPE[r.leaveType] ?? r.leaveType} · {r.leaveType === 'SHORT' ? `${r.shortHours} h` : PORTION[r.portion] ?? r.portion}</span>
         <small className="muted">{[STATUS[r.status] ?? r.status, r.decidedBy && 'by ' + r.decidedBy, r.decisionReason].filter(Boolean).join(' · ')}</small>
-      </li>)}</ul> : <p className="muted">No leave this month.</p>}
-    </>}
-    </Fold>
-    <Fold title="Corrections" sub={fixes === null ? '' : fixes.length ? n(fixes.length, 'date') : 'None'}>
-    {fixes === null ? <p className="muted">Loading…</p> : fixes.length ? <ul className="rec-list">{fixes.map(f => <li key={f.dayId}>
+      </li>)}</ul>
+    </Fold>}
+    {!!fixes?.length && <Fold title="Corrections" sub={n(fixes.length, 'date')}>
+    <ul className="rec-list">{fixes.map(f => <li key={f.dayId}>
       <b>{dayText(f.date)}</b><span>In {change(f, 'IN')} · Out {change(f, 'OUT')}</span>
       <small className="muted">{[f.reason, STATUS[f.status] ?? f.status, f.decidedBy && 'by ' + f.decidedBy, f.decidedAt && when.format(new Date(f.decidedAt)), f.overrideReason && f.overrideReason !== f.reason && 'Note: ' + f.overrideReason].filter(Boolean).join(' · ')}</small>
-    </li>)}</ul> : <p className="muted">No corrections this month.</p>}
-    </Fold>
+    </li>)}</ul>
+    </Fold>}
     </div>
   </>
 }
