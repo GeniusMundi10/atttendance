@@ -474,6 +474,9 @@ tr:last-child td{border-bottom:0}
 .leave-form.leave-form{gap:10px;padding:12px}
 .leave-form .segmented{padding:3px;border-radius:10px}
 .leave-form .segmented button{min-height:34px;font-size:13px}
+.leave-form .segmented button{transition:background-color .15s,color .15s}
+.leave-form .segmented .on.paid{background:var(--green-soft);color:#14552f}
+.leave-form .segmented .on.unpaid{background:var(--orange-soft);color:#b53d12}
 .leave-form .cal{padding:2px 6px 6px;border-radius:12px}
 .leave-form .cal-head{font-size:13.5px}
 .leave-form .cal-grid b{padding:0 0 2px}
