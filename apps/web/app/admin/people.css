@@ -49,3 +49,49 @@
 .pl-row{display:flex;align-items:center;gap:12px;padding:8px 2px}
 .ov-empty{margin:12px 2px}
 a.link-btn{display:inline-flex;align-items:center;min-height:48px;padding:12px 22px;border-radius:999px;background:var(--orange);color:#fff;font-weight:700;text-decoration:none}
+/* Work from home & field work: one block per option, its editor right under it, then the history. */
+.fs-list,.fs-ledger{list-style:none;margin:0;padding:0}
+.fs-list{display:grid;gap:8px}
+.fs-list>li{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--surface)}
+.fs-head{display:flex;align-items:center;gap:10px;min-height:44px}
+.fs-head .tile{width:36px;height:36px;border-radius:11px}
+.fs-list>li.on .tile{background:var(--orange-soft);color:var(--accent-ink)}
+:is(.fs-head,.fs-ledger) .who{flex:1;min-width:0;display:grid}
+:is(.fs-head,.fs-ledger) .who b{font-size:14px}
+:is(.fs-head,.fs-ledger) .who small{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere;white-space:normal}
+.fs-head .who strong{color:var(--ink)}
+.fs-switch{all:unset;box-sizing:border-box;flex:none;display:grid;place-items:center;width:52px;height:44px;cursor:pointer}
+.fs-switch i{display:block;width:46px;height:28px;border-radius:99px;background:#8f8983;position:relative;transition:background .15s}
+.fs-switch i::after{content:'';position:absolute;inset:3px auto 3px 3px;width:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.fs-switch[aria-checked=true] i{background:#17803d}
+.fs-switch[aria-checked=true] i::after{transform:translateX(18px)}
+.fs-switch:disabled{opacity:.5}
+.fs-switch:focus-visible,.fs-more:focus-visible{outline:3px solid var(--orange);outline-offset:0;border-radius:12px}
+.fs-more{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;min-height:44px;margin-bottom:-6px;color:var(--accent-ink);font-size:13.5px;font-weight:700;cursor:pointer}
+.fs-list .fs-more{margin-left:46px}
+.fs-more svg{transition:transform .15s}
+.fs-more[aria-expanded=true] svg{transform:rotate(90deg)}
+.fs-box{display:grid;gap:10px;margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+.fs-box p{margin:0;font-size:14px}
+.fold-card .fs-box .segmented.two{margin:0}
+.fs-box label{display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
+.fs-box label input{min-height:46px;font-size:14px;width:100%}
+.fs-box button[type=submit]{width:100%;min-height:46px}
+.fs-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fs-two button{min-height:44px;padding:8px}
+.fs-count{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.fs-step{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.fs-step button{all:unset;box-sizing:border-box;width:44px;height:46px;display:grid;place-items:center;font-size:20px;cursor:pointer;background:var(--paper)}
+.fs-step button:disabled{opacity:.35;cursor:default}
+.fs-step button:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
+.fs-step input{width:56px;min-height:46px;padding:0;border:0;border-radius:0;text-align:center;font-size:17px;font-weight:700;appearance:textfield}
+.fs-step input::-webkit-inner-spin-button{appearance:none;margin:0}
+.fs-after{display:grid;text-align:right}
+.fs-after small{color:var(--muted);font-size:12px}
+.fs-after small.bad{color:#b3261e;font-weight:600}
+.fs-after b{font-size:16px;white-space:nowrap}
+.fold-card .fs-title{margin:16px 2px 4px;font-size:13px;color:var(--muted)}
+.fs-ledger li{display:flex;align-items:flex-start;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.fs-ledger li:last-child{border-bottom:0}
+.fs-amount{flex:none;min-width:40px;padding:3px 6px;border-radius:9px;background:var(--paper);color:var(--ink);text-align:center;font-size:13.5px;font-weight:700}
+.fs-amount.plus{background:var(--green-soft);color:#147a3c}
