@@ -8,6 +8,17 @@ import next from 'next'
 
 const source=name=>readFile(resolve('apps/web/app',name),'utf8')
 
+test('the remembered account never holds a kiosk code, another person\'s record or an unapproved one',async()=>{
+  const store=new Map();globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}
+  try {
+    const {readLast,writeLast}=await import('../apps/web/app/lastAccount.ts'), account={state:'approved',operator:false,role:null}
+    writeLast({userId:'a',account,me:{employeeId:'e',activeCodeRequest:{requestId:'secret-request',siteId:'s',state:'ISSUED',expiresAt:'x'}}})
+    assert.doesNotMatch([...store.values()].join(),/secret-request|ISSUED/)
+    assert.equal(readLast('a').me.employeeId,'e'); assert.equal(readLast('b'),null); assert.equal(readLast(undefined),null)
+    writeLast({userId:'a',account:{...account,state:'deactivated'},me:null}); assert.equal(readLast('a'),null)
+    writeLast(null); assert.equal(store.size,0)
+  } finally { delete globalThis.localStorage }
+})
 test('the employee app keeps the account-wide face-enrollment contract',async()=>{
   const [home,admin,shell,styles,employee]=await Promise.all([source('Home.tsx'),source('admin/AdminHome.tsx'),source('AppShell.tsx'),source('styles.css'),source('admin/employee/page.tsx')])
   assert.match(shell,/api<Me>\('\/api\/me\/face-enrollment'/)
