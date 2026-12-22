@@ -3,17 +3,19 @@ import { resolveAuthenticatedSubject } from '../access/access.ts';
 import { portalIdentity } from '../../platform/auth.ts';
 import { transaction } from '../../platform/db.ts';
 import { body, HttpError, json } from '../../platform/http.ts';
-import { correctionLimit, createCorrectionRequest, decideCorrectionDay, listCorrectionDays } from './corrections.ts';
+import { type CorrectionScope, correctionLimit, createCorrectionRequest, decideCorrectionDay, listCorrectionDays, overrideCorrectionDay } from './corrections.ts';
 
 export async function correctionsApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request);
   if (parts.length === 1 && parts[0] === 'requests') {
     if (request.method === 'GET') {
-      const scope = new URL(request.url).searchParams.get('scope') ?? 'mine';
-      if (scope !== 'mine' && scope !== 'review') throw new HttpError(400, 'invalid_scope');
+      const query = new URL(request.url).searchParams;
+      const name = query.get('scope') ?? 'mine';
+      if (!['mine', 'decided', 'review', 'person'].includes(name)) throw new HttpError(400, 'invalid_scope');
+      const scope = name === 'review' && query.get('decided') === '1' ? 'review_decided' : name as CorrectionScope;
       return transaction(async tx => {
         const actor = await resolveAuthenticatedSubject(tx, subject);
-        return json({ days: await listCorrectionDays(tx, actor, scope), limit: correctionLimit() });
+        return json({ days: await listCorrectionDays(tx, actor, scope, query.get('employeeId') ?? undefined), limit: correctionLimit() });
       });
     }
     if (request.method === 'POST') {
@@ -24,11 +26,11 @@ export async function correctionsApi(request: Request, parts: string[]): Promise
       });
     }
   }
-  if (parts.length === 3 && parts[0] === 'days' && parts[2] === 'decision' && request.method === 'POST') {
+  if (parts.length === 3 && parts[0] === 'days' && (parts[2] === 'decision' || parts[2] === 'override') && request.method === 'POST') {
     const data = await body(request);
     return transaction(async tx => {
       const actor = await resolveAuthenticatedSubject(tx, subject);
-      return json({ day: await decideCorrectionDay(tx, actor, parts[1]!, data) });
+      return json({ day: await (parts[2] === 'override' ? overrideCorrectionDay : decideCorrectionDay)(tx, actor, parts[1]!, data) });
     });
   }
   throw new HttpError(404, 'unknown_endpoint');

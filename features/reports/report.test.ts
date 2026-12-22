@@ -106,7 +106,7 @@ test('report queries: own month with punches, a correction and leave; team total
     await db.query(`SET search_path TO "${schema}"`)
     for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/003_signup_requests', 'access/migrations/008_joined_on', 'access/migrations/009_company',
       'attendance/migrations/001_punches', 'corrections/migrations/001_corrections', 'leave/migrations/001_paid_leave',
-      'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'leave/migrations/004_leave_more', 'leave/migrations/005_short_leave_halves', 'leave/migrations/007_short_leave_minutes', 'schedule/migrations/001_schedule',
+      'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'leave/migrations/004_leave_more', 'leave/migrations/005_short_leave_halves', 'schedule/migrations/001_schedule',
       'schedule/migrations/003_grace', 'schedule/migrations/005_policy_day', 'schedule/migrations/006_employee_timings']) await db.query(await read(`../${f}.sql`))
     const [emp, hr, device, site] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Office'])
@@ -149,4 +149,27 @@ test('report queries: own month with punches, a correction and leave; team total
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()
   }
+})
+
+test('every full month is paid on 30 days, whatever its length', () => {
+  const none = new Map([[SHIFT, 10]])
+  for (const month of ['2026-02', '2026-06', '2026-12']) {
+    const { totals } = buildMonth(month, month + '-01', [], [], [], none)
+    assert.equal(totals.calendarDays, 30)
+    assert.equal(totals.payableDays, 30)
+  }
+  assert.equal(buildMonth('2026-12', '2026-12-01', [], [], [], none, '2026-12-02').totals.payableDays, 30)
+  assert.equal(buildMonth('2026-12', '2026-12-01', [], [], [], none, '2026-12-31').totals.payableDays, 1)
+})
+
+test('nothing counts before the joining date, and payable days start from it', () => {
+  // Joined on Thursday 18 June: the 1st–17th are not absent, and payable days are the 13 days from the 18th.
+  const { days, totals } = buildMonth('2026-06', '2026-06-22', schedule(), [punch('2026-06-18', '09:25', '18:40')], [], new Map([[SHIFT, 10]]), '2026-06-18')
+  assert.equal(days.find(d => d.date === '2026-06-10')!.status, 'NOT_JOINED')
+  assert.equal(days.find(d => d.date === '2026-06-18')!.status, 'PRESENT')
+  assert.equal(totals.calendarDays, 13)
+  assert.equal(totals.absent, 2)               // Fri 19th and Sat 20th; Sunday 21st is off and the 22nd is today
+  assert.equal(totals.payableDays, 13 - totals.totalAbsentDays)
+  // Joining after the month: nothing payable.
+  assert.equal(buildMonth('2026-06', '2026-06-22', schedule(), [], [], new Map([[SHIFT, 10]]), '2026-07-01').totals.payableDays, 0)
 })

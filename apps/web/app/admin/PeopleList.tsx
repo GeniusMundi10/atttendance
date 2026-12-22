@@ -9,6 +9,7 @@ import { FieldTag, useFieldMarks } from '../field/marks'
 import { type EmployeeRow } from './people-types'
 import './people.css'
 
+export const ROLE = { ADMIN: 'Admin', HR: 'HR', MANAGER: 'Manager' }
 const STATUSES = [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']] as const
 
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
@@ -20,6 +21,7 @@ export function PeopleList() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active')
   const [department, setDepartment] = useState('')
+  const [filters, setFilters] = useState(false)
   // The default list (no search, Active, every department) comes back from memory on a revisit.
   const first = cached<{ employees: EmployeeRow[], total: number }>('/api/employees-admin/?' + new URLSearchParams({ q: '', status: 'active', department: '', offset: '0' }))
   const [rows, setRows] = useState<EmployeeRow[] | null>(first?.employees ?? null)
@@ -44,14 +46,16 @@ export function PeopleList() {
   return <div className="card">
     <h2>People</h2>
     <div className="pl-controls">
-      <label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search name, code, email or number" aria-label="Search people" value={input} onChange={e => setInput(e.target.value)} /></label>
+      <div className="pl-top"><label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search name, code, email or number" aria-label="Search people" value={input} onChange={e => setInput(e.target.value)} /></label>
+        <button type="button" className={'pl-filter' + (status !== 'active' || department ? ' on' : '')} aria-label="Filters" aria-expanded={filters} onClick={() => setFilters(f => !f)}><Icon name="filter" size={18} /></button></div>
+      {filters && <>
       <div className="segmented" role="group" aria-label="Status">
         {STATUSES.map(([key, label]) => <button key={key} type="button" aria-pressed={status === key} className={status === key ? 'on' : undefined} onClick={() => setStatus(key)}>{label}</button>)}
       </div>
       <select aria-label="Department" value={department} onChange={e => setDepartment(e.target.value)}>
         <option value="">All departments</option>
         {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-      </select>
+      </select></>}
     </div>
     {message && <p className="form-error" role="alert">{message}</p>}
     {rows && <p className="muted small">{total} {total === 1 ? 'person' : 'people'}</p>}
@@ -59,7 +63,7 @@ export function PeopleList() {
       <Link href={'/admin/employee?id=' + encodeURIComponent(p.employeeId)}>
         <Avatar name={p.displayName} photoUrl={p.photoUrl} />
         <span className="who"><b>{p.displayName}<FieldTag kind={marks[p.employeeId]?.[today]} half={halves[p.employeeId]?.[today]} /></b><small>{p.employeeCode}{(p.department || p.jobTitle) && ' · ' + [p.department && DEPARTMENT_LABELS[p.department], p.jobTitle].filter(Boolean).join(' · ')}</small></span>
-        {!p.active && <span className="chip warn">Inactive</span>}
+        {p.role && <span className="chip">{ROLE[p.role]}</span>}{!p.active && <span className="chip warn">Inactive</span>}<Icon name="chevron" size={14} />
       </Link></li>)}</ul> : <p className="muted empty">No one matches.</p>)}
     {rows && rows.length < total && <button type="button" className="secondary pl-more" onClick={() => void more()}>Show more</button>}
   </div>

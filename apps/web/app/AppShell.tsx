@@ -9,10 +9,24 @@ import { PasswordField } from './PasswordField'
 import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 import { PullToRefresh } from './PullToRefresh'
+import { forgetPhone, usePush } from './push'
 import { PullHint } from './PullHint'
 import { Toaster } from './Toast'
 
-type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, signOut: () => void, requireMfa: () => void }
+export type Me = {
+  employeeId: string
+  displayName: string
+  employeeCode: string | null
+  registered: boolean
+  approvalPending: boolean
+  registrationAvailable: boolean
+  reregistrationRequested: boolean
+  eligibleSites: { siteId: string, siteName: string }[]
+  activeCodeRequest: { requestId: string, siteId: string, state: string, expiresAt: string } | null
+  notice: { version: string, text: string } | null
+}
+/** `me` is GET /api/me/face-enrollment, read once here for the top bar and Home; `reloadMe` asks for it again. */
+type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, me: Me | null, meError: boolean, reloadMe: () => void, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
 export function useAuth(): Auth {
   const value = useContext(AuthContext)
@@ -49,7 +63,7 @@ export function cached<T>(path: string): T | undefined {
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cache.clear() })
 
 // Live updates: the database sends only a signal {kind}; the section that cares re-reads its own data through the API.
-export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding' | 'field'
+export type LiveKind = 'punch' | 'leave' | 'correction' | 'signup' | 'face' | 'document' | 'onboarding' | 'field' | 'reset' | 'notification'
 const liveListeners = new Set<(kind: LiveKind) => void>()
 // Which remembered answers each kind of change can affect; everything else stays.
 const LIVE_PATHS: Record<LiveKind, string[]> = {
@@ -61,6 +75,8 @@ const LIVE_PATHS: Record<LiveKind, string[]> = {
   document: ['/api/documents/', '/api/onboarding/'],
   onboarding: ['/api/onboarding/'],
   field: ['/api/field/'],
+  reset: ['/api/password-reset/'],
+  notification: ['/api/profile/team', '/api/leave/', '/api/corrections/', '/api/field/'], // how a manager hears about their people
 }
 // A hidden tab ignores signals: coming back clears the cache and every screen reloads itself.
 const dispatchLive = (message: { payload?: { kind?: unknown } }) => {
@@ -162,6 +178,8 @@ const icons = {
   plus: 'M12 5v14M5 12h14',
   check: 'M20 6 9 17l-5-5',
   lock: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   code: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h3v3h-3z',
 }
 export function Icon({ name, size = 22 }: { name: keyof typeof icons, size?: number }) {
@@ -221,7 +239,7 @@ const tabs = [
   { href: '/history', label: 'History', icon: 'history' },
   { href: '/leave', label: 'Leave', icon: 'leave' },
   { href: '/corrections', label: 'Corrections', icon: 'fix' },
-  { href: '/settings', label: 'Settings', icon: 'settings' },
+  { href: '/profile', label: 'Profile', icon: 'user' },
 ] as const
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -243,6 +261,10 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const [operatorRole, setOperatorRole] = useState<'HR' | 'ADMIN' | null>(null)
   const [mfa, setMfa] = useState(false)
   const [recheck, setRecheck] = useState(0)
+  const [me, setMe] = useState<Me | null>(() => cached<Me>('/api/me/face-enrollment') ?? null)
+  const [meError, setMeError] = useState(false)
+  const [meReload, setMeReload] = useState(0)
+  const [meLive, setMeLive] = useState(0)
   // The tab just tapped, so the pill moves immediately instead of waiting for the route to load.
   const [tapped, setTapped] = useState<string | null>(null)
   useEffect(() => setTapped(null), [path])
@@ -288,10 +310,33 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   }, [auth, approved, userId, operator, company])
   useEffect(() => { if (auth && approved && token) auth.realtime.setAuth(token) }, [token])
 
+  usePush(token, approved)
+
+  // Name and Employee ID for the top bar and Home. Another person never inherits the last one's.
+  useEffect(() => { setMe(null) }, [userId])
+  useLive(['face'], () => setMeLive(n => n + 1))
+  useEffect(() => {
+    if (!approved || !token) return
+    const controller = new AbortController()
+    api<Me>('/api/me/face-enrollment', token, { signal: controller.signal })
+      .then(next => { if (!controller.signal.aborted) { setMe(next); setMeError(false) } })
+      .catch(error => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.code === 'mfa_required') setMfa(true)
+        else setMeError(true)
+      })
+    return () => controller.abort()
+  }, [token, approved, meReload, meLive])
+  useEffect(() => {
+    const onReturn = () => { if (document.visibilityState === 'visible') setMeReload(n => n + 1) }
+    document.addEventListener('visibilitychange', onReturn)
+    return () => document.removeEventListener('visibilitychange', onReturn)
+  }, [])
+
   if (session === undefined) return <Centered><p>Loading…</p></Centered>
   if (!auth) return <Centered><h1>Not configured</h1><p>Sign-in has not been configured on this server. Contact HR.</p></Centered>
   if (!session || !token) return <SignIn auth={auth} notice={wrongApp} />
-  const signOut = () => { void auth.auth.signOut() }
+  const signOut = () => { void forgetPhone(token).then(() => auth.auth.signOut()) }
   if (account === 'checking') return <Centered><p>Loading your account…</p></Centered>
   if (account === 'error') return <Centered><h1>Can’t reach attendance</h1><p>Check your connection and try again.</p><button onClick={() => setRecheck(n => n + 1)}>Try again</button><button className="link-button" onClick={signOut}>Sign out</button></Centered>
   if (account === 'deactivated') return <Centered><p>Your account has been deactivated. Contact HR.</p><button onClick={signOut}>Sign out</button></Centered>
@@ -307,7 +352,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     <button className="link-button" onClick={signOut}>Sign out</button>
   </Centered>
 
-  const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, signOut, requireMfa: () => setMfa(true) }
+  const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, me, meError, reloadMe: () => setMeReload(n => n + 1), signOut, requireMfa: () => setMfa(true) }
+  const initials = me ? me.displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') : ''
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">
@@ -319,16 +365,8 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
       <main>
         <PullHint />
         <header className="topbar" style={{ viewTransitionName: 'topbar' }}>
-          <details className="menu" key={path}>
-            <summary aria-label="Menu"><Icon name="menu" /></summary>
-            <div className="menu-panel">
-              <p className="menu-email">{value.email}</p>
-              <Link href="/profile"><Icon name="user" size={20} />Profile</Link>
-              {operator && <Link href="/admin"><Icon name="admin" size={20} />Admin</Link>}
-              <button type="button" onClick={signOut}><Icon name="logout" size={20} />Sign out</button>
-            </div>
-          </details>
-          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><b>HR <span>Flow</span></b><small>By {brand.name}</small></Link>
+          <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.barLogo} alt="" height={40} /><span className="wordmark-text"><b>HR <span>Flow</span></b><small>By {brand.name}</small></span></Link>
+          {me && <Link href="/profile" className="me-link" aria-label="Your profile"><span className="me-name">{me.displayName.split(' ')[0]}</span><span className="me-initials" aria-hidden="true">{initials}</span></Link>}
         </header>
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
         <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>

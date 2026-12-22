@@ -9,6 +9,9 @@ import { Avatar, DEPARTMENT_LABELS } from '../../Avatar'
 import Documents from '../../profile/Documents'
 import { FieldSettings } from '../FieldSettings'
 import { ShiftTimings } from '../ShiftTimings'
+import { Fold } from '../Fold'
+import { ROLE } from '../PeopleList'
+import { Override } from '../Override'
 import '../../field/field.css'
 import { WORK_LABELS, type EmployeeDetail } from '../people-types'
 import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
@@ -17,6 +20,7 @@ import '../people.css'
 import { KIND_LABELS } from '../../field/FieldCard'
 import { FieldTag, markText, useFieldMarks } from '../../field/marks'
 import { toast } from '../../Toast'
+import { dayText } from '../../dates'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** Day, month and year dropdowns instead of the browser's dd-mm-yyyy box. A half-filled date is sent as is and the server answers "Check the birth date." */
@@ -77,13 +81,18 @@ function sentence(h: EmployeeDetail['history'][number]) {
   else if (h.action === 'employee.deactivate') what = 'deactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
   else if (h.action === 'employee.manager') what = `changed the reporting manager from ${show('manager', d.from)} to ${show('manager', d.to)}`
   else if (h.action === 'field.enable' || h.action === 'field.disable') what = `switched ${KIND_LABELS[d.kind as keyof typeof KIND_LABELS] ?? 'field work'} ${h.action === 'field.enable' ? 'on' : 'off'}`
+  else if (h.action.startsWith('override.')) {
+    const kind = h.action === 'override.leave' ? 'leave' : h.action === 'override.correction' ? 'the correction' : (KIND_LABELS[d.kind as keyof typeof KIND_LABELS] ?? 'field work').toLowerCase()
+    const word = (s: unknown) => String(s ?? '').toLowerCase(), retimed = d.fromIn !== d.toIn || d.fromOut !== d.toOut
+    what = `overrode ${kind} for ${dayText(String(d.date))}: ${d.from === d.to ? retimed ? 'changed the times' : `changed ${word(d.fromType)} to ${word(d.toType)}` : `${word(d.from)} to ${word(d.to)}`} (${String(d.reason ?? '')})`
+  }
   else if (h.action === 'employee.reactivate') what = 'reactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
   else what = h.action
   return `${who} ${what} · ${when.format(new Date(h.at))}`
 }
 
 function Employee() {
-  const { token, operator, operatorRole } = useAuth()
+  const { token, operator, operatorRole, me } = useAuth()
   const params = useSearchParams()
   const id = params.get('id') ?? ''
   const [emp, setEmp] = useState<EmployeeDetail | null>(null)
@@ -182,24 +191,25 @@ function Employee() {
 
   if (!operator || denied) return <section><h1>Employee</h1><p className="muted">You don't have access to this page.</p></section>
   return <section className="admin">
-    <Link href="/admin" className="back"><Icon name="chevron" size={16} />Admin · People and access</Link>
+    <Link href="/" className="back"><Icon name="chevron" size={16} />Home</Link>
     {!id ? <p className="muted">No one selected.</p> : loadError ? <p className="form-error" role="alert">{loadError}</p> : !emp ? <p className="muted">Loading…</p> : <>
       <div className="emp-head">
-        <Avatar name={emp.displayName} photoUrl={emp.photoUrl} size={64} />
+        <Avatar name={emp.displayName} photoUrl={emp.photoUrl} size={52} />
         <div><h1>{emp.displayName}<FieldTag kind={mark} half={half} /></h1>
           <span className="muted">{emp.employeeCode}</span>
           <div className="chips">
-            <span className={'chip ' + (emp.active ? 'ok' : 'warn')}>{emp.active ? 'Active' : 'Inactive'}</span>
+            {!emp.active && <span className="chip warn">Inactive</span>}
             {mark && <span className="chip ok">{markText(mark, half)} today</span>}
-            {emp.operatorRole && <span className="chip">{emp.operatorRole === 'ADMIN' ? 'Admin' : 'HR'}</span>}
-            <span className="chip">{emp.faceRegistered ? 'Face registered' : 'No face registered'}</span>
+            {emp.role && <span className="chip">{ROLE[emp.role]}</span>}
           </div></div>
       </div>
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
 
-      <form className="card emp-form" onSubmit={save}>
-        <h2>Details</h2>
+      {operatorRole === 'ADMIN' && me?.employeeId !== id && <Override key={'override-' + id} employeeId={id} name={emp.displayName} onChanged={() => setN(v => v + 1)} />}
+
+      <Fold title="Details" icon="user" group="person" sub={[form.department && DEPARTMENT_LABELS[form.department as keyof typeof DEPARTMENT_LABELS], form.jobTitle].filter(Boolean).join(' · ') || form.email || 'Name, contact, role and manager'}>
+      <form className="emp-form" onSubmit={save}>
         <label>Full name<input required maxLength={120} value={form.displayName} onChange={set('displayName')} /></label>
         <label>Email (sign-in)<input type="email" value={form.email} onChange={set('email')} /></label>
         <label>WhatsApp number<input type="tel" placeholder="+91 98765 43210" value={form.whatsappNumber} onChange={set('whatsappNumber')} /></label>
@@ -212,17 +222,18 @@ function Employee() {
           {/* Without the people list the current manager cannot be named, so the field is locked rather than showing "Not set". */}
           {peopleDown ? <option value={form.managerId}>Unavailable right now</option> : <option value="">{emp.defaultManager ? `Default: ${emp.defaultManager}` : 'Not set'}</option>}
           {!peopleDown && people.filter(p => p.employeeId !== id).map(p => <option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}
-        </select>{peopleDown && <small className="muted">The people list could not load, so the manager cannot be changed now. Pull down to try again.</small>}</label>
+        </select>{peopleDown && <small className="muted">The people list could not load, so the manager cannot be changed now. Pull down to try again.</small>}
+          <small className="muted">Their leave, corrections and work from home requests go to this person, including those already waiting.</small></label>
         <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
         <label>Joining date<input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></label>
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
+      </Fold>
 
       {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={'timings-' + id} employeeId={id} />}
       {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={'field-' + id} employeeId={id} />}
 
-      <div className="card">
-        <h2>Status</h2>
+      <Fold title="Status" icon="lock" group="person" sub={emp.active ? 'Active' : 'Inactive'}>
         {emp.active ? !deactivating ? <button type="button" className="secondary" onClick={() => setDeactivating(true)}>Deactivate</button> : <form className="emp-form" onSubmit={ev => { ev.preventDefault(); if (statusReason.trim()) setStatusConfirm(true) }}>
           <label>Reason (kept for audit)<textarea rows={2} required maxLength={500} value={statusReason} onChange={e => { setStatusReason(e.target.value); setStatusConfirm(false) }} /></label>
           <div className="controls"><button type="submit" className="secondary" disabled={!statusReason.trim() || busy}>Review</button><button type="button" className="secondary" onClick={() => { setDeactivating(false); setStatusConfirm(false) }}>Cancel</button></div>
@@ -235,19 +246,16 @@ function Employee() {
           <p>{emp.active ? "They won't be able to sign in or punch at the kiosk. Their history is kept." : 'They will be able to sign in and punch again.'}</p>
           <div className="controls"><button disabled={busy} onClick={() => void setActive(!emp.active)}>{emp.active ? 'Confirm deactivate' : 'Confirm reactivate'}</button><button className="secondary" disabled={busy} onClick={() => setStatusConfirm(false)}>Cancel</button></div>
         </div>}
-      </div>
+      </Fold>
 
-      <div className="card">
-        <h2>Onboarding</h2>
-        {onboarding && <p className="muted">{onboarding.doneCount} of {onboarding.total} done</p>}
+      <Fold title="Onboarding" icon="list" group="person" sub={onboarding ? `${onboarding.doneCount} of ${onboarding.total} done` : 'Not started'}>
         <div className="controls"><button type="button" disabled={busy} onClick={() => void onboard('start')}>Start onboarding</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => void onboard('stop')}>Stop</button></div>
-      </div>
+      </Fold>
 
-      <div className="card"><h2>Documents</h2><Documents key={id} employeeId={id} operator /></div>
+      <Fold title="Documents" icon="file" group="person" sub="ID, bank and joining papers"><Documents key={id} employeeId={id} operator /></Fold>
 
-      <details className="card fold-card" ref={resetRef}>
-        <summary><h2>Face registration</h2><span className="muted">{emp.faceRegistered ? 'Registered' : 'Not registered'}</span></summary>
+      <Fold title="Face registration" icon="face" group="person" sub={emp.faceRegistered ? 'Registered' : 'Not registered'} foldRef={resetRef}>
         <form className="wide-form" onSubmit={(ev: FormEvent) => { ev.preventDefault(); if (resetReason.trim()) setResetConfirm(true) }}>
           <label htmlFor="reset-reason">Reason (kept for audit)<textarea id="reset-reason" rows={2} required value={resetReason} onChange={e => { setResetReason(e.target.value); setResetConfirm(false) }} /></label>
           <button type="submit" className="secondary" disabled={!resetReason.trim() || busy}>Review reset</button>
@@ -257,12 +265,11 @@ function Employee() {
           <p>This will retire the employee’s face templates across all sites and invalidate pending enrollment codes and claims. Attendance, corrections, and leave history stay unchanged.</p>
           <div className="controls"><button onClick={() => void reset()} disabled={busy}>{busy ? 'Resetting…' : 'Confirm reset'}</button><button className="secondary" onClick={() => setResetConfirm(false)} disabled={busy}>Cancel</button></div>
         </div>}
-      </details>
+      </Fold>
 
-      <div className="card">
-        <h2>History</h2>
-        {emp.history.length ? <ul className="emp-history">{emp.history.map((h, i) => <li key={i}>{sentence(h)}</li>)}</ul> : <p className="muted">No changes yet.</p>}
-      </div>
+      {emp.history.length > 0 && <Fold title="History" icon="history" group="person" sub={`${emp.history.length} ${emp.history.length === 1 ? 'change' : 'changes'}`}>
+        <ul className="emp-history">{emp.history.map((h, i) => <li key={i}>{sentence(h)}</li>)}</ul>
+      </Fold>}
     </>}
   </section>
 }

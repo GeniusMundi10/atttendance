@@ -10,7 +10,7 @@ export async function migrate(pool: Pool, root = resolve('features')) {
   return transaction(async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('elt_schema_migrations'))")
     await client.query('CREATE TABLE IF NOT EXISTS elt_schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())')
-    for (const feature of ['access', 'leave', 'schedule', 'biometrics', 'attendance', 'corrections', 'documents', 'onboarding', 'live']) {
+    for (const feature of ['access', 'leave', 'schedule', 'biometrics', 'attendance', 'corrections', 'documents', 'onboarding', 'live', 'notifications']) {
       const dir = join(root,feature,'migrations')
       const files = (await readdir(dir)).filter(file => file.endsWith('.sql')).sort()
       if (!files.length) throw new Error('Missing migrations for ' + feature)
@@ -40,7 +40,7 @@ export async function migrate(pool: Pool, root = resolve('features')) {
           'kiosk_face_enrollment_limits','kiosk_face_registration_resets','kiosk_face_reregistration_requests','attendance_punches','attendance_audit','attendance_outbox','attendance_field_grants','attendance_field_punches','attendance_field_credits','attendance_field_requests',
           'correction_requests','correction_days','leave_work_dates','leave_balances','leave_requests','leave_decisions',
           'schedule_shifts','schedule_holidays','schedule_assignments','schedule_audit','schedule_employee_timings',
-          'document_types','employee_documents','document_audit','onboarding_policies','onboarding_employees','access_employee_audit']
+          'document_types','employee_documents','document_audit','onboarding_policies','onboarding_employees','access_employee_audit','access_reset_requests','access_reset_attempts','notifications','notification_devices']
         LOOP
           EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
           EXECUTE format('REVOKE ALL ON TABLE %I FROM PUBLIC', t);

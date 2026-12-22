@@ -1,8 +1,7 @@
 'use client'
-// PURPOSE: Admin home panels for work from home and field work: a link to the requests, and (Admin) review of
+// PURPOSE: Admin home panels for work from home and field work: (Admin) review of
 // location-stamped punches with their flags.
 import { useEffect, useState, type FormEvent } from 'react'
-import Link from 'next/link'
 import { Icon, api, cached, useAuth } from '../AppShell'
 import { Avatar } from '../Avatar'
 import { useOnRefresh } from '../PullToRefresh'
@@ -44,14 +43,8 @@ export function FieldPunches() {
   }
   const review = async (e: FormEvent) => { e.preventDefault(); if (await post(`/api/field/punches/${reviewing}/review`, { note })) { setReviewing(''); setNote('') } }
 
-  const requests = <Link href="/field" className="card quick-link">
-    <Icon name="pin" size={24} />
-    <span><strong>Work from home &amp; field work</strong><br />Requests and approvals</span>
-    <Icon name="chevron" size={18} />
-  </Link>
-  if (!admin) return requests
+  if (!admin) return null
   return <>
-    {requests}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="card">
       <h2><Icon name="pin" size={20} /> Field punches</h2>

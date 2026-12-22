@@ -5,6 +5,11 @@
 .profile-facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0 0}
 .profile-facts dt{color:var(--muted)}
 .profile-facts dd{margin:0;font-weight:600}
-.photo-row{display:flex;align-items:center;gap:16px;margin-bottom:12px}
 .birthdays li.today strong{color:var(--orange)}
 .dept-filter{margin:10px 0}
+.card.profile-head{margin-bottom:14px}
+.photo-pick{flex:none;display:grid;justify-items:center;gap:4px;cursor:pointer;color:var(--orange);font-size:12px;font-weight:700}
+.photo-pick:focus-within{outline:2px solid var(--orange);outline-offset:4px;border-radius:12px}
+.profile-head .small{font-size:13px;overflow-wrap:anywhere}
+.profile-links{display:flex;gap:18px;margin:12px 0 0;font-weight:600}
+.sign-out{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:6px}

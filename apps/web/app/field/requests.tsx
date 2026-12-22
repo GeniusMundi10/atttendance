@@ -5,8 +5,9 @@ import type { FieldDay, FieldRequest, Portion, RequestStatus } from '../../../..
 export const KINDS_TEXT = { WFH: 'Work from home', FIELD: 'Field work' }
 /** What the employee picks, and what everyone reads. FIRST_HALF is the morning, SECOND_HALF the afternoon. */
 export const PORTION_TEXT: Record<Portion, string> = { FULL: 'Full day', FIRST_HALF: 'First half (morning)', SECOND_HALF: 'Second half (afternoon)' }
-/** Short form for tight spots such as day chips. */
-export const PORTION_SHORT: Record<Exclude<Portion, 'FULL'>, string> = { FIRST_HALF: 'AM', SECOND_HALF: 'PM' }
+/** Mode names on the apply screen and in day chips; PORTION_LABEL is the word on a calendar tile. */
+export const PORTION_CHIP: Record<Portion, string> = { FULL: 'Full day', FIRST_HALF: '1st half', SECOND_HALF: '2nd half' }
+export const PORTION_LABEL: Record<Portion, string> = { FULL: 'Full', FIRST_HALF: '1st half', SECOND_HALF: '2nd half' }
 /** Credits one day of this portion uses; the same rule as `creditsOf` on the server, which a screen cannot import. */
 export const unitsOf = (portion: Portion) => portion === 'FULL' ? 1 : 0.5
 /** "Half day", "1 day", "2.5 days". */
@@ -41,6 +42,28 @@ export function sizeText(days: FieldDay[], brief = false): string {
   return (brief ? PORTION_BRIEF[half] : PORTION_TEXT[half]) + (live > 1 ? ` × ${live} days` : '')
 }
 
+const monthOf = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' })
+/** Sorted dates as "23, 24, 25 Dec · 2 Jan": days grouped under their month. */
+const dateList = (days: string[]) => {
+  const groups: [string, number[]][] = []
+  for (const d of days) {
+    const m = monthOf.format(new Date(d + 'T12:00:00Z')), last = groups.at(-1)
+    if (last?.[0] === m) last[1].push(Number(d.slice(8))); else groups.push([m, [Number(d.slice(8))]])
+  }
+  return groups.map(([m, ds]) => `${ds.join(', ')} ${m}`).join(' · ')
+}
+/** What was picked on the apply calendar, for leave and work from home alike: one row per mode, then the total. */
+export function PickSummary({ rows, over = false }: { rows: { key: string, cls: string, label: string, portion: Portion, dates: string[] }[], over?: boolean }) {
+  const shown = rows.filter(r => r.dates.length), days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
+  const dates = shown.reduce((n, r) => n + r.dates.length, 0)
+  if (!dates) return null
+  return <table className="wfh-sum" aria-live="polite">
+    <thead><tr><th scope="col">Mode</th><th scope="col">Dates</th><th scope="col">Uses</th></tr></thead>
+    <tbody>{shown.map(r => <tr key={r.key} className={r.cls}><th scope="row"><i className={'wfh-dot ' + r.portion} />{r.label}</th><td>{dateList(r.dates)}</td><td>{days(r.dates.length * unitsOf(r.portion))}</td></tr>)}</tbody>
+    <tfoot><tr className={over ? 'over' : undefined}><th scope="row">Total</th><td>{dates} {dates === 1 ? 'date' : 'dates'}</td><td>{days(shown.reduce((n, r) => n + r.dates.length * unitsOf(r.portion), 0))}</td></tr></tfoot>
+  </table>
+}
+
 export const STATUS: Record<RequestStatus, { text: string, cls: string }> = {
   PENDING: { text: 'Pending', cls: 'pending' }, APPROVED: { text: 'Approved', cls: 'approved' }, REJECTED: { text: 'Rejected', cls: 'rejected' },
   PARTIAL: { text: 'Partly approved', cls: 'part' }, CANCELLED: { text: 'Cancelled', cls: 'cancelled' },
@@ -48,8 +71,10 @@ export const STATUS: Record<RequestStatus, { text: string, cls: string }> = {
 const CHIP = { APPROVED: 'ok', PENDING: 'wait', REJECTED: 'no', CANCELLED: '' } as const
 
 export function DayChips({ days }: { days: FieldDay[] }) {
-  return <div className="dchips" style={{ marginTop: 0 }}>{days.filter(d => d.status !== 'CANCELLED').map(d =>
-    <span key={d.date} className={'dchip ' + CHIP[d.status]} title={d.portion === 'FULL' ? undefined : PORTION_TEXT[d.portion]}>{d.status === 'APPROVED' && <Icon name="check" size={12} />}{dayShort(d.date)}{d.portion !== 'FULL' && <small> {PORTION_SHORT[d.portion]}</small>}</span>)}</div>
+  const live = days.filter(d => d.status !== 'CANCELLED'), mixed = new Set(live.map(d => d.portion)).size > 1
+  return <div className="dchips" style={{ marginTop: 0 }}>{live.map(d =>
+    <span key={d.date} className={'dchip m-' + d.portion + ' ' + CHIP[d.status]} title={PORTION_TEXT[d.portion]}>{d.status === 'APPROVED' && <Icon name="check" size={12} />}{dayShort(d.date)}
+      {(d.portion !== 'FULL' || mixed) && <small><i className={'wfh-dot ' + d.portion} />{PORTION_CHIP[d.portion]}</small>}</span>)}</div>
 }
 
 /** The employee's own request rows: day chips per day, the Admin's message when a day was not approved, Cancel while pending. */

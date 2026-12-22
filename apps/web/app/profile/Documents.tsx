@@ -78,7 +78,8 @@ export default function Documents({ employeeId, operator }: { employeeId: string
 
   return <div>
     {message && <p className="form-error" role="alert">{message}</p>}
-    {!loaded ? <p className="muted">Loading…</p> : types.map(t => {
+    {!loaded ? <p className="muted">Loading…</p> : <p className="muted">PDF, JPG or PNG, up to 5 MB</p>}
+    {loaded && types.map(t => {
       const mine = docs.filter(d => d.type === t.code && d.status !== 'REPLACED')
       const current = mine[0]
       const canUpload = operator || !t.hrOnly
@@ -101,7 +102,6 @@ export default function Documents({ employeeId, operator }: { employeeId: string
               <input type="file" className="sr-only" accept="application/pdf,image/jpeg,image/png" disabled={blocked}
                 onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; setMessage(''); if (f) void upload(t.code, f, verified) }} />
             </label>
-            <span className="muted doc-hint">PDF, JPG or PNG, up to 5 MB</span>
           </div>
         })()}
       </div>

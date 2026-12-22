@@ -6,6 +6,7 @@ export default {
   turbopack: {root: fileURLToPath(new URL('../../', import.meta.url))},
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   serverExternalPackages: ['pg'],
-  // Dev only: let phones reach `next dev` through an ngrok tunnel.
-  allowedDevOrigins: ['*.ngrok-free.dev', '*.ngrok-free.app']
+  // Dev only: let phones reach `next dev` through an ngrok tunnel,
+  // and phones on the same Wi-Fi when `npm run walk` runs with WALK_HOST.
+  allowedDevOrigins: ['*.ngrok-free.dev', '*.ngrok-free.app', ...(process.env.WALK_HOST ? [process.env.WALK_HOST] : [])]
 }

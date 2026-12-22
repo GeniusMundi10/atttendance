@@ -7,7 +7,7 @@ import { toast } from '../Toast'
 type Fix = { latitude: number, longitude: number, accuracyM: number, fixAt: string, mock: boolean }
 type Plugin = { current(): Promise<Fix> }
 const BROWSER_ERRORS = ['', 'permission_denied', 'location_off', 'location_timeout']
-/** Fallback outside the ELT app (or an older app build): the browser's own location, flagged for review by the server. */
+/** Fallback in a browser: the browser's own location, flagged for review by the server. */
 const browserFix = () => new Promise<Fix>((done, fail) => navigator.geolocation
   ? navigator.geolocation.getCurrentPosition(
     p => done({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracyM: p.coords.accuracy, fixAt: new Date(p.timestamp).toISOString(), mock: false }),
@@ -15,7 +15,7 @@ const browserFix = () => new Promise<Fix>((done, fail) => navigator.geolocation
   : fail('location_off'))
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const locationErrors: Record<string, string> = {
-  permission_denied: 'Allow location for this app in your phone settings, then try again.',
+  permission_denied: 'Allow precise location for this app in your phone settings, then try again.',
   location_off: 'Turn on location on your phone, then try again.',
   location_timeout: 'Could not get your location. Move to an open area and try again.',
 }
@@ -28,7 +28,10 @@ export function useFieldPunch(done: () => void) {
   const retry = useRef<{ action: string, id: string } | null>(null)
   async function punch(next: 'IN' | 'OUT') {
     setMessage('')
-    const plugin = (window as unknown as { Capacitor?: { Plugins?: { EltLocation?: Plugin } } }).Capacitor?.Plugins?.EltLocation
+    const shell = (window as unknown as { Capacitor?: { isNativePlatform?(): boolean, Plugins?: { EltLocation?: Plugin } } }).Capacitor
+    const plugin = shell?.Plugins?.EltLocation
+    // App builds before 1.1 can never get a location, whatever the phone's settings.
+    if (shell?.isNativePlatform?.() && !plugin) return setMessage('This version of the app cannot read your location. Install the latest HR Flow app, then try again.')
     setBusy(true)
     try {
       let fix: Fix

@@ -14,7 +14,7 @@ export function RequestCard({ icon, name, sub, tag, tagClass = 'pending', staleT
     <button type="button" className="rq-head" aria-expanded={open} onClick={onToggle}>
       <span className="tile"><Icon name={icon} size={18} /></span>
       <span className="who"><b>{name}</b><small>{sub}</small></span>
-      <span className={'pill ' + tagClass}>{tag}</span>
+      {tag !== 'Pending' && <span className={'pill ' + tagClass}>{tag}</span>}
       {stale && <><span className="stale-dot" aria-hidden="true" /><span className="sr-only">{staleText}</span></>}
       <span className="chev" style={{ transform: open ? 'rotate(180deg)' : undefined }}><Icon name="down" size={16} /></span>
     </button>

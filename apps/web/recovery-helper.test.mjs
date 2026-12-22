@@ -1,7 +1,7 @@
 // PURPOSE: Exercise recovery verification and password-update behavior without a browser or live Auth project.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createRecoveryFlow, parseRecoveryFragment } from './app/reset-password/recovery.ts'
+import { createCodeRecoveryFlow, createRecoveryFlow, parseRecoveryFragment } from './app/reset-password/recovery.ts'
 
 test('recovery parsing accepts only token_hash recovery links',()=>{
   assert.equal(parseRecoveryFragment('#token_hash=abc123&type=recovery'),'abc123')
@@ -66,4 +66,35 @@ test('verified session survives password-policy retries and only changes once',a
 test('a verification response without a recovery session cannot authorize a change',async()=>{
   const flow=createRecoveryFlow({async verifyOtp(){return {data:{session:null},error:null}}},'synthetic')
   assert.equal((await flow.submit('long-enough','long-enough')).status,'invalid')
+})
+
+test('an Admin code verifies with email and token, then reuses the same password and MFA steps',async()=>{
+  const events=[]
+  const auth=level=>({
+    async verifyOtp(input){events.push(['verify',input]);return {data:{session:{}},error:null}},
+    mfa:{async getAuthenticatorAssuranceLevel(){return {data:{currentLevel:level,nextLevel:'aal2'},error:null}}},
+    async updateUser(){events.push(['update']);return {error:null}},
+    async signOut(){events.push(['signOut']);return {error:null}},
+  })
+  const flow=createCodeRecoveryFlow(auth('aal2'),' a@example.test ',' 123456 ')
+  assert.deepEqual(await flow.submit('long-enough','long-enough'),{status:'success'})
+  assert.deepEqual(events[0],['verify',{email:'a@example.test',token:'123456',type:'recovery'}])
+  assert.deepEqual(events.map(([n])=>n),['verify','update','signOut'])
+  events.length=0
+  const gated=createCodeRecoveryFlow(auth('aal1'),'a@example.test','123456')
+  assert.equal((await gated.submit('long-enough','long-enough')).status,'mfa')
+  assert.equal((await gated.submit('long-enough','long-enough')).status,'mfa')
+  assert.deepEqual(events.map(([n])=>n),['verify'],'verified once, nothing updated before MFA')
+})
+
+test('a wrong or expired Admin code is invalid; a network failure can be retried',async()=>{
+  const mfa={async getAuthenticatorAssuranceLevel(){throw Error('must not run')}}
+  const bad=createCodeRecoveryFlow({async verifyOtp(){return {data:{session:null},error:{status:403,code:'otp_expired',message:'x'}}},mfa},'a@example.test','000000')
+  assert.equal((await bad.submit('long-enough','long-enough')).status,'invalid')
+  assert.equal((await bad.submit('long-enough','long-enough')).status,'invalid')
+  let calls=0
+  const flaky=createCodeRecoveryFlow({async verifyOtp(){calls++;return calls===1?{data:{session:null},error:Error('offline')}:{data:{session:{}},error:null}},
+    mfa:{async getAuthenticatorAssuranceLevel(){return {data:{currentLevel:'aal1',nextLevel:'aal1'},error:null}}},async updateUser(){return {error:null}},async signOut(){return {error:null}}},'a@example.test','123456')
+  assert.equal((await flaky.submit('long-enough','long-enough')).status,'retry')
+  assert.equal((await flaky.submit('long-enough','long-enough')).status,'success')
 })

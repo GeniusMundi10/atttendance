@@ -12,11 +12,22 @@
   .rq.leaving { overflow: hidden; animation: polish-leave .25s ease forwards; }
 }
 .stale-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e0a100; box-shadow: 0 0 0 3px #fff4dc; }
-.strip .stale-dot { position: absolute; top: 6px; left: calc(50% + 33px); width: 7px; height: 7px; box-shadow: none; }
 /* Leave cards use the request-card rows without a toggle, so their head is not a button. */
 div.rq-head { cursor: default; }
 /* Folded cards (Admin access): the summary is the card header. */
-.fold-card>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.fold-card{margin:0;padding:0 14px;border-radius:0;box-shadow:none}
+.fold-card+.fold-card{border-top:0}
+.fold-card:not(.fold-card+.fold-card){margin-top:14px;border-top-left-radius:14px;border-top-right-radius:14px}
+.fold-card:not(:has(+.fold-card)){margin-bottom:14px;border-bottom-left-radius:14px;border-bottom-right-radius:14px}
+.fold-card>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 0}
 .fold-card>summary::-webkit-details-marker{display:none}
-.fold-card>summary h2{margin:0}
-.fold-card[open]>summary{margin-bottom:12px}
+.admin .fold-card>summary h2,.fold-card>summary h2{margin:0;font-size:15px;line-height:1.3}
+.fold-title{display:grid;gap:1px;min-width:0;flex:1}
+.fold-card>summary:has(>.tile){min-height:58px}
+.fold-card>summary>.tile{width:32px;height:32px;border-radius:10px}
+.fold-card[open]>summary>.tile{background:var(--orange-soft);border-color:var(--edge2);color:var(--accent-ink)}
+.fold-title .muted{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold-icon{flex:none;display:grid;color:var(--muted)}
+.fold-card[open]>summary .fold-icon{transform:rotate(90deg)}
+.fold-card[open]{padding-bottom:14px}
+.fold-card[open]>summary{margin-bottom:6px}

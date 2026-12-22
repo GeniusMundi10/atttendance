@@ -6,6 +6,7 @@ import { useOnRefresh } from '../PullToRefresh'
 import { ViewButton, docError, shortDate } from '../profile/Documents'
 import type { DocumentType, ReviewDocument } from '../../../../features/documents/documents.ts'
 import '../profile/documents.css'
+import { Fold } from './Fold'
 
 export function DocumentsReview() {
   const { token } = useAuth()
@@ -37,10 +38,9 @@ export function DocumentsReview() {
   }
 
   return <>
-    {message && <p className="form-error" role="alert">{message}</p>}
-    <div className="card">
-      <h2>Documents to review</h2>
-      {!queue.length ? <p className="muted">Nothing waiting.</p> : queue.map(d => <div className="doc-row" key={d.id}>
+    {(queue.length > 0 || message) && <Fold title="Documents to review" icon="check" group="people" sub={message || `${queue.length} waiting`}>
+      {message && <p className="form-error" role="alert">{message}</p>}
+      {queue.map(d => <div className="doc-row" key={d.id}>
         <div className="doc-head"><strong>{d.displayName}</strong><span className="muted">{labelOf(d.type)} · {shortDate(d.createdAt)}</span></div>
         <div className="doc-actions">
           <ViewButton id={d.id} />
@@ -52,13 +52,13 @@ export function DocumentsReview() {
           <button type="button" disabled={!reason.trim()} onClick={() => void decide(d.id, 'REJECTED')}>Send</button>
         </div>}
       </div>)}
-    </div>
-    <div className="card">
-      <h2>Required documents</h2>
+    </Fold>}
+    <Fold title="Required documents" icon="list" group="people" sub={`${types.filter(t => t.required).length} of ${types.length} required`}>
+      {message && <p className="form-error" role="alert">{message}</p>}
       <p className="muted">Ticked documents count toward onboarding for every employee.</p>
       {types.map(t => <label className="doc-toggle" key={t.code}>
         <input type="checkbox" checked={t.required} onChange={e => void toggle(t.code, e.target.checked)} />
         <span>{t.label}{t.hrOnly && <span className="muted"> · HR uploads</span>}</span></label>)}
-    </div>
+    </Fold>
   </>
 }

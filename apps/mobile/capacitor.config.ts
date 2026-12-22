@@ -15,6 +15,8 @@ const config: CapacitorConfig = {
   appName: growbro ? 'Growbro Attendance' : 'HR Flow',
   webDir: 'www',
   server: { url, cleartext: false, errorPath: 'index.html' },
+  // Show the alert even while the app is open.
+  plugins: { PushNotifications: { presentationOptions: ['alert', 'sound'] } },
   android: { backgroundColor: growbro ? '#f0fdf4' : '#fff7f3' },
 }
 export default config

@@ -18,6 +18,10 @@ gradlew.bat assembleEltRelease    (or bundleEltRelease for Play)
 ```
 If any variable is missing, the release build comes out unsigned; debug builds (`gradlew.bat assembleEltDebug`) need nothing. Raise `versionCode` in `android/app/build.gradle` for every release.
 
+**The key since 1.1 (22 Dec 2026):** `hr-flow-release.jks`, alias `hr-flow`, certificate `CN=HR Flow, O=ELT Corporate, C=IN`, SHA-256 `50:0E:15:C7:B5:FF:A3:61:A7:2D:2C:91:EE:2F:87:CB:D9:D4:29:FD:18:2B:2C:1E:FB:7D:2F:F5:87:CC:8D:33`. The 1.0 key (`CN=ELT Attendance Portal`) was not found, so 1.1 cannot update 1.0: uninstall 1.0 first, once.
+
+**`attendance.eltcorporate.com` has no DNS record yet**: an app built for it shows the offline page. Until the domain is set up, build with `ELT_PORTAL_URL=https://atttendance-wine.vercel.app` (as 1.0 and 1.1 are), then rebuild with the domain and raise `versionCode`.
+
 **WARNING: back up the keystore and all its passwords together with the other ELT keys, and sign every future release with this same key. Android refuses to update an app signed with a different key, and a lost key cannot be recovered.**
 
 ## Growbro app
@@ -32,9 +36,12 @@ cd apps/mobile/android && gradlew.bat assembleEltRelease
 ```
 Signing uses the same `ELT_PORTAL_KEYSTORE_*` variables. Point them at a separate Growbro keystore when you build Growbro, and back up that keystore and its passwords separately from the ELT keys. Use `BRAND=elt` (or leave it unset) for ELT.
 
+## Push notifications
+`@capacitor/push-notifications` shows requests and decisions on the phone. It needs `android/app/google-services.json` from Firebase; the steps are in `DEPLOYMENT.md`, "Phone notifications".
+
 ## EltLocation bridge
 `Capacitor.Plugins.EltLocation.current()` resolves `{latitude, longitude, accuracyM, fixAt, mock}`:
 - `fixAt` is ISO-8601 UTC from the fix's own time; `mock` is true when Android flags the fix as from a mock provider (the server rejects it).
-- It asks for fine/coarse location if needed, prefers GPS, falls back to network, and never returns a cached location.
+- It asks for fine/coarse location if needed, asks GPS, network and the phone's combined source together (GPS alone fails indoors), takes the first fix within 100 m or the best one after 20 s, and never returns a cached location.
 - Rejections: `permission_denied`, `location_off` (GPS and network both off), `location_timeout` (no fix in 20 s).
 - A missing plugin means the page is not inside the ELT app.

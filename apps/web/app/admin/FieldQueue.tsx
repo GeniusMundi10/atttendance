@@ -1,11 +1,11 @@
 'use client'
 // PURPOSE: Admin queue of work from home / field work requests: each request opens to its days, which the Admin ticks or
-// skips one by one, then approves or rejects. Also the decided-requests History list.
-import { useEffect, useState } from 'react'
+// skips one by one, then approves or rejects.
+import { useState } from 'react'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { toast } from '../Toast'
 import { RequestCard } from './Cards'
-import { KINDS_TEXT, PORTION_TEXT, STATUS, dayLong, istToday, sizeText, span, unitsOf, unitsText } from '../field/requests'
+import { PORTION_TEXT, dayLong, istToday, sizeText, span, unitsOf, unitsText } from '../field/requests'
 import '../field/field.css'
 import type { FieldRequest } from '../../../../features/attendance/field.ts'
 
@@ -47,14 +47,14 @@ function Decision({ request, onDone }: { request: FieldRequest, onDone: () => vo
       </li>
     })}</ul>
     <p className="info">Credits are already held for {pending.length === 1 ? 'this day' : 'these days'}. A day you skip goes back to {name.split(' ')[0]}.</p>
-    <label>Message to employee <span className="muted" style={{ fontWeight: 400 }}>· {skip.length ? 'needed because you skip a day' : 'needed to reject'}</span>
-      <input maxLength={500} value={message} onChange={e => setMessage(e.target.value)} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="decide"><label><span className="sr-only">Message to employee, {skip.length ? 'needed because you skip a day' : 'needed to reject'}</span>
+      <input maxLength={500} placeholder={skip.length ? 'Message (needed to skip)' : 'Message'} value={message} onChange={e => setMessage(e.target.value)} /></label>
     <div className="decide-buttons">
-      <button type="button" style={{ flex: 1.5 }} disabled={busy || approved < 1 || (skip.length > 0 && !message.trim())}
-        onClick={() => void decide({ decision: 'APPROVE', skip, reason: message }, `${name}: ${approvedCredits.toLowerCase()} approved.`)}>Approve {approvedCredits.toLowerCase()}</button>
-      <button type="button" className="secondary" disabled={busy || !message.trim()} onClick={() => void decide({ decision: 'REJECT', reason: message }, `${name}: rejected.`)}>Reject all</button>
-    </div>
+      <button type="button" disabled={busy || approved < 1 || (skip.length > 0 && !message.trim())}
+        onClick={() => void decide({ decision: 'APPROVE', skip, reason: message }, `${name}: ${approvedCredits.toLowerCase()} approved.`)} aria-label={`Approve ${approvedCredits.toLowerCase()}`}>Approve</button>
+      <button type="button" className="secondary" disabled={busy || !message.trim()} onClick={() => void decide({ decision: 'REJECT', reason: message }, `${name}: rejected.`)}>Reject</button>
+    </div></div>
   </div>
 }
 
@@ -69,31 +69,4 @@ export function FieldQueue({ requests, onChanged }: { requests: FieldRequest[], 
     staleText="needs a decision today" index={i} open={open === r.id} leaving={false} stale={r.days.some(d => d.date === today && d.status === 'PENDING')} onToggle={() => setOpen(o => o === r.id ? null : r.id)}>
     <Decision request={r} onDone={onChanged} />
   </RequestCard>)}</ul>
-}
-
-/** Decided requests of the last 90 days, newest first. */
-export function FieldHistory() {
-  const { token } = useAuth()
-  const [rows, setRows] = useState<FieldRequest[] | null>(null)
-  const [query, setQuery] = useState('')
-  useEffect(() => {
-    const c = new AbortController()
-    api<{ requests: FieldRequest[] }>('/api/field/requests?scope=decided', token, { signal: c.signal }).then(r => setRows(r.requests)).catch(() => { if (!c.signal.aborted) setRows([]) })
-    return () => c.abort()
-  }, [token])
-  const shown = (rows ?? []).filter(r => r.displayName.toLowerCase().includes(query.trim().toLowerCase()))
-  return <>
-    <label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search employee" aria-label="Search employees" value={query} onChange={e => setQuery(e.target.value)} /></label>
-    {rows === null ? <p className="muted">Loading…</p> : shown.length === 0 ? <p className="muted">Nothing decided in the last 90 days.</p>
-      : <ul className="rq-list" style={{ background: 'var(--surface)' }}>{shown.map(r => {
-        const live = r.days.filter(d => d.status !== 'CANCELLED'), ok = live.filter(d => d.status === 'APPROVED').length
-        const tag = r.status === 'PARTIAL' ? { text: `${ok} of ${live.length} days`, cls: 'part' } : { text: STATUS[r.status].text, cls: r.status === 'APPROVED' ? 'ok' : r.status === 'REJECTED' ? 'no' : 'leave' }
-        return <li key={r.id} className="rq"><div className="rq-head" style={{ cursor: 'default' }}>
-          <span className="tile"><Icon name={r.kind === 'FIELD' ? 'pin' : 'home'} size={18} /></span>
-          <span className="who"><b>{r.displayName} {kindChip(r)}</b><small>{span(r.days)} · {sizeText(r.days, true)}{r.decidedBy && ` · ${r.decidedBy.split(' ')[0]}`}</small></span>
-          <span className={'pill ' + tag.cls}>{tag.text}</span>
-        </div></li>
-      })}</ul>}
-    <p className="hint" style={{ margin: '12px 4px' }}>{KINDS_TEXT.WFH} and {KINDS_TEXT.FIELD.toLowerCase()}, last 90 days.</p>
-  </>
 }

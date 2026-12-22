@@ -124,7 +124,7 @@ export type OnboardingStatus = { employeeId: string, displayName: string, starte
 | POST `:employeeId/complete` | `{}` | `OnboardingStatus`; `409 steps_incomplete` until steps 1–5 are done (Admin) |
 
 ## 6. Work from home and field work: `features/attendance` + `apps/mobile`
-Process: Management approves by email → an ADMIN switches the option on and allocates day credits → the employee applies for one or more days (today included) → the Admin approves, day by day (the reporting manager's screen comes later; the server already lets a manager decide) → on an approved day the employee checks in and out from the phone with location.
+Process: Management approves by email → an ADMIN switches the option on and allocates day credits → the employee applies for one or more days (today included) → the reporting manager approves day by day, from My team (`access_reviews`: else the company default manager, else HR/Admins; never their own) → on an approved day the employee checks in and out from the phone with location.
 
 Migration `004_wfh.sql`:
 - `access_employees.wfh_enabled`, `field_enabled` (default false).
@@ -154,10 +154,12 @@ A field punch goes through the existing `recordPunch` (ordering, 120 s check-out
 | GET `me` | | `FieldMe` `{access, portion, options: [{kind, balance}], toDecide}`; `portion` is which part of today the approved request covers |
 | GET `marks?from=&to=` | | `{marks: {employeeId: {date: 'WFH'\|'FIELD'}}, halves: {employeeId: {date: 'FIRST_HALF'\|'SECOND_HALF'}}}` approved days only (max 62 days), for the house icon / WFH tag next to names; `halves` lists only half days; same visibility as `requests` (operator: company, manager: reports, else self) |
 | GET `days` | | `{days: DayInfo[]}` the next 60 days for the apply calendar: `open`, `off`, `holiday`, `leave` or `requested` |
-| GET `requests?scope=pending\|open\|history\|decided` | | `{requests: FieldRequest[]}` one per application (`id` = batch id, `days: [{date, status, portion}]`, `status` incl. `PARTIAL`); own, direct reports, or the company for HR/Admin |
+| GET `requests?scope=pending\|open\|history\|decided` | | `{requests: FieldRequest[]}` one per application (`id` = batch id, `days: [{date, status, portion}]`, `status` incl. `PARTIAL`); own, people this reader reviews (`access_reviews`), or, except for `pending`, the company for HR/Admin. Only the reviewer decides a pending request |
 | POST `requests` | `{kind, workDates: string[], portion?: 'FULL'\|'FIRST_HALF'\|'SECOND_HALF', note}` (`workDate` for one day also works; `portion` defaults to `FULL`) | `{id}` |
 | POST `requests/:id/decision` | `{decision: 'APPROVE'\|'REJECT', skip?: string[], dates?: string[], reason?}` | `{ok}` |
 | POST `requests/:id/cancel` | `{}` | `{ok}` (own; cancels the days still pending) |
+| GET `requests?scope=person&employeeId=` | | `{requests}` everything that person ever applied for (Admin, same company) |
+| POST `requests/:id/override` | `{date, decision: APPROVE\|REJECT, reason}` | `{ok}` one day, whatever was decided before, past or attended (Admin; never own); credits may go below zero |
 | GET `employees/:id` | | `FieldSettings` (Admin) |
 | POST `employees/:id/enabled` | `{kind, enabled}` | `FieldSettings` (Admin) |
 | POST `employees/:id/credits` | `{kind, amount, reference}` | `FieldSettings` (Admin) |
@@ -167,7 +169,7 @@ A field punch goes through the existing `recordPunch` (ordering, 120 s check-out
 
 Errors: `403 not_enabled`, `400 invalid_portion`, `409 no_credits`, `409 balance_below_zero`, `400 date_out_of_window`, `400 not_working_day`, `409 on_leave`, `409 date_already_requested`, `409 already_decided`, `409 already_attended`, `409 date_passed`, `403 field_not_allowed`.
 
-Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Android `LocationManager`, no extra dependency): `Capacitor.Plugins.EltLocation.current()` → `{latitude, longitude, accuracyM, fixAt, mock}`; it asks for fine-location permission and rejects with `'permission_denied'` or `'location_off'`. The web page treats a missing plugin as "open the ELT app".
+Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Android `LocationManager`, no extra dependency): `Capacitor.Plugins.EltLocation.current()` → `{latitude, longitude, accuracyM, fixAt, mock}`; it asks for fine-location permission, asks GPS, network and fused sources together (first fix within 100 m, else the best after 20 s), and rejects with `'permission_denied'`, `'location_off'` or `'location_timeout'`. Inside an app build without the plugin (before 1.1) the page says to install the latest app; in a browser it uses the browser's location, flagged `BROWSER_LOCATION`.
 
 ## 7. Web components (each builder owns its files; mount points are listed per wave in the coordinator's plan)
 | File | Export |

@@ -4,10 +4,12 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { exportJWK, SignJWT } from 'jose'
 import { startDatabase } from './database.ts'
-import { leaveHttp } from '../features/leave/http.ts'
 import { api } from '../platform/api.ts'
 import { database } from '../platform/db.ts'
 import { migrate } from '../scripts/migrate.ts'
+import * as leaveBalance from '../apps/web/app/api/leave/balance/route.ts'
+import * as leaveRequests from '../apps/web/app/api/leave/requests/route.ts'
+import * as leaveCancel from '../apps/web/app/api/leave/requests/[id]/cancel/route.ts'
 
 test('manager, credits, request and approval through the HTTP routes', async t => {
   const cluster = await startDatabase()
@@ -37,20 +39,16 @@ test('manager, credits, request and approval through the HTTP routes', async t =
       method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     })
-    // Leave has its own route files; everything else goes through api().
-    const response = path.startsWith('leave/') ? await leaveHttp(request, path.split('/')[1]!.split('?')[0] as 'balance') : await api(request, path.split('?')[0]!.split('/'))
+    // Leave is served by its own Next routes, not the shared API table.
+    const leave = path.startsWith('leave/balance') ? leaveBalance.GET : path.startsWith('leave/requests') ? (body ? leaveRequests.POST : leaveRequests.GET) : null
+    const cancel = path.match(/^leave\/requests\/([^/]+)\/cancel$/)
+    const response = cancel ? await leaveCancel.POST(request, { params: Promise.resolve({ id: cancel[1]! }) }) : leave ? await leave(request) : await api(request, path.split('?')[0]!.split('/'))
     const data = await response.json() as any
     assert.ok(response.ok, `${path}: ${response.status} ${data.error}`)
     return data
   }
 
   assert.equal((await call(admin, 'employees-admin/' + employee, { managerId: manager })).managerId, manager)
-  // The leave balance is the asked date's month.
-  assert.equal((await call(employee, 'leave/balance?date=2026-03-15')).balance.month, '2026-03')
-  // Several leave dates in one request: `days` must get through the HTTP layer. The person is separate, so nothing below sees this leave.
-  const open = (await call(manager, 'leave/days')).days.filter((d: any) => d.state === 'open').slice(0, 2).map((d: any) => d.date)
-  const trip = await call(manager, 'leave/requests', { note: 'Trip', days: [{ date: open[0], leaveType: 'PAID' }, { date: open[1], leaveType: 'UNPAID' }] })
-  assert.deepEqual(trip.days, open)
   await call(admin, `field/employees/${employee}/enabled`, { kind: 'WFH', enabled: true })
   const settings = await call(admin, `field/employees/${employee}/credits`, { kind: 'WFH', amount: 3, reference: 'Email' })
   assert.equal(settings.balances.WFH, 3)
@@ -62,7 +60,7 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   await call(manager, `field/requests/${id}/decision`, { decision: 'APPROVE' })
   const [request] = (await call(employee, 'field/requests')).requests
   assert.deepEqual([request.status, request.days], ['APPROVED', [{ date: workDate, status: 'APPROVED', portion: 'FULL' }]])
-  // Several days in one application: the Admin sees it as one pending item and skips a day by name.
+  // Several days in one application: the manager sees it as one pending item and skips a day by name.
   const more: string[] = []
   for (let n = 1; more.length < 3; n++) {
     const d = new Date(Date.now() + 330 * 60000 + (ahead + 8 + n) * 86400000).toISOString().slice(0, 10)
@@ -70,13 +68,13 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   }
   await call(admin, `field/employees/${employee}/credits`, { kind: 'WFH', amount: 2, reference: 'Email' })
   const batch = (await call(employee, 'field/requests', { kind: 'WFH', workDates: more, note: 'Exams' })).id
-  const queue = (await call(admin, 'field/requests?scope=pending')).requests
+  const queue = (await call(manager, 'field/requests?scope=pending')).requests
   assert.deepEqual(queue.map((r: any) => [r.id, r.days.length]), [[batch, 3]])
   assert.equal((await call(admin, 'field/days')).days.length, 61)
-  await call(admin, `field/requests/${batch}/decision`, { decision: 'APPROVE', skip: [more[1]], reason: 'Demo day' })
+  await call(manager, `field/requests/${batch}/decision`, { decision: 'APPROVE', skip: [more[1]], reason: 'Demo day' })
   const [partly] = (await call(employee, 'field/requests?scope=open')).requests.filter((r: any) => r.id === batch)
   assert.deepEqual([partly.status, partly.reason, partly.days.map((d: any) => d.status)], ['PARTIAL', 'Demo day', ['APPROVED', 'REJECTED', 'APPROVED']])
-  assert.deepEqual((await call(admin, 'field/requests?scope=pending')).requests, [])
+  assert.deepEqual((await call(manager, 'field/requests?scope=pending')).requests, [])
   assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 2 }])
   // A half day: `portion` must get through the HTTP layer, cost half a credit and come back on the request and the markers.
   let halfDay = ''
@@ -86,11 +84,22 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   }
   const afternoon = (await call(employee, 'field/requests', { kind: 'WFH', workDates: [halfDay], portion: 'SECOND_HALF', note: 'Afternoon at home' })).id
   assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 1.5 }])
-  const [pending] = (await call(admin, 'field/requests?scope=pending')).requests
+  const [pending] = (await call(manager, 'field/requests?scope=pending')).requests
   assert.deepEqual([pending.id, pending.days], [afternoon, [{ date: halfDay, status: 'PENDING', portion: 'SECOND_HALF' }]])
-  await call(admin, `field/requests/${afternoon}/decision`, { decision: 'APPROVE' })
+  await call(manager, `field/requests/${afternoon}/decision`, { decision: 'APPROVE' })
   const marks = await call(admin, `field/marks?from=${halfDay}&to=${halfDay}`)
   assert.deepEqual([marks.marks[employee][halfDay], marks.halves[employee][halfDay]], ['WFH', 'SECOND_HALF'])
+  // Mixed days and an Admin acting for the employee: `days`, `forEmployeeId` and `reason` all reach the server.
+  const extra: string[] = []
+  for (let n = 1; extra.length < 2; n++) {
+    const d = new Date(Date.parse(halfDay + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+    if (![0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay())) extra.push(d)
+  }
+  const onBehalf = (await call(admin, 'field/requests', { kind: 'WFH', note: 'By phone', forEmployeeId: employee, reason: 'Told by phone',
+    days: [{ date: extra[0], portion: 'FULL' }, { date: extra[1], portion: 'FIRST_HALF' }] })).id
+  const [mixed] = (await call(employee, 'field/requests')).requests.filter((r: any) => r.id === onBehalf)
+  assert.deepEqual([mixed.status, mixed.reason, mixed.days.map((d: any) => d.portion)], ['APPROVED', 'Told by phone', ['FULL', 'FIRST_HALF']])
+  assert.deepEqual((await call(employee, 'field/me')).options, [{ kind: 'WFH', balance: 0 }])
 
   // Own shift timings, over HTTP: every field reaches the server, and the person's schedule and the team view follow.
   assert.equal((await call(admin, `schedule/timings/${employee}`)).current, null)
@@ -99,4 +108,34 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   const monday = (await call(employee, `schedule/days/${employee}?from=2026-12-14&to=2026-12-14`)).days[0]
   assert.deepEqual([monday.startTime, monday.requiredMinutes, monday.halfDayMinutes], ['11:00', 360, 180])
   assert.equal((await call(admin, 'schedule/today?date=2026-12-14')).team[employee].startTime, '11:00')
+
+  // Leave on someone's behalf, over HTTP: forEmployeeId and reason reach the server; only an Admin may use them.
+  let past = '', back = 100
+  do past = new Date(Date.now() + 330 * 60000 - back++ * 86400000).toISOString().slice(0, 10)
+  while ([0, 6].includes(new Date(past + 'T00:00:00Z').getUTCDay()))
+  const asLeave = { workDate: past, leaveType: 'PAID', forEmployeeId: employee, reason: 'Told by phone' }
+  const refused = (as: string, path: string, body?: unknown) => call(as, path, body).then(() => 'ok', (e: Error) => e.message)
+  assert.match(await refused(manager, 'leave/requests', asLeave), /403 admin_only/)
+  assert.match(await refused(admin, 'leave/requests', { ...asLeave, reason: '' }), /400 reason_required/)
+  assert.match(await refused(employee, `leave/requests?employeeId=${employee}`), /403 admin_only/)
+  await call(admin, 'leave/requests', asLeave)
+  const [made] = (await call(admin, `leave/requests?employeeId=${employee}`)).requests
+  assert.deepEqual([made.workDate, made.status, made.decidedBy, made.decisionReason], [past, 'APPROVED', 'Person', 'Told by phone'])
+  assert.equal((await call(admin, `leave/balance?employeeId=${employee}`)).balance.credit, 1)
+  // Several picked days in one request, seen by the reporting manager only, then rolled back by the employee.
+  const { calendar } = await call(employee, 'leave/balance')
+  const month = Object.keys(calendar.paidLeft)[2]!
+  const [p1, p2] = calendar.days.filter((d: any) => d.date.startsWith(month) && d.state === 'open').map((d: any) => d.date)
+  const several = await call(employee, 'leave/requests', { note: 'Trip', days: [{ date: p1, leaveType: 'PAID' }, { date: p2, leaveType: 'UNPAID', portion: 'FIRST_HALF' }] })
+  assert.deepEqual(several.days, [p1, p2])
+  const queued = async (as: string) => (await call(as, 'leave/requests')).requests.filter((r: any) => r.batchId === several.batchId).length
+  assert.deepEqual([await queued(manager), await queued(admin)], [2, 0])
+  assert.match(await refused(manager, `leave/requests/${several.id}/cancel`, {}), /403 access_denied/)
+  await call(employee, `leave/requests/${several.id}/cancel`, {})
+  assert.match(await refused(employee, `leave/requests/${several.id}/cancel`, {}), /409 request_cancelled/)
+  // Corrections: an Admin filing for someone passes forEmployeeId and reason through the route; it lands approved and shows in the person scope.
+  const filed = (await call(admin, 'corrections/requests', { reason: 'Kiosk was down', forEmployeeId: employee,
+    days: [{ date: '2026-12-14', proposedIn: '2026-12-14T04:00:00Z' }] })).days[0]
+  assert.deepEqual([filed.status, filed.employeeId, filed.overrideReason], ['APPROVED', employee, 'Kiosk was down'])
+  assert.deepEqual((await call(admin, `corrections/requests?scope=person&employeeId=${employee}`)).days.map((d: any) => d.dayId), [filed.dayId])
 })
