@@ -1,5 +1,4 @@
 /* PURPOSE: ELT portal styling in the kiosk palette (KioskUi.kt Palette): phone-first app shell with bottom tabs, sidebar on desktop. */
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
 :root{color-scheme:light;--ink:#1a1917;--muted:#6b6660;--paper:#faf7f5;--peach:#fcd6c7;--surface:#fff;--line:#ece5df;
   --orange:#ff6330;--orange-light:#ff8c52;--orange-soft:#fdeee7;--green:#1e9650;--green-soft:#e2f5e9;--hover:#fdf0ea;--radius:16px;
   --shadow:0 1px 2px #26201608;
@@ -7,7 +6,7 @@
 [data-brand=growbro]{--orange:#10b981;--orange-light:#34d399;--orange-soft:#e6f4ea;--hover:#ecfdf5;--ink:#111827;--muted:#6b7280;--paper:#f7faf8;--peach:#bfe6d4;--line:#e5e7eb;
   --accent-ink:#047857;--accent-deep:#065f46;--tint:#f0fdf4;--tint2:#f6fdf9;--edge:#cfeadb;--edge2:#cfeadb;--edge3:#cfeadb;--lv-paid:#047857}
 *{box-sizing:border-box}
-html{font-family:'DM Sans',system-ui,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+html{font-family:var(--font),system-ui,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.5;letter-spacing:-.02em}
 a{color:var(--orange);font-weight:600;text-decoration:none}
 h1{font-size:clamp(28px,6vw,40px);line-height:1.1;letter-spacing:-.045em;font-weight:700;margin:0 0 20px}
@@ -177,7 +176,7 @@ html{overscroll-behavior-y:contain}
 .code-message{text-align:center}
 .issued-code{width:100%;display:grid;justify-items:center;gap:12px;text-align:center}
 .issued-code p{margin:0;color:var(--muted);font-size:15px}
-.face-code-visual{width:100%;display:flex;justify-content:center;gap:8px;font:700 26px/1 'DM Sans',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.face-code-visual{width:100%;display:flex;justify-content:center;gap:8px;font:700 26px/1 var(--font),system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .face-code-visual span{flex:1;max-width:48px;height:56px;display:grid;place-items:center;border-radius:10px;background:var(--orange-soft);border:1px solid var(--edge2);color:var(--ink)}
 .issued-code .expiry{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-size:15px}
 .issued-code .expiry strong{color:var(--orange);font-variant-numeric:tabular-nums}

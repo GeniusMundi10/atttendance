@@ -56,7 +56,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - `npm run test:features` · `npm run test:integration` · `npm run test:portal` · `npm run test:password-reset`
 - `npm run dev` (portal) · `npm run migrate` · `npm run whatsapp` · `npm run mobile:sync`
 - `npm run walk`: the portal on a temporary database with a fake sign-in, at http://localhost:3005 (admin@, manager@, employee@walk.test, any password; every restart starts empty). `WALK_HOST=<Wi-Fi address> npm run walk` serves it to phones on the same Wi-Fi; stop it with `GET http://127.0.0.1:54999/walk/stop`. Add `CORRECTION_MONTHLY_LIMIT=31` to seed many corrections.
-- Viewing production safely: run the dev server with the production `DATABASE_URL` plus `?options=-c default_transaction_read_only=on` (every connection read-only; saves fail with 25006). Never write to production from a branch.
+- Viewing production safely: only inside `BEGIN READ ONLY … ROLLBACK`. The `?options=-c default_transaction_read_only=on` trick is ignored by the hosted connection pooler (checked 22 Dec 2026: `SHOW transaction_read_only` said `off`), so do not run the dev server against production. Never write to production from a branch.
 - Tests sit beside the code as `*.test.ts`; cross-feature and portal tests are in `tests/`.
 - Android kiosk unit tests, from `apps/android/`: `.\gradlew.bat :app:testDebugUnitTest`
 
@@ -98,6 +98,10 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Deployment and secrets | `DEPLOYMENT.md` |
 
 ## Traps
+
+- **Opening fast:** `apps/web/app/AppShell.tsx` draws the app from the last confirmed account in `localStorage` (`apps/web/app/lastAccount.ts`, cleared on sign-out, never a kiosk code) while `/api/signup` checks again; it never grants anything, the server checks every request. The font is `next/font` in `apps/web/app/layout.tsx`, so a build needs internet.
+- `access_reviews` runs once per person in every list: keep it plpgsql (`features/access/migrations/012_fast_reviews.sql`). Production is PostgreSQL 17, where nested `LANGUAGE sql` functions are planned again on every call (58 people: 58 ms, now 8); the test database is newer and hides this.
+- The On Duty canvas (`apps/web/app/DutyStreams.tsx`) draws its slow parts into a cached layer and letters from an atlas; drawing it all every frame kept phones 70 to 100% busy.
 
 - Empty sections are not shown at all (no heading, no "Nothing here" line); when only past items exist, just the History link stays. Screens someone opens on purpose (History, an Admin request tile, Override) still say they are empty.
 - HR Flow 1.0 (3 Dec 2026) has no location code or permission, so work from home check-in cannot work in it; 1.1 adds both. 1.1 is signed with a new key (`apps/mobile/README.md`), so 1.0 must be uninstalled first.
@@ -230,7 +234,7 @@ Next.js employee and admin portal. `next.config.mjs`
 
 ### apps/web/app
 
-- Shell: `layout.tsx` · `page.tsx` · `AppShell.tsx` · `Home.tsx` · `push.ts` · `brand.ts` · `dates.ts`
+- Shell: `layout.tsx` · `page.tsx` · `AppShell.tsx` · `Home.tsx` · `push.ts` · `lastAccount.ts` · `brand.ts` · `dates.ts`
 - Parts: `Avatar.tsx` · `DutyStreams.tsx` · `PasswordField.tsx` · `PullHint.tsx` · `PullToRefresh.tsx` · `ResetRequest.tsx` · `SecondFactor.tsx` · `Toast.tsx`
 - Pages: `corrections/page.tsx` · `history/page.tsx` · `history/DayRow.tsx` · `leave/page.tsx` · `leave/LeavePortal.tsx` · `leave/autoType.ts` · `profile/page.tsx` · `profile/Documents.tsx` · `report/page.tsx` · `report/Report.tsx` · `report/xlsx.ts` · `schedule/page.tsx` · `schedule/SchedulePortal.tsx` · `settings/page.tsx`
 - Team: `team/page.tsx` · `team/TeamCard.tsx`

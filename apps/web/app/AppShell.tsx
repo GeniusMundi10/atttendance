@@ -10,6 +10,7 @@ import { SecondFactor } from './SecondFactor'
 import { ResetRequest } from './ResetRequest'
 import { PullToRefresh } from './PullToRefresh'
 import { forgetPhone, usePush } from './push'
+import { readLast, writeLast } from './lastAccount'
 import { PullHint } from './PullHint'
 import { Toaster } from './Toast'
 
@@ -248,7 +249,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return <PortalShell path={path}>{children}</PortalShell>
 }
 
-type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null, company?: string }
+export type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null, company?: string }
 let supabase: SupabaseClient | undefined // one client per tab, even when React mounts the shell twice
 
 function PortalShell({ children, path }: { children: ReactNode; path: string }) {
@@ -274,7 +275,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     const client = supabase ??= createClient(url, key)
     setAuth(client)
     void client.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = client.auth.onAuthStateChange((event, next) => { setSession(next); if (event === 'SIGNED_OUT') setMfa(false) })
+    const { data } = client.auth.onAuthStateChange((event, next) => { setSession(next); if (event === 'SIGNED_OUT') { setMfa(false); writeLast(null) } })
     return () => data.subscription.unsubscribe()
   }, [])
   const token = session?.access_token
@@ -286,16 +287,20 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     // A pull re-checks role and status quietly; only a new person or a screen that isn't the app shows Loading.
     const sameUser = checkedUser.current === userId
     checkedUser.current = userId
-    setAccount(state => sameUser && state === 'approved' ? state : 'checking')
+    const last = readLast(userId)
+    setAccount(state => (sameUser && state === 'approved') || last ? 'approved' : 'checking')
+    if (last && !sameUser) { setCompany(last.account.company ?? brand.company); setOperator(last.account.operator); setOperatorRole(last.account.role) }
     if (!token || !session) return
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
     const displayName = typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : (session.user.email ?? 'Employee').split('@')[0]
     send<Account>('/api/signup', token, { method: 'POST', body: JSON.stringify({ displayName, company: brand.company }), signal: controller.signal })
       .then(result => { if (controller.signal.aborted) return
+        const wrong = !!result.company && result.company !== brand.company
+        writeLast(userId && !wrong && result.state === 'approved' ? { userId, account: result, me: readLast(userId)?.me ?? null } : null)
         if (result.company && result.company !== brand.company) { setWrongApp(`This account belongs to ${brandNames[result.company] ?? result.company}. Please use that company’s attendance app.`); void supabase?.auth.signOut(); return }
         setWrongApp(''); setCompany(result.company ?? brand.company); setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) })
-      .catch(() => { if (!controller.signal.aborted) setAccount('error') })
+      .catch(() => { if (!controller.signal.aborted && !last) setAccount('error') })
     return () => controller.abort()
   }, [userId, recheck])
 
@@ -313,13 +318,17 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   usePush(token, approved)
 
   // Name and Employee ID for the top bar and Home. Another person never inherits the last one's.
-  useEffect(() => { setMe(null) }, [userId])
+  useEffect(() => { setMe(readLast(userId)?.me ?? null) }, [userId])
   useLive(['face'], () => setMeLive(n => n + 1))
   useEffect(() => {
     if (!approved || !token) return
     const controller = new AbortController()
     api<Me>('/api/me/face-enrollment', token, { signal: controller.signal })
-      .then(next => { if (!controller.signal.aborted) { setMe(next); setMeError(false) } })
+      .then(next => { if (!controller.signal.aborted) {
+        setMe(next); setMeError(false)
+        const last = readLast(userId)
+        if (last) writeLast({ ...last, me: next })
+      } })
       .catch(error => {
         if (controller.signal.aborted) return
         if (error instanceof ApiError && error.code === 'mfa_required') setMfa(true)

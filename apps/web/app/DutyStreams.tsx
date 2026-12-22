@@ -6,7 +6,9 @@ import { useEffect, useRef } from 'react'
 // Motion is deliberately aperiodic: drifting row speeds, random comets and flares, incommensurate waves.
 // ponytail: calibration knobs; adjust here rather than adding props until a second use appears.
 const GLYPHS = 'ABCDEFGHJKMNPRSXZ0123456789'
-const LINES = 30, POWER = 2.2, SPEED = 0.07, SCRAMBLE = 0.08, FPS = 30, SEGMENTS = 22
+const LINES = 30, POWER = 2.2, SPEED = 0.07, SCRAMBLE = 0.08, FPS = 24, SEGMENTS = 22
+// The slow parts (haze, lines, beam, glare) are redrawn this often into a cached layer; only letters and comets move every frame.
+const LAYER_MS = 200, GLYPH_PX = 16
 const ORIGIN = 0.22 // where the funnel leaves the beam, as a fraction of card width
 const RIBBONS = [
   { off: -0.68, rows: [-3.5, 3.5], beam: false },
@@ -48,7 +50,13 @@ export function DutyStreams() {
     const canvas = ref.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
-    let w = 0, h = 0, raf = 0, last = 0, prev = 0
+    let w = 0, h = 0, raf = 0, last = 0, prev = 0, ratio = 1, layerAt = -Infinity
+    const layer = document.createElement('canvas'), lctx = layer.getContext('2d')!
+    // Every letter once, in both colours: copying one is far cheaper than setting a font and drawing text 150 times a frame.
+    const atlas = document.createElement('canvas'); atlas.width = GLYPHS.length * GLYPH_PX * 2; atlas.height = GLYPH_PX * 4
+    const actx = atlas.getContext('2d')!
+    actx.font = `700 ${GLYPH_PX * 1.6}px ui-monospace, SFMono-Regular, Consolas, monospace`; actx.textAlign = 'center'; actx.textBaseline = 'middle'
+    ;[PALETTE.char, PALETTE.charHot].forEach((color, row) => { actx.fillStyle = color; [...GLYPHS].forEach((g, i) => actx.fillText(g, (i + .5) * GLYPH_PX * 2, (row + .5) * GLYPH_PX * 2)) })
 
     // Film grain: one small noise tile, tiled as a pattern.
     const tile = document.createElement('canvas'); tile.width = tile.height = 96
@@ -59,10 +67,11 @@ export function DutyStreams() {
     const grain = ctx.createPattern(tile, 'repeat')
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const dpr = ratio = Math.min(window.devicePixelRatio || 1, 1.5)
       w = canvas.clientWidth; h = canvas.clientHeight
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      layer.width = canvas.width; layer.height = canvas.height; lctx.setTransform(dpr, 0, 0, dpr, 0, 0); layerAt = -Infinity
     }
     // Lines keep a fixed look but each sways at its own slow, unrelated rate.
     const lines = Array.from({ length: LINES }, (_, i) => {
@@ -85,7 +94,7 @@ export function DutyStreams() {
     const yAt = (off: number, u: number) => h / 2 + off * h * 0.55 * u ** POWER
     const slope = (off: number, u: number) => (off * h * 0.55 * POWER * u ** (POWER - 1)) / span()
     const lineOff = (i: number, time: number) => { const l = lines[i]!; return l.off * (1 + 0.035 * Math.sin(time * l.sway + l.phase)) }
-    const path = (off: number, from: number, to: number) => {
+    const path = (off: number, from: number, to: number, ctx: CanvasRenderingContext2D) => {
       ctx.beginPath()
       for (let s = 0; s <= SEGMENTS; s++) { const u = from + (to - from) * (s / SEGMENTS); const x = ox() + span() * u, y = yAt(off, u); s ? ctx.lineTo(x, y) : ctx.moveTo(x, y) }
     }
@@ -106,7 +115,7 @@ export function DutyStreams() {
       if (time >= nextBurst) { burstAt = time; nextBurst = time + between(4, 9) }
     }
 
-    const draw = (time: number) => {
+    const drawLayer = (time: number, ctx: CanvasRenderingContext2D) => {
       const ignite = Math.exp(-(time - burstAt) * 2.5)
       const pulse = (0.85 + 0.09 * Math.sin(time * 1.3) + 0.06 * Math.sin(time * 3.7 + 1)) * (1 + 0.5 * ignite)
       const cy = h / 2
@@ -125,24 +134,10 @@ export function DutyStreams() {
       fade.addColorStop(0, rgba(PALETTE.base, 0)); fade.addColorStop(0.3, rgba(PALETTE.base, .55)); fade.addColorStop(1, rgba(PALETTE.hot, 1))
       ctx.strokeStyle = fade
       lines.forEach((line, i) => {
-        path(lineOff(i, time), 0, 1)
+        path(lineOff(i, time), 0, 1, ctx)
         ctx.globalAlpha = 0.09 * line.bright * (1 + ignite); ctx.lineWidth = 5; ctx.stroke()
         ctx.globalAlpha = Math.min(1, 0.85 * line.bright * (1 + 0.4 * ignite)); ctx.lineWidth = line.width; ctx.stroke()
       })
-
-      // Comets: a bright head with a fading tail, riding their line outward.
-      for (const c of comets) {
-        const head = Math.min(1, c.u), tail = Math.max(0, c.u - c.length)
-        if (head <= tail) continue
-        const off = lineOff(c.line, time)
-        const x0 = ox() + span() * tail, x1 = ox() + span() * head
-        const streak = ctx.createLinearGradient(x0, 0, x1, 0)
-        streak.addColorStop(0, rgba(PALETTE.hot, 0)); streak.addColorStop(1, rgba(PALETTE.white, 1))
-        ctx.strokeStyle = streak
-        path(off, tail, head)
-        ctx.globalAlpha = 0.35 * Math.min(1, head * 3); ctx.lineWidth = 4; ctx.stroke()
-        ctx.globalAlpha = 0.95 * Math.min(1, head * 3); ctx.lineWidth = 1.4; ctx.stroke()
-      }
 
       // Beam: a thin warm thread on the left widening into a white-cyan core on the right.
       const beam = ctx.createLinearGradient(0, 0, w, 0)
@@ -159,22 +154,43 @@ export function DutyStreams() {
       ctx.fillStyle = glare; ctx.globalAlpha = Math.min(1, 0.8 * pulse); ctx.fillRect(-w * 0.5, -w * 0.5, w, w)
       ctx.restore()
 
+    }
+
+    const draw = (time: number) => {
+      const ignite = Math.exp(-(time - burstAt) * 2.5)
+      // A flare fades in under a second, so the layer keeps up with it; otherwise it changes slowly.
+      if (time * 1000 - layerAt >= (ignite > .05 ? 60 : LAYER_MS)) { layerAt = time * 1000; drawLayer(time, lctx) }
+      ctx.globalCompositeOperation = 'copy'; ctx.globalAlpha = 1
+      ctx.drawImage(layer, 0, 0, w, h)
+      ctx.globalCompositeOperation = 'lighter'
+      // Comets: a bright head with a fading tail, riding their line outward.
+      for (const c of comets) {
+        const head = Math.min(1, c.u), tail = Math.max(0, c.u - c.length)
+        if (head <= tail) continue
+        const off = lineOff(c.line, time)
+        const x0 = ox() + span() * tail, x1 = ox() + span() * head
+        const streak = ctx.createLinearGradient(x0, 0, x1, 0)
+        streak.addColorStop(0, rgba(PALETTE.hot, 0)); streak.addColorStop(1, rgba(PALETTE.white, 1))
+        ctx.strokeStyle = streak
+        path(off, tail, head, ctx)
+        ctx.globalAlpha = 0.35 * Math.min(1, head * 3); ctx.lineWidth = 4; ctx.stroke()
+        ctx.globalAlpha = 0.95 * Math.min(1, head * 3); ctx.lineWidth = 1.4; ctx.stroke()
+      }
+
       // Character ribbons: tight strings riding a line, rotated to its curve, small and dim near the origin.
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
       for (const row of rows) {
         const { ribbon } = row
         for (let k = 0; k < PER_ROW; k++) {
           const u = (k / PER_ROW + row.phase) % 1
           if (u < 0.12) continue
-          const x = ox() + span() * u
-          const y = yAt(ribbon.off, u) + row.px * (0.35 + 0.65 * u)
-          const eased = Math.min(1, (u - 0.12) / 0.35)
-          ctx.globalAlpha = Math.min(0.9, eased * 0.7 * (1 + 0.4 * ignite))
-          ctx.fillStyle = ribbon.beam && u > 0.65 ? PALETTE.charHot : PALETTE.char
-          ctx.font = `700 ${(3.5 + 4.5 * u).toFixed(1)}px ui-monospace, SFMono-Regular, Consolas, monospace`
-          ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan(slope(ribbon.off, u))); ctx.fillText(row.glyphs[k]!, 0, 0); ctx.restore()
+          const angle = Math.atan(slope(ribbon.off, u)), cos = Math.cos(angle) * ratio, sin = Math.sin(angle) * ratio
+          const size = (3.5 + 4.5 * u) * 1.25 // the atlas cell is 1.25 times the letter's font size
+          ctx.setTransform(cos, sin, -sin, cos, (ox() + span() * u) * ratio, (yAt(ribbon.off, u) + row.px * (0.35 + 0.65 * u)) * ratio)
+          ctx.globalAlpha = Math.min(0.9, Math.min(1, (u - 0.12) / 0.35) * 0.7 * (1 + 0.4 * ignite))
+          ctx.drawImage(atlas, GLYPHS.indexOf(row.glyphs[k]!) * GLYPH_PX * 2, ribbon.beam && u > 0.65 ? GLYPH_PX * 2 : 0, GLYPH_PX * 2, GLYPH_PX * 2, -size / 2, -size / 2, size, size)
         }
       }
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
 
       // Light film grain over everything.
       if (grain) { ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.08; ctx.fillStyle = grain; ctx.fillRect(0, 0, w, h) }
@@ -193,9 +209,12 @@ export function DutyStreams() {
     resize()
     const observer = new ResizeObserver(() => { resize(); draw(performance.now() / 1000) })
     observer.observe(canvas)
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) draw(2.5) // one still frame
-    else raf = requestAnimationFrame(loop)
-    return () => { cancelAnimationFrame(raf); observer.disconnect() }
+    // Runs only while the card is on screen.
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const seen = new IntersectionObserver(([entry]) => { cancelAnimationFrame(raf); if (entry!.isIntersecting && !still) { prev = 0; raf = requestAnimationFrame(loop) } })
+    if (still) draw(2.5) // one still frame
+    seen.observe(canvas)
+    return () => { cancelAnimationFrame(raf); observer.disconnect(); seen.disconnect() }
   }, [])
   return <canvas ref={ref} className="duty-canvas" aria-hidden="true" />
 }
