@@ -92,7 +92,6 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .wfh-dot.FIRST_HALF{background:linear-gradient(90deg,var(--m) 50%,transparent 50%);box-shadow:inset 0 0 0 1px var(--m)}
 .wfh-dot.SECOND_HALF{background:linear-gradient(90deg,transparent 50%,var(--m) 50%);box-shadow:inset 0 0 0 1px var(--m)}
 .wfh-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--m)}
-.dchip small{display:inline-flex;align-items:center;gap:5px}
 .wfh-sum{display:table;width:100%;border-collapse:collapse;margin:4px 0;font-size:13px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
 .wfh-sum th,.wfh-sum td{padding:9px 10px;min-width:0;border-bottom:0;text-transform:none;letter-spacing:normal;text-align:left;vertical-align:top;border-top:1px solid var(--line)}
 .wfh-sum thead th{border-top:0;background:var(--paper);color:var(--muted);font-size:12px;font-weight:600}
@@ -103,7 +102,6 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .wfh-sum tfoot .over td{color:var(--danger-ink)}
 .wfh-sum-line.over{color:var(--danger-ink);font-weight:600}
 .wfh-sum-line{margin:0;font-size:13px;color:var(--muted)}
-.dchip small{font-size:11px;font-weight:600}
 /* The key's half dot matches a light half-day tile. */
 .lv-key i.half{background:color-mix(in srgb,var(--m) 10%,var(--surface));box-shadow:inset 0 0 0 1.5px var(--m)}
 .field-for{margin:0;font-weight:600}

@@ -52,7 +52,7 @@ const dateList = (days: string[]) => {
   }
   return groups.map(([m, ds]) => `${ds.join(', ')} ${m}`).join(' · ')
 }
-/** What was picked on the apply calendar, for leave and work from home alike: one row per mode, then the total. */
+/** What was picked on the apply calendar, for leave and work from home alike: one row per mode, then the total when there is more than one. */
 export function PickSummary({ rows, over = false }: { rows: { key: string, cls: string, label: string, portion: Portion, dates: string[] }[], over?: boolean }) {
   const shown = rows.filter(r => r.dates.length), days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
   const dates = shown.reduce((n, r) => n + r.dates.length, 0)
@@ -60,7 +60,7 @@ export function PickSummary({ rows, over = false }: { rows: { key: string, cls: 
   return <table className="wfh-sum" aria-live="polite">
     <thead><tr><th scope="col">Mode</th><th scope="col">Dates</th><th scope="col">Uses</th></tr></thead>
     <tbody>{shown.map(r => <tr key={r.key} className={r.cls}><th scope="row"><i className={'wfh-dot ' + r.portion} />{r.label}</th><td>{dateList(r.dates)}</td><td>{days(r.dates.length * unitsOf(r.portion))}</td></tr>)}</tbody>
-    <tfoot><tr className={over ? 'over' : undefined}><th scope="row">Total</th><td>{dates} {dates === 1 ? 'date' : 'dates'}</td><td>{days(shown.reduce((n, r) => n + r.dates.length * unitsOf(r.portion), 0))}</td></tr></tfoot>
+    {(shown.length > 1 || over) && <tfoot><tr className={over ? 'over' : undefined}><th scope="row">Total</th><td>{dates} {dates === 1 ? 'date' : 'dates'}</td><td>{days(shown.reduce((n, r) => n + r.dates.length * unitsOf(r.portion), 0))}</td></tr></tfoot>}
   </table>
 }
 
@@ -70,11 +70,14 @@ export const STATUS: Record<RequestStatus, { text: string, cls: string }> = {
 }
 const CHIP = { APPROVED: 'ok', PENDING: 'wait', REJECTED: 'no', CANCELLED: '' } as const
 
+/** One chip per day, only when the row above (dates, size, status) does not already say it all: mixed halves or answers, or days missing in between. */
 export function DayChips({ days }: { days: FieldDay[] }) {
   const live = days.filter(d => d.status !== 'CANCELLED'), mixed = new Set(live.map(d => d.portion)).size > 1
+  const gaps = live.length > 0 && (Date.parse(live.at(-1)!.date) - Date.parse(live[0]!.date)) / 864e5 + 1 !== live.length
+  if (!mixed && !gaps && new Set(live.map(d => d.status)).size < 2) return null
   return <div className="dchips" style={{ marginTop: 0 }}>{live.map(d =>
     <span key={d.date} className={'dchip m-' + d.portion + ' ' + CHIP[d.status]} title={PORTION_TEXT[d.portion]}>{d.status === 'APPROVED' && <Icon name="check" size={12} />}{dayShort(d.date)}
-      {(d.portion !== 'FULL' || mixed) && <small><i className={'wfh-dot ' + d.portion} />{PORTION_CHIP[d.portion]}</small>}</span>)}</div>
+      {(d.portion !== 'FULL' || mixed) && <><i className={'wfh-dot ' + d.portion} /><span className="sr-only">{PORTION_CHIP[d.portion]}</span></>}</span>)}</div>
 }
 
 /** The employee's own request rows: day chips per day, the Admin's message when a day was not approved, Cancel while pending. */

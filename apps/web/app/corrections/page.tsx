@@ -164,7 +164,7 @@ function Corrections() {
       </div>
       <button type="button" className="hide cx-add" disabled={drafts.length>=31||full} onClick={()=>setDrafts(current=>[...current,empty()])}><Icon name="plus" size={14}/> Add another date</button>
       <label>Reason<textarea ref={reasonRef} required maxLength={1000} rows={2} placeholder="e.g. Forgot to check out" value={reason} onChange={event=>setReason(event.target.value)}/></label>
-      {(over||twice)&&!drafts.some(issue)&&<p className="form-error" role="status">{over?`All ${limit} corrections for ${monthText(over)} are used. Ask your manager to correct this date.`:'The same date is there twice.'}</p>}
+      {(over||twice)&&!drafts.some(issue)&&<p className="form-error" role="status">{over?`No corrections left in ${monthText(over)}. Ask your manager to correct this date.`:'The same date is there twice.'}</p>}
       <button disabled={busy||!ready}>Submit correction</button>
     </form>
     <p role="status">{message}</p>

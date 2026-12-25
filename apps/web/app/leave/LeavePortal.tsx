@@ -81,6 +81,8 @@ async function call<T>(path:string,token:string,init?:RequestInit):Promise<T> {
   try { return await api<T>(path,token,init) }
   catch (e) { if (e instanceof DOMException) throw e; throw Error(e instanceof ApiError?e.code:'service_unavailable') }
 }
+/** One day of a request: an orange (paid) or dark (unpaid) dot, half filled for a half day, then the date. Screen readers get it in words. */
+const DayDot=({r}:{r:LeaveRequest})=><><i className={'wfh-dot '+r.portion}/>{dayOf(r.workDate)}<span className="sr-only"> {tagText(r)}</span></>
 function Message({message}:{message:string}) {
   const {requireMfa}=useAuth()
   useEffect(()=>{if (message==='mfa_required') requireMfa()},[message])
@@ -149,17 +151,18 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
       <div className="rq-head">
         <span className="tile"><Icon name="leave" size={18}/></span>
         {/* A reviewer reads: who and when they applied, then what they ask for (days and type), then why. */}
-        {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=(mixed(group)?split(group)+' days':kindText(request))+(group.length>1?` · ${group.length} working days`:'')
+        {(()=>{const dates=group.length>1?`${dayOf(request.workDate)} – ${dayOf(last.workDate)}`:dayOf(request.workDate),kind=mixed(group)?split(group)+' days':kindText(request)+(group.length>1?` · ${group.length} working days`:'')
           if(mine) return <span className="who"><b>{dates}</b><small>{kind}</small></span>
           // Left: name, and the days asked for under it. Right: the type. When they applied goes under the reason.
-          const extra=request.leaveType==='SHORT'?(request.shortStart&&request.shortHours?` · ${request.shortStart}–${addHours(request.shortStart,request.shortHours)}`:''):group.length>1?` · ${group.length} working days`:''
+          const extra=request.leaveType==='SHORT'?(request.shortStart&&request.shortHours?` · ${request.shortStart}–${addHours(request.shortStart,request.shortHours)}`:''):group.length>1&&!mixed(group)?` · ${group.length} working days`:''
           return <><span className="who"><b>{request.employeeName}<FieldTag kind={marks[request.employeeId]?.[request.workDate]} half={halves[request.employeeId]?.[request.workDate]}/></b>
               <small className="asked wrap">{dates}{extra}</small></span>
             <span className="rq-meta"><span className={'kind '+(mixed(group)?'':request.leaveType.toLowerCase())}>{mixed(group)?split(group):tagText(request)}</span></span></>})()}
         <span className={'status '+request.status.toLowerCase()}>{statusText[request.status]}</span>
       </div>
       <div className="rq-body">
-      {group.length>1&&(mixed(group)||gaps(group))&&<ul className="lv-days" aria-label="Days">{group.map(r=><li key={r.id} className={'lv-'+r.leaveType.toLowerCase()}><i/>{dayOf(r.workDate)}{HALF[r.portion]}</li>)}</ul>}
+      {/* Hidden while cancelling: the tick list below shows the same days. */}
+      {group.length>1&&(mixed(group)||gaps(group))&&undo!==request.id&&<ul className="lv-days" aria-label="Days">{group.map(r=><li key={r.id} className={'lv-'+r.leaveType.toLowerCase()}><DayDot r={r}/></li>)}</ul>}
       {request.hasAttachment&&<button type="button" className="secondary" onClick={()=>void view(request.id)}>View attachment</button>}
       {request.note && <p className="leave-note"><b>Reason</b>{request.note}</p>}
       {!mine&&(()=>{const old=request.status==='PENDING'&&Date.now()-new Date(request.createdAt).getTime()>2*864e5
@@ -172,8 +175,8 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         if (undo!==request.id) return <div className="undo"><button type="button" className="secondary" onClick={()=>{setUndo(request.id);setGoing(new Set(can.map(r=>r.workDate)))}}>Cancel leave</button></div>
         const days=[...new Set(can.map(r=>r.workDate))].filter(d=>going.has(d))
         return <div className="undo asking">
-          {can.length>1?<fieldset><legend>Which days do you want to cancel?</legend>{can.map(r=><label key={r.id}><input type="checkbox" checked={going.has(r.workDate)}
-            onChange={e=>setGoing(old=>{const next=new Set(old);if (e.target.checked) next.add(r.workDate); else next.delete(r.workDate);return next})}/>{dayOf(r.workDate)}{HALF[r.portion]}</label>)}</fieldset>:<span>Cancel this leave?</span>}
+          {can.length>1?<fieldset><legend>Which days do you want to cancel?</legend>{can.map(r=><label key={r.id} className={'lv-'+r.leaveType.toLowerCase()}><input type="checkbox" checked={going.has(r.workDate)}
+            onChange={e=>setGoing(old=>{const next=new Set(old);if (e.target.checked) next.add(r.workDate); else next.delete(r.workDate);return next})}/><DayDot r={r}/></label>)}</fieldset>:<span>Cancel this leave?</span>}
           {request.status==='APPROVED'&&<p>Check in and out on {can.length>1?'these days':'that day'}, or you will be marked absent.</p>}
           <button type="button" className="secondary" disabled={busy} onClick={()=>setUndo('')}>Keep it</button>
           <button type="button" disabled={busy||!days.length} onClick={()=>void send(request.id+'/cancel',{dates:days},days.length>1?`${days.length} days cancelled.`:'Leave cancelled.')}>{can.length>1&&days.length?`Cancel ${days.length} ${days.length===1?'day':'days'}`:'Yes, cancel'}</button>
@@ -291,7 +294,7 @@ function Portal() {
         <label>From time<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
       </div>}
-      {days.length>0&&<ul className="lf-days" aria-label="Days">{range.map(d=><li key={d.date}><span>{dayOf(d.date)}</span>
+      {days.length>0&&<ul className="lf-days" aria-label="Days">{range.map(d=><li key={d.date}><span>{range.length>1?dayOf(d.date):'Length'}</span>
         {d.state==='open'?<select aria-label={'Length on '+dayOf(d.date)} value={picks[d.date]} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select>
           :<span className="muted">{OFF[d.state]}</span>}</li>)}</ul>}
       <label>Reason<textarea required maxLength={forId?500:1000} rows={2} placeholder={forId?'Why you are applying for them':'e.g. Family function'} value={note} onChange={e=>setNote(e.target.value)}/></label>
