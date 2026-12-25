@@ -92,7 +92,7 @@ function Message({message}:{message:string}) {
 /** Own requests (`mine`), or those of the people who report to this reader. With a `title` the second kind hides while empty. `refresh` reloads when it changes. */
 export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,title?:string,refresh?:number,onLoaded?:(requests:LeaveRequest[])=>void}) {
   const {token,me}=useAuth()
-  // The request being cancelled, and which of its days are ticked (all of them to start with).
+  // The request being cancelled, and which of its days are ticked (none to start with; a single day needs no tick).
   const [undo,setUndo]=useState('')
   const [going,setGoing]=useState<Set<string>>(new Set())
   const [requests,setRequests]=useState<LeaveRequest[]|null>(()=>cached<{requests:LeaveRequest[]}>('/api/leave/requests')?.requests??null)
@@ -171,14 +171,14 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
         // Waiting: any day. Approved: today and later; days already taken stay.
         const can=request.status==='PENDING'?group:request.status==='APPROVED'?group.filter(r=>r.workDate>=ist(0)):[]
         if (!can.length) return null
-        if (undo!==request.id) return <div className="undo"><button type="button" className="secondary" onClick={()=>{setUndo(request.id);setGoing(new Set(can.map(r=>r.workDate)))}}>Cancel leave</button></div>
+        if (undo!==request.id) return <div className="undo"><button type="button" className="secondary" onClick={()=>{setUndo(request.id);setGoing(new Set(can.length>1?[]:[can[0]!.workDate]))}}>Cancel leave</button></div>
         const days=[...new Set(can.map(r=>r.workDate))].filter(d=>going.has(d))
         return <div className="undo asking">
-          {can.length>1?<fieldset><legend>Which days do you want to cancel?</legend>{can.map(r=><label key={r.id} className={'lv-'+r.leaveType.toLowerCase()}><input type="checkbox" checked={going.has(r.workDate)}
+          {can.length>1?<fieldset><legend>Tick the days to cancel</legend>{can.map(r=><label key={r.id} className={'lv-'+r.leaveType.toLowerCase()}><input type="checkbox" checked={going.has(r.workDate)}
             onChange={e=>setGoing(old=>{const next=new Set(old);if (e.target.checked) next.add(r.workDate); else next.delete(r.workDate);return next})}/><DayDot r={r}/></label>)}</fieldset>:<span>Cancel this leave?</span>}
-          {request.status==='APPROVED'&&<p>Check in and out on {can.length>1?'these days':'that day'}, or you will be marked absent.</p>}
-          <button type="button" className="secondary" disabled={busy} onClick={()=>setUndo('')}>Keep it</button>
-          <button type="button" disabled={busy||!days.length} onClick={()=>void send(request.id+'/cancel',{dates:days},days.length>1?`${days.length} days cancelled.`:'Leave cancelled.')}>{can.length>1&&days.length?`Cancel ${days.length} ${days.length===1?'day':'days'}`:'Yes, cancel'}</button>
+          {request.status==='APPROVED'&&days.length>0&&<p>Check in and out on {days.length>1?'these days':'that day'}, or you will be marked absent.</p>}
+          <button type="button" className="secondary" disabled={busy} onClick={()=>setUndo('')}>{can.length>1?'Back':'No'}</button>
+          <button type="button" disabled={busy||!days.length} onClick={()=>void send(request.id+'/cancel',{dates:days},days.length>1?`${days.length} days cancelled.`:'Leave cancelled.')}>{can.length===1?'Yes, cancel':days.length?`Cancel ${days.length} ${days.length===1?'day':'days'}`:'Cancel days'}</button>
         </div>
       })()}
       {(request.canDecide||request.canOverride)&&!mine&&(()=>{
