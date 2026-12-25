@@ -52,7 +52,7 @@ const dateList = (days: string[]) => {
   }
   return groups.map(([m, ds]) => `${ds.join(', ')} ${m}`).join(' · ')
 }
-/** What was picked on the apply calendar, for leave and work from home alike: one row per mode, then the total when there is more than one. */
+/** What was picked on the work from home calendar: one row per mode, then the total when there is more than one. */
 export function PickSummary({ rows, over = false }: { rows: { key: string, cls: string, label: string, portion: Portion, dates: string[] }[], over?: boolean }) {
   const shown = rows.filter(r => r.dates.length), days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
   const dates = shown.reduce((n, r) => n + r.dates.length, 0)

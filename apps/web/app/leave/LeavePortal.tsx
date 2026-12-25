@@ -11,7 +11,6 @@ import { dayLabel } from '../Home'
 import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
 import { FieldTag, useFieldMarks } from '../field/marks'
-import { PickSummary } from '../field/requests'
 import { ChangeList } from '../admin/Override'
 import { PersonPicker, useActing } from '../PersonPicker'
 import { hoursText } from '../dates'
@@ -294,15 +293,18 @@ function Portal() {
         <label>From time<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
       </div>}
-      {days.length>0&&<ul className="lf-days" aria-label="Days">{range.map(d=><li key={d.date}><span>{range.length>1?dayOf(d.date):'Length'}</span>
-        {d.state==='open'?<select aria-label={'Length on '+dayOf(d.date)} value={picks[d.date]} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select>
-          :<span className="muted">{OFF[d.state]}</span>}</li>)}</ul>}
+      {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total and the paid leave left. */}
+      {days.length>0&&<ul className="lf-days" aria-label="Days">{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
+        return <li key={d.date} className={type&&'lv-'+type.toLowerCase()}>
+          <span>{d.state==='open'&&<i className={'wfh-dot '+portion}/>}{range.length>1?dayOf(d.date):'Length'}</span>
+          {d.state==='open'?<><small>{type==='PAID'?'Paid':'Unpaid'} · {units(portion)}</small>
+            <select aria-label={'Length on '+dayOf(d.date)} value={portion} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select></>
+            :<small className="off">{OFF[d.state]}</small>}</li>})}
+        <li className="sum" aria-live="polite">{days.length>1&&<b>{split(days)} days</b>}
+          <small>Paid leave left: {months.map(m=>`${monthText(m)} ${left(m)}${after(m)===left(m)?'':` → ${after(m)}`}`).join(' · ')}</small></li></ul>}
       <label>Reason<textarea required maxLength={forId?500:1000} rows={2} placeholder={forId?'Why you are applying for them':'e.g. Family function'} value={note} onChange={e=>setNote(e.target.value)}/></label>
       <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
-      {daily?<PickSummary rows={(['PAID','UNPAID'] as DayType[]).flatMap(t=>(['FULL','FIRST_HALF','SECOND_HALF'] as Portion[]).map(p=>({key:t+p,cls:'lv-'+t.toLowerCase(),
-        label:`${t==='PAID'?'Paid':'Unpaid'} · ${{FULL:'Full',FIRST_HALF:'1st half',SECOND_HALF:'2nd half'}[p]}`,portion:p,dates:days.filter(d=>d.leaveType===t&&d.portion===p).map(d=>d.date)})))}/>
-        :leaveType==='SHORT'&&!problem&&minutes>0&&<p className="muted small">{hoursText(minutes/60)} of short leave{from.slice(0,7)===ist(0).slice(0,7)?`, ${hoursText(hoursLeft-minutes/60)} left this month`:''}.</p>}
-      {months.map(m=><p key={m} className="muted small">Paid leave in {monthText(m)}: {left(m)}{after(m)===left(m)?'':` → ${after(m)}`} left</p>)}
+      {leaveType==='SHORT'&&!problem&&minutes>0&&<p className="muted small">{hoursText(minutes/60)} of short leave{from.slice(0,7)===ist(0).slice(0,7)?`, ${hoursText(hoursLeft-minutes/60)} left this month`:''}.</p>}
       {problem&&<p role="status" className="form-error">{problem}</p>}
       <button disabled={busy||!ready}>{busy?'Submitting…':'Submit'}</button>
       <Message message={message}/>
