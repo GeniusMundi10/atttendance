@@ -413,6 +413,13 @@ test('picked days, halves of one day, cancelling, and the default manager',{
     const [d1,d2,d3,d4]=free as [string,string,string,string]
     assert.equal(calendar.paidLeft[next],1)
     assert.ok(calendar.days.some(d=>d.state==='off'))
+    // A holiday comes with its name, for the apply form.
+    const site=randomUUID(), holiday=randomUUID()
+    await a.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)',[site,'Holiday site'])
+    await a.query(`INSERT INTO schedule_holidays(id,site_id,shift_id,holiday_date,name,classification)
+      SELECT $1,$2,id,$3,'Founders Day','HOLIDAY' FROM schedule_shifts WHERE id='6f1d0c1e-5a52-4f0e-9a39-0a1b8f3c2d01'`,[holiday,site,d1])
+    assert.deepEqual((await leaveCalendar(a,emp.actor)).days.find(d=>d.date===d1),{date:d1,state:'holiday',name:'Founders Day'})
+    await a.query('UPDATE schedule_holidays SET removed_at=now() WHERE id=$1',[holiday])
     const day=(date:string,leaveType:string,portion='FULL')=>({date,leaveType,portion})
     const pick=(days:unknown)=>tx(()=>applyForPaidLeave(a,emp.actor,{days,note:'Trip'}))
     await assert.rejects(pick([]),code('invalid_days'))

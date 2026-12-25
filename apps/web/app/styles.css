@@ -513,6 +513,9 @@ tr:last-child td{border-bottom:0}
 .lf-days thead th{height:28px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11.5px}
 .lf-days td{color:var(--muted)}
 .lf-days .type{display:inline-flex;align-items:center;gap:6px;min-width:62px}
+/* A day off uses no leave: a tinted row between dashed lines. */
+.lf-days .off :is(th,td){height:32px;border-block:1px dashed color-mix(in srgb,var(--muted) 35%,transparent);background:var(--paper);color:var(--muted);font-size:12.5px;white-space:normal}
+.lf-days .off+.off :is(th,td){border-top:0}
 /* As wide as its longest word, so the small arrow sits right beside it. */
 .leave-form .lf-days select{appearance:none;width:70px;min-height:36px;padding:0 16px 0 4px;border:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%236b6660' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 4px center/8px;font-size:13px}
 .lf-days tfoot td{padding:7px 8px;border-top:1px solid var(--line);font-size:12px;white-space:normal}

@@ -104,8 +104,8 @@ export async function getLeaveBalance(client:QueryClient,actor:Actor,forEmployee
 export const LEAVE_RANGE_MAX_DAYS=31, LEAVE_WINDOW_DAYS=60
 const addDays=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
 const monthOf=(day:string)=>day.slice(0,7)+'-01'
-/** One day of the apply calendar (`taken`: the half already requested on an open day), and the paid leave left in each month it covers. */
-export type LeaveDay={date:string,state:'open'|'off'|'holiday'|'requested',taken?:'FIRST_HALF'|'SECOND_HALF'}
+/** One day of the apply calendar (`taken`: the half already requested on an open day; `name`: which holiday), and the paid leave left in each month it covers. */
+export type LeaveDay={date:string,state:'open'|'off'|'holiday'|'requested',taken?:'FIRST_HALF'|'SECOND_HALF',name?:string}
 export type LeaveCalendar={days:LeaveDay[],paidLeft:Record<string,number>}
 /** The apply calendar: the 1st of last month to 60 days ahead; someone acting for another person reaches at least seven months back. */
 export async function leaveCalendar(client:QueryClient,actor:Actor,forEmployeeId?:string):Promise<LeaveCalendar> {
@@ -124,7 +124,7 @@ export async function leaveCalendar(client:QueryClient,actor:Actor,forEmployeeId
   for (const r of balances.rows) paidLeft[r.m]=balance(r.m,r).available
   return {paidLeft,days:schedule.map((d):LeaveDay=>{
     const held=taken.get(d.date), state=held==='FULL'?'requested':d.kind==='HOLIDAY'?'holiday':d.kind==='WORKING'?'open':'off'
-    return state==='open'&&held&&held!=='FULL'?{date:d.date,state,taken:held}:{date:d.date,state}
+    return state==='open'&&held&&held!=='FULL'?{date:d.date,state,taken:held}:state==='holiday'&&d.holidayName?{date:d.date,state,name:d.holidayName}:{date:d.date,state}
   })}
 }
 

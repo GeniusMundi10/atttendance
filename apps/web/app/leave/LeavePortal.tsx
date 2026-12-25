@@ -20,7 +20,7 @@ import { autoTypes, units, type DayType } from './autoType'
 type Balance={month:string,credit:number,available:number,reserved:number,used:number,shortHoursLeft:number,optionalHolidayLeft:number,optionalHolidayFrom:string|null}
 type LeaveType='PAID'|'UNPAID'|'OPTIONAL'|'SHORT'
 type Portion='FULL'|'FIRST_HALF'|'SECOND_HALF'
-type Calendar={days:{date:string,state:'open'|'off'|'holiday'|'requested',taken?:'FIRST_HALF'|'SECOND_HALF'}[],paidLeft:Record<string,number>}
+type Calendar={days:{date:string,state:'open'|'off'|'holiday'|'requested',taken?:'FIRST_HALF'|'SECOND_HALF',name?:string}[],paidLeft:Record<string,number>}
 
 export type LeaveRequest={id:string,employeeId:string,employeeName:string,workDate:string,leaveType:LeaveType,portion:Portion,shortHours:number|null,status:'PENDING'|'APPROVED'|'REJECTED'|'CANCELLED',note:string,decisionReason:string,createdAt:string,canDecide:boolean,canOverride:boolean,batchId:string|null,shortStart:string|null,hasAttachment:boolean}
 const labels:Record<string,string>={
@@ -249,7 +249,7 @@ function Portal() {
   const outside=(d:string)=>!!d&&!!min&&!!max&&(d<min||d>max)
   const problem=outside(from)||(daily&&outside(to))?`Pick dates from ${dayOf(min!)} to ${dayOf(max!)}.`
     :leaveType==='SHORT'?!shortStart||!shortEnd?'':minutes<=0?'To must be after From.':minutes>120?'Short leave is 2 hours at most.':from.slice(0,7)===ist(0).slice(0,7)&&minutes>Math.round(hoursLeft*60)?`Only ${hoursText(hoursLeft)} of short leave left this month.`:''
-    :!daily||!from||!calendar?'':to&&to<from?'To must be on or after From.':(Date.parse(end)-Date.parse(from))/864e5>30?'At most 31 days in one request.':!days.length?range.length>1?'Every day in that range is off or already requested.':`${dayOf(from)}: ${OFF[range[0]?.state as keyof typeof OFF]?.toLowerCase()??'not available'}. Pick another day.`
+    :!daily||!from||!calendar?'':to&&to<from?'To must be on or after From.':(Date.parse(end)-Date.parse(from))/864e5>30?'At most 31 days in one request.':!days.length?range.length>1?'Every day in that range is off or already requested.':`${dayOf(from)}: ${OFF[range[0]?.state as keyof typeof OFF]?.toLowerCase()??'not available'}${range[0]?.name?` (${range[0].name})`:''}. Pick another day.`
     // The one thing the split cannot settle: half a paid day is left and only full days are picked (the server refuses it too).
     :months.filter(m=>after(m)>0&&days.some(d=>d.date.startsWith(m)&&d.leaveType==='UNPAID')).map(m=>`Half a paid day is left in ${monthText(m)}. Make one of the days a half day to use it first.`)[0]??''
   const ready=!!from&&!problem&&!!note.trim()&&!!calendar&&(leaveType!=='SHORT'||minutes>0)
@@ -296,10 +296,10 @@ function Portal() {
       {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total and the paid leave left. */}
       {days.length>0&&<table className="lf-days"><thead><tr>{range.length>1&&<th scope="col">Date</th>}<th scope="col">Type</th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
         <tbody>{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
-          return <tr key={d.date} className={type&&'lv-'+type.toLowerCase()}>{range.length>1&&<th scope="row">{dayOf(d.date)}</th>}
+          return <tr key={d.date} className={type?'lv-'+type.toLowerCase():'off'}>{range.length>1&&<th scope="row">{dayOf(d.date)}</th>}
             {d.state==='open'?<><td><span className="type"><i className={'wfh-dot '+portion}/>{type==='PAID'?'Paid':'Unpaid'}</span></td><td>{units(portion)}</td>
               <td><select aria-label={'Length on '+dayOf(d.date)} value={portion} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select></td></>
-              :<td colSpan={3} className="muted">{OFF[d.state]}</td>}</tr>})}</tbody>
+              :<td colSpan={3}>{OFF[d.state]}{d.name&&` · ${d.name}`}</td>}</tr>})}</tbody>
         <tfoot><tr><td colSpan={range.length>1?4:3} aria-live="polite">{days.length>1&&<b>{split(days)} days</b>}
           Paid leave left: {months.map(m=>`${monthText(m)} ${left(m)}${after(m)===left(m)?'':` → ${after(m)}`}`).join(' · ')}</td></tr></tfoot></table>}
       <label>Reason<textarea required maxLength={forId?500:1000} rows={2} placeholder={forId?'Why you are applying for them':'e.g. Family function'} value={note} onChange={e=>setNote(e.target.value)}/></label>
