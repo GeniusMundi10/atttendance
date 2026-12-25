@@ -294,14 +294,14 @@ function Portal() {
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
       </div>}
       {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total and the paid leave left. */}
-      {days.length>0&&<ul className="lf-days" aria-label="Days">{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
-        return <li key={d.date} className={type&&'lv-'+type.toLowerCase()}>
-          <span>{d.state==='open'&&<i className={'wfh-dot '+portion}/>}{range.length>1?dayOf(d.date):'Length'}</span>
-          {d.state==='open'?<><small>{type==='PAID'?'Paid':'Unpaid'} · {units(portion)}</small>
-            <select aria-label={'Length on '+dayOf(d.date)} value={portion} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select></>
-            :<small className="off">{OFF[d.state]}</small>}</li>})}
-        <li className="sum" aria-live="polite">{days.length>1&&<b>{split(days)} days</b>}
-          <small>Paid leave left: {months.map(m=>`${monthText(m)} ${left(m)}${after(m)===left(m)?'':` → ${after(m)}`}`).join(' · ')}</small></li></ul>}
+      {days.length>0&&<table className="lf-days"><thead><tr>{range.length>1&&<th scope="col">Date</th>}<th scope="col">Type</th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
+        <tbody>{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
+          return <tr key={d.date} className={type&&'lv-'+type.toLowerCase()}>{range.length>1&&<th scope="row">{dayOf(d.date)}</th>}
+            {d.state==='open'?<><td><span className="type"><i className={'wfh-dot '+portion}/>{type==='PAID'?'Paid':'Unpaid'}</span></td><td>{units(portion)}</td>
+              <td><select aria-label={'Length on '+dayOf(d.date)} value={portion} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select></td></>
+              :<td colSpan={3} className="muted">{OFF[d.state]}</td>}</tr>})}</tbody>
+        <tfoot><tr><td colSpan={range.length>1?4:3} aria-live="polite">{days.length>1&&<b>{split(days)} days</b>}
+          Paid leave left: {months.map(m=>`${monthText(m)} ${left(m)}${after(m)===left(m)?'':` → ${after(m)}`}`).join(' · ')}</td></tr></tfoot></table>}
       <label>Reason<textarea required maxLength={forId?500:1000} rows={2} placeholder={forId?'Why you are applying for them':'e.g. Family function'} value={note} onChange={e=>setNote(e.target.value)}/></label>
       <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
       {leaveType==='SHORT'&&!problem&&minutes>0&&<p className="muted small">{hoursText(minutes/60)} of short leave{from.slice(0,7)===ist(0).slice(0,7)?`, ${hoursText(hoursLeft-minutes/60)} left this month`:''}.</p>}

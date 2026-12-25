@@ -502,20 +502,21 @@ tr:last-child td{border-bottom:0}
 .undo.asking legend{padding:0;font-weight:600}
 .undo.asking label{display:flex;align-items:center;gap:8px;min-height:34px;font-size:13.5px;color:var(--ink)}
 .undo.asking input{width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:var(--orange)}
-/* Leave form: two fields side by side, and one row per day with its length. */
+/* Leave form: two fields side by side, and a table with one row per day. */
 .lf-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .lf-two>label{min-width:0}
 .lf-two input{width:100%;min-width:0;padding-inline:10px}
 .leave-form :is(select,input[type=date],input[type=time]){min-height:40px;padding-block:6px;font-size:14px}
 .leave-form .lf-days select{min-height:36px;padding-block:2px}
-.lf-days{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px}
-.lf-days li{display:flex;align-items:center;gap:8px;min-height:38px;padding:0 4px 0 12px;font-size:13.5px}
-.lf-days li>span{display:flex;align-items:center;gap:8px;flex:1;white-space:nowrap}
-.lf-days small{font-size:12.5px;color:var(--muted);white-space:nowrap}
-.lf-days .off{padding-right:10px}
-.lf-days .sum{flex-wrap:wrap;justify-content:space-between;gap:0 10px;padding:6px 12px;background:var(--paper);border-radius:0 0 12px 12px}
-.lf-days li+li{border-top:1px solid var(--line)}
-.lf-days select{width:104px;min-height:36px;padding:2px 4px;border:0;font-size:13.5px}
+.leave-form>label>select{padding-inline-start:10px}
+.lf-days{display:table;box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;overflow:hidden;font-size:13.5px}
+.lf-days :is(th,td){min-width:0;height:38px;padding:0 4px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font-size:inherit;font-weight:400;letter-spacing:normal;text-align:center;text-transform:none;vertical-align:middle;white-space:nowrap}
+.lf-days thead th{height:30px;border-top:0;background:var(--paper);color:var(--muted);font-size:12px;font-weight:600}
+.lf-days td.muted{color:var(--muted)}
+.lf-days .type{display:inline-flex;align-items:center;gap:6px;min-width:62px}
+.lf-days select{width:96px;min-height:36px;padding:2px 0 2px 4px;border:0;font-size:13.5px;text-align-last:center}
+.lf-days tfoot td{padding:6px 8px;background:var(--paper);color:var(--muted);font-size:12.5px;white-space:normal}
+.lf-days tfoot b{display:block;color:var(--ink);font-size:13.5px}
 /* Person picker: the chosen person, opening a search and a list. */
 .pp{display:grid;gap:4px}
 .pp-label{font-size:12.5px;font-weight:600}
