@@ -294,7 +294,7 @@ function Portal() {
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
       </div>}
       {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total and the paid leave left. */}
-      {days.length>0&&<table className="lf-days"><thead><tr>{range.length>1&&<th scope="col">Date</th>}<th scope="col">Type</th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
+      {days.length>0&&<table className="lf-days"><thead><tr>{range.length>1&&<th scope="col">Date</th>}<th scope="col"><span className="type">Type</span></th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
         <tbody>{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
           return <tr key={d.date} className={type?'lv-'+type.toLowerCase():'off'}>{range.length>1&&<th scope="row">{dayOf(d.date)}</th>}
             {d.state==='open'?<><td><span className="type"><i className={'wfh-dot '+portion}/>{type==='PAID'?'Paid':'Unpaid'}</span></td><td>{units(portion)}</td>
