@@ -21,11 +21,11 @@ for joining date or calculate payroll pay.
 Requests are `PAID` or `UNPAID` (`migrations/002_leave_type.sql`). Unpaid leave
 uses the same date window, schedule check and approval flow but never touches
 the balance; it is recorded only, with no salary effect. Every request needs a
-note (`note_required`), a date can hold only one non-rejected request
+note (`note_required`), a date can hold only one open or approved request, except a first half plus a second half
 (`date_already_requested`), and the latest decision reason is returned with each
 request so employees see why a request was rejected.
 `migrations/003_policy.sql` adds the rest of the policy: `portion` (FULL, FIRST_HALF, SECOND_HALF) for paid and
-unpaid leave (a half paid day reserves 0.5), `SHORT` leave of 0.5–3 hours in half-hour steps with 8 hours a month (`short_leave_limit`),
+unpaid leave (a half paid day reserves 0.5), `SHORT` leave of 1 minute to 2 hours, one a day, with 8 hours a month (`short_leave_limit`),
 and `OPTIONAL` holiday on a restricted holiday once a calendar year, from three months after `joined_on`
 (`not_restricted_holiday`, `optional_holiday_not_yet`, `optional_holiday_used`). Unpaid leave is refused while any paid
 leave is left this month (`paid_leave_available`). The balance also returns `shortHoursLeft`, `optionalHolidayLeft` and
@@ -34,7 +34,7 @@ applies them.
 
 Only the reporting manager sees and decides a request (`access_reviews`: the set manager, else the
 company's default manager, else that company's HR and Admins). Rejection requires a reason. A manager
-who is also HR or Admin can change decided requests, with a reason (HR: verified `aal2` MFA). An ADMIN can override any single day of anyone in their company (`POST requests/:id/override`: approve, reject, switch paid / unpaid), with a reason. Nobody can decide their own request. Decision
+who is also HR or Admin can change decided requests, with a reason (HR: verified `aal2` MFA). An ADMIN (anyone in their company) or the reporting manager (their own people; `actsFor`) can apply for someone, approved at once, and override any single day (`POST requests/:id/override`: approve, reject, switch paid / unpaid), with a reason. Nobody can decide their own request. Decision
 history is append only. All roles, subject links, and report scope come from the
 database; routes use the existing verified portal bearer token.
 
@@ -57,14 +57,16 @@ reserved first. Approving or rejecting any row decides the whole batch (same sta
 request or batch lives in the private `leave-attachments` bucket: `POST …/:id/attachment` (upload link),
 `POST …/:id/attachment/confirm`, `GET …/:id/attachment` (60 s link). Only the owner may attach, only while pending.
 
-## Picked days and roll back (`migrations/006_cancelled.sql`)
+## Picked days and cancelling (`migrations/006_cancelled.sql`)
 
 `POST /api/leave/requests` takes `days: [{date, leaveType: PAID|UNPAID, portion}]` (1 to 31 distinct working days) in
 place of `workDate`/`toDate`: one batch. Per month, paid days must fit the balance (`no_paid_day_available`), and unpaid
 days need the month's paid leave used, reserved or picked in the same request (`paid_leave_available`).
-The employee may cancel their own request while it is `PENDING`. The status is read under a lock shared with decisions,
-so exactly one of the two wins; the other gets `409 already_decided` or `409 request_cancelled`. The paid day is released.
+The employee may cancel days of their own request (`{dates?}`, all by default): any day while it is `PENDING`, today and later once it is
+`APPROVED` (`409 leave_already_taken` for the past). Cancelled days leave the batch when others stay. The status is read under a lock shared with decisions,
+so exactly one of the two wins; the other gets `409 already_decided` or `409 request_cancelled`. The paid day is released,
+and the reviewer is notified when approved leave is cancelled. A cancelled day with no punches is Absent in the report.
 
 ## Short leave column (`migrations/007_short_leave_minutes.sql`)
 
-Came from an interim hotfix on `main`. It lets the column hold whole minutes; the code still asks for half-hour steps, which the column accepts. Kept so a fresh database matches production if production already ran it.
+Came from an interim hotfix on `main`. It lets the column hold whole minutes, which short leave now uses: without it, anything but half-hour steps is refused by the database.

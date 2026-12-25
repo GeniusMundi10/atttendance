@@ -1,4 +1,4 @@
-// PURPOSE: An Admin overrides decided leave, corrections and work from home days through the real HTTP routes: who may, balances, and the change history.
+// PURPOSE: An Admin (or, for leave and corrections, the reporting manager) overrides decided leave, corrections and work from home days through the real HTTP routes: who may, balances, and the change history.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
@@ -10,7 +10,7 @@ import { migrate } from '../scripts/migrate.ts'
 import { leaveHttp } from '../features/leave/http.ts'
 import { POST as leaveOverride } from '../apps/web/app/api/leave/requests/[id]/override/route.ts'
 
-test('an Admin overrides any decided day; nobody else can', async t => {
+test('an Admin overrides any decided day, a reporting manager only leave and corrections of their people; nobody else can', async t => {
   const cluster = await startDatabase()
   process.env.DATABASE_URL = cluster.url
   const pool = database()
@@ -22,8 +22,8 @@ test('an Admin overrides any decided day; nobody else can', async t => {
   const jwk = { ...await exportJWK(keys.publicKey), kid: 'portal', alg: 'ES256' }
   t.mock.method(globalThis, 'fetch', async () => Response.json({ keys: [jwk] }))
 
-  const [admin, otherAdmin, hr, manager, emp] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()]
-  for (const id of [admin, otherAdmin, hr, manager, emp]) {
+  const [admin, otherAdmin, hr, manager, emp, stranger] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+  for (const id of [admin, otherAdmin, hr, manager, emp, stranger]) {
     await pool.query('INSERT INTO access_employees(id,display_name,company) VALUES ($1,$2,$3)', [id, 'Person', id === otherAdmin ? 'GROWBRO' : 'ELT'])
     await pool.query('INSERT INTO access_subject_links(auth_provider,auth_subject,employee_id) VALUES ($1,$2,$3)', [issuer, id, id])
   }
@@ -40,8 +40,8 @@ test('an Admin overrides any decided day; nobody else can', async t => {
       : parts[3] === 'override' ? await leaveOverride(request, { params: Promise.resolve({ id: parts[2]! }) }) : await leaveHttp(request, 'requests')
     return { status: response.status, data: await response.json() as any }
   }
-  const outsiders = async (path: string, body: Record<string, unknown>) => {
-    for (const who of [emp, manager, hr, otherAdmin]) assert.equal((await call(who, path, body)).status, 403)
+  const outsiders = async (path: string, body: Record<string, unknown>, who4 = [emp, stranger, hr, otherAdmin]) => {
+    for (const who of who4) assert.equal((await call(who, path, body)).status, 403)
     assert.equal((await call(admin, path, { ...body, reason: ' ' })).status, 400)
   }
   const is = (r: { status: number, data: any }, status: number, code?: string) => assert.deepEqual([r.status, r.data.error], [status, code])
@@ -71,7 +71,7 @@ test('an Admin overrides any decided day; nobody else can', async t => {
     is(await call(admin, await at(d2), { decision: 'APPROVE', leaveType: 'PAID', reason: 'Use the paid day' }), 200)
     assert.equal(await used(), 1)
     is(await call(admin, await at(d1), { decision: 'APPROVE', reason: 'Back' }), 409, 'no_paid_day_available')
-    is(await call(admin, await at(d1), { decision: 'APPROVE', leaveType: 'UNPAID', reason: 'Back' }), 200)
+    is(await call(manager, await at(d1), { decision: 'APPROVE', leaveType: 'UNPAID', reason: 'Back' }), 200)
     assert.deepEqual([(await list())[d1].status, (await list())[d1].leaveType, await used()], ['APPROVED', 'UNPAID', 1])
   })
 
@@ -86,6 +86,8 @@ test('an Admin overrides any decided day; nobody else can', async t => {
     is(await send({ decision: 'APPROVE', proposedOut: d1 + 'T12:30:00Z' }), 200)
     assert.deepEqual([day.proposedIn, day.proposedOut, day.status], [d1 + 'T04:00:00.000Z', d1 + 'T12:30:00.000Z', 'APPROVED'])
     is(await send({ decision: 'REJECT', expectedRevision: 1 }), 409, 'stale_correction_revision')
+    const byManager = await call(manager, path, { decision: 'APPROVE', proposedOut: d1 + 'T12:40:00Z', reason: 'Saw them', expectedRevision: day.revision })
+    assert.equal(byManager.status, 200); day = byManager.data.day
     is(await send({ decision: 'REJECT' }), 200)
     is(await send({ decision: 'APPROVE' }), 200)
     is(await send({ decision: 'REJECT' }), 200)
@@ -101,7 +103,7 @@ test('an Admin overrides any decided day; nobody else can', async t => {
     const left = async () => (await call(admin, 'field/employees/' + emp)).data.balances.WFH
     assert.equal(await left(), -1.5)
     const path = `field/requests/${filed.data.id}/override`
-    await outsiders(path, { date: w1, decision: 'REJECT', reason: 'x' })
+    await outsiders(path, { date: w1, decision: 'REJECT', reason: 'x' }, [emp, manager, hr, otherAdmin]) // stays Admin-only
     is(await call(admin, path, { date: w1, decision: 'REJECT', reason: 'Came to the office' }), 200)
     is(await call(admin, path, { date: w1, decision: 'REJECT', reason: 'Twice' }), 409, 'already_decided')
     assert.equal(await left(), -0.5)
@@ -120,6 +122,6 @@ test('an Admin overrides any decided day; nobody else can', async t => {
     await pool.query("INSERT INTO attendance_field_requests(id,batch_id,employee_id,kind,work_date,note) VALUES ($1,$1,$2,'WFH','2026-03-12','x')", [own, admin])
     is(await call(admin, `field/requests/${own}/override`, { date: '2026-03-12', decision: 'APPROVE', reason: 'Me' }), 403, 'self_decision_forbidden')
     const log = (await pool.query("SELECT action,count(*)::int AS n FROM access_employee_audit WHERE employee_id=$1 AND actor_employee_id=$2 AND action LIKE 'override.%' GROUP BY 1 ORDER BY 1", [emp, admin])).rows
-    assert.deepEqual(log.map(r => [r.action, r.n]), [['override.correction', 4], ['override.field', 2], ['override.leave', 3]])
+    assert.deepEqual(log.map(r => [r.action, r.n]), [['override.correction', 4], ['override.field', 2], ['override.leave', 2]])
   })
 })

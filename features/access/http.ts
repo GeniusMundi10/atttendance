@@ -2,13 +2,13 @@
 import { portalIdentity } from '../../platform/auth.ts'
 import { transaction } from '../../platform/db.ts'
 import { body, HttpError, json, uuid } from '../../platform/http.ts'
-import { resolveAuthenticatedSubject } from './access.ts'
+import { listActing, resolveAuthenticatedSubject } from './access.ts'
 import type { Actor, QueryClient } from './access.ts'
 import { changeEmployeeEmail, listEmployees, readEmployee, setEmployeeActive, updateEmployee } from './employees.ts'
 import { issueReset, listResets, rejectReset, requestReset } from './reset.ts'
 import { confirmPhoto, listDirectory, readProfile, startPhotoUpload, updateEmployeeProfile } from './profile.ts'
 import { readTeam } from './team.ts'
-/** Routes: GET me (employees change only their photo; HR sets birth date, department and role), POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET team (own role, manager and people), GET|POST :employeeId. */
+/** Routes: GET me (employees change only their photo; HR sets birth date, department and role), POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET team (own role, manager and people), GET acting (oneself and the people one may act for), GET|POST :employeeId. */
 export async function profileApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request)
   const get = request.method === 'GET', post = request.method === 'POST'
@@ -22,6 +22,8 @@ export async function profileApi(request: Request, parts: string[]): Promise<Res
     return run(async (tx, a) => ({ people: await listDirectory(tx, a) }))
   } else if (parts.length === 1 && get && parts[0] === 'team') {
     return run((tx, a) => readTeam(tx, a))
+  } else if (parts.length === 1 && get && parts[0] === 'acting') {
+    return run((tx, a) => listActing(tx, a))
   } else if (parts.length === 1 && get) {
     const id = uuid(parts[0])
     return run((tx, a) => readProfile(tx, a, id))

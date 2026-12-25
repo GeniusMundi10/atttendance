@@ -212,9 +212,7 @@ html{overscroll-behavior-y:contain}
 .leave-note.rejected{background:#fbe7e3;color:#6e2a18}
 .leave-note.rejected b{color:var(--danger-ink)}
 .leave-tools{display:flex;justify-content:flex-end}
-.segmented.four{grid-template-columns:repeat(4,1fr)}
 .segmented button:disabled{opacity:.4}
-.type-left{margin:6px 2px 0}
 :is(.leave-form,.field-apply) .segmented{margin:0}
 .attach{display:flex!important;align-items:center;gap:8px;min-height:44px;color:var(--orange);font-size:14px;font-weight:600;cursor:pointer}
 .attach input{position:absolute;width:1px;height:1px;opacity:0}
@@ -341,7 +339,12 @@ tr:last-child td{border-bottom:0}
 .cx-head{display:flex;align-items:center;justify-content:space-between;min-height:20px;font-size:12px;font-weight:600;color:#5e5a54}
 .cx-day label{display:grid;gap:4px;font-size:12px}
 .cx-day.more{padding-top:14px;border-top:1px solid var(--line)}
-.cx-day input{min-height:44px;padding:8px 10px;font-size:15px}
+.cx-day .form-error{grid-column:1/-1;margin:0;font-size:12.5px}
+.cx-day input{min-height:40px;padding:6px 10px;font-size:14px}
+.cx-form.cx-form{gap:10px;padding:12px}
+.cx-form>p{margin:0}
+.cx-form textarea{min-height:0;padding:8px 12px;font-size:14px}
+.cx-form>button:last-of-type{min-height:42px;padding:6px 18px;font-size:14px}
 .cx-del{display:grid;place-items:center;width:36px;height:36px;margin:-8px -8px -8px 0;min-height:0;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
 @media(hover:hover){.cx-del:hover:not(:disabled){background:none;color:var(--danger-ink)}}
 .cx-add{justify-self:start}
@@ -469,8 +472,6 @@ tr:last-child td{border-bottom:0}
 :is(.leave-form,.field-apply) .segmented{padding:3px;border-radius:10px}
 :is(.leave-form,.field-apply) .segmented button{min-height:34px;font-size:13px}
 :is(.leave-form,.field-apply) .segmented button{transition:background-color .15s,color .15s}
-.leave-form .segmented .on.paid{background:var(--lv-paid);color:#fff}
-.leave-form .segmented .on.unpaid{background:var(--lv-unpaid);color:#fff}
 :is(.leave-form,.field-apply) .cal{padding:2px 6px 6px;border-radius:12px}
 :is(.leave-form,.field-apply) .cal-head{font-size:13.5px}
 :is(.leave-form,.field-apply) .cal-grid b{padding:0 0 2px}
@@ -487,16 +488,56 @@ tr:last-child td{border-bottom:0}
 .leave-form label{font-size:12.5px}
 .leave-form textarea{padding:8px 12px;font-size:14px}
 :is(.leave-form,.rq-slim) .form-error{margin:0 0 8px;font-size:12.5px}
-.leave-form>button:last-of-type{min-height:44px;padding:8px 18px;font-size:14px}
-.lv-sum{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px;font-size:12.5px;color:#5e5a54}
+.leave-form>button:last-of-type{min-height:42px;padding:6px 18px;font-size:14px}
 .lv-days{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px;padding:0;list-style:none}
 .lv-days li{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:11.5px;font-weight:600;color:var(--ink)}
 .lv-days i{width:6px;height:6px;border-radius:50%;background:var(--m)}
 .undo{display:flex;align-items:center;justify-content:flex-end;gap:2px;margin-top:4px;font-size:12.5px;color:#5e5a54}
 .undo span{margin-right:auto}
-.rq-body .undo button{min-height:44px;padding:0 12px;border:5px solid transparent;background-clip:padding-box;border-radius:11px;font-size:12.5px}
-.rq-body .undo button.secondary{box-shadow:inset 0 0 0 1px var(--line);color:#5e5a54}
+:is(.rq-body .undo,.admins .undo,.admins .action-list) button{min-height:44px;padding:0 12px;border:5px solid transparent;background-clip:padding-box;border-radius:11px;font-size:12.5px}
+:is(.rq-body .undo,.admins .undo,.admins .action-list) button.secondary{box-shadow:inset 0 0 0 1px var(--line);color:#5e5a54}
 .status.cancelled{background:#ece5df;color:var(--muted)}
+/* Cancelling leave: a question, one tick per day, then the two buttons. */
+.undo.asking{flex-wrap:wrap;gap:4px 8px;padding-top:8px;border-top:1px solid var(--line)}
+.undo.asking fieldset,.undo.asking p{flex:1 0 100%;margin:0;padding:0;border:0}
+.undo.asking legend{padding:0;font-weight:600}
+.undo.asking label{display:flex;align-items:center;gap:8px;min-height:34px;font-size:13.5px;color:var(--ink)}
+.undo.asking input{width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:var(--orange)}
+/* Leave form: two fields side by side, and one row per day with its length. */
+.lf-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.lf-two>label{min-width:0}
+.lf-two input{width:100%;min-width:0;padding-inline:10px}
+.leave-form :is(select,input[type=date],input[type=time]){min-height:40px;padding-block:6px;font-size:14px}
+.leave-form .lf-days select{min-height:36px;padding-block:2px}
+.lf-days{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px}
+.lf-days li{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px;padding:0 6px 0 12px;font-size:13.5px}
+.lf-days li+li{border-top:1px solid var(--line)}
+.lf-days select{width:auto;min-height:36px;padding:2px 8px;border:0;font-size:13.5px}
+.lf-days .muted{padding-right:8px;font-size:13px}
+/* Person picker: the chosen person, opening a search and a list. */
+.pp{display:grid;gap:4px}
+.pp-label{font-size:12.5px;font-weight:600}
+.pp-current{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:40px;padding:6px 12px;font-size:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:400;text-align:left}
+.pp-panel{padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.pp-panel .search{min-height:40px;margin:0 0 4px;border-radius:10px}
+.pp-panel .search input{min-height:38px;padding-block:4px;font-size:14px}
+.pp-panel p{margin:4px 8px}
+.pp-panel ul{list-style:none;max-height:264px;margin:0;padding:0;overflow-y:auto}
+.pp-panel li button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:40px;padding:4px 8px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:14px;font-weight:400;text-align:left}
+.pp-panel li b{font-weight:500}
+.pp-panel li small{flex:none;color:var(--muted)}
+.pp-panel li button[aria-pressed=true]{background:var(--orange-soft)}
+@media(hover:hover){.pp-current:hover:not(:disabled){background:var(--surface);border-color:var(--orange)}.pp-panel li button:hover:not(:disabled){background:var(--hover);border-color:transparent}}
+/* Admins list: the question takes its own line under the name. */
+.action-list li.asking{flex-wrap:wrap}
+.action-list li>.undo.asking{display:flex;flex:1 0 100%;margin:0}
+/* Admins card: slim rows, small buttons. */
+.admins.admins{padding:12px}
+.admins h2{margin:0 0 8px;font-size:15px}
+.admins .action-list li{gap:4px 8px;min-height:44px;padding:3px 6px 3px 12px}
+.admins .action-list strong{font-size:14px}
+.admins .action-list .muted{font-size:12px}
+.admins .pp{margin-top:10px}
 .place{border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
 .place-head{all:unset;display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:56px;padding:12px;cursor:pointer}
 .place-head:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
@@ -579,4 +620,3 @@ sup.wf{display:inline-block;margin-left:3px;padding:1px 5px;border-radius:6px;ba
 sup.wf.fd{background:#e6eefb;color:#25508f}
 
 /* Short leave: the phone's own clock for From / Until */
-.sl-times{display:grid;grid-template-columns:1fr 1fr;gap:10px}

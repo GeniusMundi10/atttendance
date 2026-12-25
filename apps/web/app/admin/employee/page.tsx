@@ -87,6 +87,7 @@ function sentence(h: EmployeeDetail['history'][number]) {
     what = `overrode ${kind} for ${dayText(String(d.date))}: ${d.from === d.to ? retimed ? 'changed the times' : `changed ${word(d.fromType)} to ${word(d.toType)}` : `${word(d.from)} to ${word(d.to)}`} (${String(d.reason ?? '')})`
   }
   else if (h.action === 'employee.reactivate') what = 'reactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
+  else if (h.action === 'admin.grant' || h.action === 'admin.revoke') what = h.action === 'admin.grant' ? 'gave admin access' : 'removed admin access'
   else what = h.action
   return `${who} ${what} · ${when.format(new Date(h.at))}`
 }

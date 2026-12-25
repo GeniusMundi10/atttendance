@@ -2,7 +2,7 @@
 // PURPOSE: One decided-requests list (last 90 days, who decided, when, why) for every Admin request panel; each panel supplies its own loader.
 import { useEffect, useState } from 'react'
 import { Icon, api } from '../AppShell'
-import { dayText } from '../dates'
+import { dayText, hoursText } from '../dates'
 import { STATUS, sizeText, span } from '../field/requests'
 import '../field/field.css'
 import type { FieldRequest } from '../../../../features/attendance/field.ts'
@@ -19,7 +19,7 @@ const cut = (rows: HistoryRow[]) => rows.filter(r => !r.decidedAt || Date.now() 
 export function historyLoader(key: string, token: string, nameOf: (id: string) => string): Load | null {
   const get = <T,>(path: string, signal: AbortSignal) => api<T>(path, token, { signal })
   if (key === 'leave') return async s => cut((await get<{ requests: { id: string, employeeName: string, workDate: string, leaveType: string, portion: string, shortHours: number | null, status: string, decidedBy: string, decisionReason: string, updatedAt: string }[] }>('/api/leave/requests', s)).requests
-    .filter(r => r.status !== 'PENDING').map(r => ({ id: r.id, who: r.employeeName, what: `${dayText(r.workDate)} · ${r.leaveType === 'SHORT' ? `Short leave · ${r.shortHours} h` : r.leaveType[0] + r.leaveType.slice(1).toLowerCase() + (r.portion === 'FULL' ? '' : ' · ' + (r.portion === 'FIRST_HALF' ? '1st half' : '2nd half'))}`,
+    .filter(r => r.status !== 'PENDING').map(r => ({ id: r.id, who: r.employeeName, what: `${dayText(r.workDate)} · ${r.leaveType === 'SHORT' ? `Short leave · ${hoursText(r.shortHours ?? 0)}` : r.leaveType[0] + r.leaveType.slice(1).toLowerCase() + (r.portion === 'FULL' ? '' : ' · ' + (r.portion === 'FIRST_HALF' ? '1st half' : '2nd half'))}`,
       status: STATUS_TEXT[r.status] ?? r.status, decidedBy: r.decidedBy || null, decidedAt: r.updatedAt, reason: r.decisionReason })))
   if (key === 'fixes') return async s => cut((await get<{ days: { dayId: string, employeeId: string, date: string, corrected: { action: string, at: string }[], status: string, overrideReason: string | null, decidedBy: string | null, decidedAt: string | null }[] }>('/api/corrections/requests?scope=review&decided=1', s)).days
     .map(d => ({ id: d.dayId, who: nameOf(d.employeeId), what: `${dayText(d.date)} · ${d.corrected.map(c => `${c.action === 'IN' ? 'In' : 'Out'} ${clock(c.at)}`).join(' · ') || 'Correction'}`,
@@ -33,7 +33,7 @@ export function historyLoader(key: string, token: string, nameOf: (id: string) =
     .map(r => ({ id: r.id, who: r.displayName, what: [r.employeeCode, r.email].filter(Boolean).join(' · '), status: STATUS_TEXT[r.status] ?? r.status[0] + r.status.slice(1).toLowerCase(), decidedBy: r.decidedBy, decidedAt: r.decidedAt, reason: '' }))
   return null
 }
-const STATUS_TEXT: Record<string, string> = { APPROVED: 'Approved', REJECTED: 'Rejected', ISSUED: 'Code issued', EXPIRED: 'Expired', CANCELLED: 'Rolled back' }
+const STATUS_TEXT: Record<string, string> = { APPROVED: 'Approved', REJECTED: 'Rejected', ISSUED: 'Code issued', EXPIRED: 'Expired', CANCELLED: 'Cancelled' }
 
 export function RequestHistory({ load, hint }: { load: Load | null, hint?: string }) {
   const [rows, setRows] = useState<HistoryRow[] | null>(null)

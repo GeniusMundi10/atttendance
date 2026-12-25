@@ -22,6 +22,7 @@ import { ResetQueue, type ResetRequest } from './ResetQueue'
 import { AttendanceLookup } from './Records'
 import { OnboardingRow } from './OnboardingRow'
 import { PeopleList } from './PeopleList'
+import { PersonPicker } from '../PersonPicker'
 import { PolicyEditor } from './PolicyEditor'
 import { PresentBreakdown } from './PresentBreakdown'
 import { useOnRefresh } from '../PullToRefresh'
@@ -37,7 +38,7 @@ import { Home } from '../Home'
 type Person = { employeeId: string, employeeCode: string, displayName: string }
 type Queue = { pendingApprovals: Person[], reregistrationRequests: (Person & { requestId: string, reason: string, createdAt: string })[] }
 type Signup = { requestId: string, email: string, displayName: string, createdAt: string }
-type AdminCandidate = { employeeId: string, employeeCode: string, displayName: string, email: string | null, role: 'HR' | 'ADMIN' | null }
+type AdminCandidate = { employeeId: string, employeeCode: string, displayName: string, email: string | null, role: 'HR' | 'ADMIN' | null, you: boolean }
 type Employee = { employeeId: string, displayName: string }
 type Correction = CorrectionDay
 type ReqKey = 'leave' | 'fixes' | 'face' | 'accounts' | 'wfh' | 'reset'
@@ -93,6 +94,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const [signups, setSignups] = useState<Signup[]>(() => cached<{ signups: Signup[] }>('/api/hr/signups')?.signups ?? [])
   const [adminCandidates, setAdminCandidates] = useState<AdminCandidate[]>(() => cached<{ candidates: AdminCandidate[] }>('/api/admin/candidates')?.candidates ?? [])
   const [promotionTarget, setPromotionTarget] = useState('')
+  const [demotionTarget, setDemotionTarget] = useState('')
   const [queue, setQueue] = useState<Queue | null>(() => cached<Queue>('/api/hr/face-enrollment/queue') ?? null)
   const [roster, setRoster] = useState<Employee[]>(() => cached<{ employees: Employee[] }>('/api/employees')?.employees ?? [])
   const [attendance, setAttendance] = useState<Attendance | null>(() => cached<{ attendance: Attendance }>('/api/employees/attendance')?.attendance ?? null)
@@ -244,6 +246,9 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     if (!target || target.role === 'ADMIN') return
     if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/promote', () => `${target.displayName} is now an admin. They see it after they pull down or reopen the app.`)) setPromotionTarget('')
   }
+  async function confirmDemotion(target: AdminCandidate) {
+    if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/demote', () => `${target.displayName} is no longer an admin.`)) setDemotionTarget('')
+  }
   if (!operator) return <section><h1>Admin</h1><p className="muted">This area is for HR and admin accounts.</p></section>
   const faceCount = (queue?.pendingApprovals.length ?? 0) + (queue?.reregistrationRequests.length ?? 0)
   const promotee = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
@@ -307,6 +312,18 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Admin</button>
     <h1>People and access</h1>
     {message && <p className="notice" role="status">{message}</p>}
+    {operatorRole === 'ADMIN' && <div className="card admins">
+      <h2>Admins</h2>
+      <ul className="action-list">{adminCandidates.filter(c => c.role === 'ADMIN').sort((a, b) => Number(b.you) - Number(a.you)).map(c => <li key={c.employeeId} className={demotionTarget === c.employeeId ? 'asking' : undefined}>
+        <div><strong>{c.displayName}</strong><span className="muted">{[c.employeeCode, c.email].filter(Boolean).join(' · ')}</span></div>
+        {c.you ? <span className="tag">You</span> : demotionTarget !== c.employeeId ? <button type="button" className="secondary" aria-label={`Remove ${c.displayName} as admin`} disabled={busy} onClick={() => { setDemotionTarget(c.employeeId); setPromotionTarget('') }}>Remove</button>
+          : <div className="undo asking"><p>Remove admin access? Their own account, attendance and leave stay.</p>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setDemotionTarget('')}>Keep</button><button type="button" disabled={busy} onClick={() => void confirmDemotion(c)}>Remove</button></div>}
+      </li>)}</ul>
+      <PersonPicker label="Add an admin" people={adminCandidates.filter(c => c.role !== 'ADMIN')} value={promotionTarget} disabled={busy} onPick={id => { setPromotionTarget(id); setDemotionTarget('') }} />
+      {promotee && promotee.role !== 'ADMIN' && <div className="undo asking"><p>Make {promotee.displayName} ({promotee.employeeCode}) an admin? They can manage everyone’s accounts, attendance, leave and face registration, without an authenticator.</p>
+        <button type="button" className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button><button type="button" disabled={busy} onClick={() => void confirmPromotion()}>Make admin</button></div>}
+    </div>}
     <PeopleList />
     {graceShifts.length > 0 && <Section title="Late grace" icon="clock" group="people" sub={graceShifts.map(s => `${s.name} · ${s.graceMinutes} min`).join(', ')}>
       <ul className="action-list">{graceShifts.map(s => <li key={s.shiftId}>
@@ -320,17 +337,6 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     <Section title="Onboarding" icon="userplus" group="people" sub="People still joining"><OnboardingRow /></Section>
     <PolicyEditor />
     <DocumentsReview />
-    {operatorRole === 'ADMIN' && <Section title="Admin access" icon="admin" group="people" sub={adminCandidates.filter(c => c.role === 'ADMIN').map(c => c.displayName).join(', ') || 'Only you'}>
-      <label htmlFor="promote-employee">Give admin access to<select id="promote-employee" value={promotionTarget} onChange={e => setPromotionTarget(e.target.value)}>
-        <option value="">Choose a person</option>
-        {adminCandidates.filter(c => c.role !== 'ADMIN').map(c => <option key={c.employeeId} value={c.employeeId}>{c.displayName} · {c.employeeCode}{c.role === 'HR' ? ' · HR' : ''}</option>)}
-      </select></label>
-      {promotee && promotee.role !== 'ADMIN' && <div className="reset-confirmation">
-        <h3>Give {promotee.displayName} admin access?</h3>
-        <p>{promotee.employeeCode}{promotee.email ? ` · ${promotee.email}` : ''} will be able to approve accounts and manage attendance, leave, and face registration without an authenticator.</p>
-        <div className="controls"><button disabled={busy} onClick={() => void confirmPromotion()}>Confirm admin access</button><button className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button></div>
-      </div>}
-    </Section>}
   </section>)
 
   if (view === 'history') return page(<section className="admin">

@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
+import { hoursText } from '../dates'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals } from '../../../../features/reports/report.ts'
 import { Fold } from '../admin/Fold'
@@ -31,7 +32,7 @@ const shift = (month: string, by: number) => { const d = new Date(Date.UTC(+mont
 /** Calendar colour group for a day: present, leave, absent, part (half day / short hours / missed punch), off, or none yet. */
 const TONE: Partial<Record<ReportDay['status'], string>> = {
   PRESENT: 'ok', SHORT_HOURS: 'part', HALF_DAY: 'part', MISSED_PUNCH: 'part', ABSENT: 'bad', UNPAID_LEAVE: 'bad', HALF_UNPAID_LEAVE: 'part',
-  PAID_LEAVE: 'leave', HALF_PAID_LEAVE: 'leave', OPTIONAL_HOLIDAY: 'leave', HOLIDAY: 'off', WEEKLY_OFF: 'off',
+  PAID_LEAVE: 'leave', HALF_PAID_LEAVE: 'leave', MIXED_LEAVE: 'leave', OPTIONAL_HOLIDAY: 'leave', HOLIDAY: 'off', WEEKLY_OFF: 'off',
 }
 const hhmm = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
 /** What a Breakdown row offers on each of its days in your own History. */
@@ -49,7 +50,7 @@ const num = (n: number) => String(Math.round(n * 100) / 100)
 const hours = (m: number | null) => m === null ? '' : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 const STATUS: Record<ReportDay['status'], string> = {
   PRESENT: 'Present', SHORT_HOURS: 'Short hours', HALF_DAY: 'Half day', ABSENT: 'Absent', MISSED_PUNCH: 'Missed punch',
-  PAID_LEAVE: 'Paid leave', UNPAID_LEAVE: 'Leave without pay', HALF_PAID_LEAVE: 'Half paid leave', HALF_UNPAID_LEAVE: 'Half LWP',
+  PAID_LEAVE: 'Paid leave', UNPAID_LEAVE: 'Leave without pay', HALF_PAID_LEAVE: 'Half paid leave', HALF_UNPAID_LEAVE: 'Half LWP', MIXED_LEAVE: 'Half paid, half LWP',
   OPTIONAL_HOLIDAY: 'Optional holiday', HOLIDAY: 'Holiday', WEEKLY_OFF: 'Weekly off', TODAY: 'Today', UPCOMING: '', NOT_SCHEDULED: 'Not scheduled', NOT_JOINED: 'Before joining',
 }
 // [field, full name for the download, short label for the four-across tiles]
@@ -96,7 +97,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
       { name: 'Days', title: [`${r.displayName} (${r.employeeCode})`, 'Every day of the month'],
         head: ['Date', 'Day', 'Status', 'In', 'Out', 'Worked', 'Late', 'Short hours', 'Short leave (h)', 'Absent (days)', 'Holiday', 'Correction'],
         rows: r.days.map(d => [d.date, dayShort.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status], at(d.in), at(d.out), d.workedMinutes === null ? '' : hours(d.workedMinutes),
-          d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours || '', d.absentDays || '', d.holidayName ?? '',
+          d.late ? 'Yes' : '', d.shortHours ? 'Yes' : '', d.shortLeaveHours ? Number(num(d.shortLeaveHours)) : '', d.absentDays || '', d.holidayName ?? '',
           r.corrections.filter(c => c.date === d.date).map(c => CSTATUS[c.status]).join(', ')]) },
       { name: 'Corrections', title: [`${r.displayName} (${r.employeeCode})`, 'Correction trail'], head: TRAIL_HEAD, rows: r.corrections.map(trailRow) },
     ]) }
@@ -172,14 +173,14 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
     ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY'), 'half'], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH'), 'fix'],
     ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short, 'short'], ['Late arrivals', t.lateCount, 'After shift start + grace', late, 'fix'],
     ['Late cut', t.lateDeduction, 'Days, after the 3 free', late.slice(3)], ['Short-hours cut', t.shortHoursDeduction, 'Days, after the 3 free', short.slice(3)],
-    ['Paid leave', t.paidLeave, '', on('PAID_LEAVE', 'HALF_PAID_LEAVE')], ['Leave without pay', t.unpaidLeave, '', on('UNPAID_LEAVE', 'HALF_UNPAID_LEAVE')],
+    ['Paid leave', t.paidLeave, '', on('PAID_LEAVE', 'HALF_PAID_LEAVE', 'MIXED_LEAVE')], ['Leave without pay', t.unpaidLeave, '', on('UNPAID_LEAVE', 'HALF_UNPAID_LEAVE', 'MIXED_LEAVE')],
     ['Optional holiday', t.optionalHolidays, '', on('OPTIONAL_HOLIDAY')], ['Holidays', t.holidays, '', on('HOLIDAY')], ['Weekly offs', t.weeklyOffs, '', on('WEEKLY_OFF')],
   ] as [string, number, string, ReportDay[], Act?][]).filter(([, n]) => n > 0)
   const tones: [string, string][] = [['ok', 'Present'], ['part', 'Part day'], ['bad', 'Absent'], ['leave', 'Leave'], ['off', 'Off']]
   const toneCount = (tone: string) => card.days.filter(d => TONE[d.status] === tone).length
   const detail = (d: ReportDay) => [dayName.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status] || 'Upcoming', d.holidayName,
     d.in && d.out ? `${time.format(new Date(d.in))} – ${time.format(new Date(d.out))}` : d.in ? `In ${time.format(new Date(d.in))}` : null,
-    whereText(d), d.workedMinutes !== null ? hours(d.workedMinutes) : null, d.late ? 'Late' : null, d.shortLeaveHours ? `${d.shortLeaveHours} h short leave` : null].filter(Boolean).join(' · ')
+    whereText(d), d.workedMinutes !== null ? hours(d.workedMinutes) : null, d.late ? 'Late' : null, d.shortLeaveHours ? `${hoursText(d.shortLeaveHours)} short leave` : null].filter(Boolean).join(' · ')
   return <div className="card">
     <div className="rp-head">
       <div className="who"><b>{card.displayName}</b><small className="employee-code">{card.employeeCode}</small></div>
@@ -213,7 +214,7 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
         : <b className={'slim-hours' + (day.absentDays ? ' absent' : '') + (where(day) ? ' wf' + (kinds[day.date] === 'FIELD' ? ' fd' : '') : '')}>{where(day) && <Icon name={where(day)!} size={12} />}{day.workedMinutes !== null ? hours(day.workedMinutes) : STATUS[day.status] || 'Upcoming'}</b>}
     </div>}
     {day && (where(day) || day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
-      <p className="rp-daynote">{[whereText(day), day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${day.shortLeaveHours} h short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
+      <p className="rp-daynote">{[whereText(day), day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${hoursText(day.shortLeaveHours)} short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
     {(breakdown.length > 0 || card.corrections.length > 0) && <div className="rp-bd">
       <h3>Breakdown</h3>
       {breakdown.map(([label, n, why, days, act]) => <details key={label}>

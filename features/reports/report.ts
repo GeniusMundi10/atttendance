@@ -12,7 +12,7 @@ export const FREE_OCCASIONS = 3, DEDUCTION_PER_OCCASION = 0.25
 export const PAY_DAYS = 30
 
 export type DayStatus = 'PRESENT' | 'SHORT_HOURS' | 'HALF_DAY' | 'ABSENT' | 'MISSED_PUNCH' | 'PAID_LEAVE' | 'UNPAID_LEAVE'
-  | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
+  | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'MIXED_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
 export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null, shortStart: string | null }
 export type ReportDay = {
   date: string, status: DayStatus, holidayName: string | null, in: string | null, out: string | null,
@@ -36,7 +36,8 @@ const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
 
 /**
  * Pure policy rules for one employee's month. On a working day before today (today counts once both punches exist):
- * - optional holiday or full paid leave: not absent; full unpaid leave: 1 absent day (leave without pay);
+ * - optional holiday or full paid leave: not absent; full unpaid leave: 1 absent day (leave without pay). Two half days are a full one;
+ *   one paid and one unpaid half: 0.5 absent;
  * - half-day leave covers half; the other half needs 4.5 h of work, otherwise that half is absent;
  * - both punches: 4.5 h or more is present, and under 9 h is also a short-hours occasion; under 4.5 h is a half day;
  * - one punch only: missed punch, absent until a correction is approved; no punch: absent;
@@ -47,9 +48,11 @@ const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
 export function buildMonth(month: string, today: string, schedule: ScheduleDay[], effective: EffectiveDay[],
   leave: ApprovedLeave[], graceByShift: Map<string, number>, joinedOn: string | null = null): { days: ReportDay[], totals: ReportTotals } {
   const byDate = new Map(effective.map(d => [d.date, d]))
-  const leaveByDate = new Map(leave.map(l => [l.workDate, l]))
+  const leaveByDate = new Map<string, ApprovedLeave[]>()
+  for (const l of leave) leaveByDate.set(l.workDate, [...leaveByDate.get(l.workDate) ?? [], l])
   const days = schedule.map((s): ReportDay => {
-    const e = byDate.get(s.date), l = leaveByDate.get(s.date)
+    const e = byDate.get(s.date), onDate = leaveByDate.get(s.date) ?? []
+    const l = onDate.length > 1 ? { ...onDate[0]!, portion: 'FULL' as const } : onDate[0]
     const inAt = e?.in?.recordedAt ?? null, outAt = e?.out?.recordedAt ?? null
     const day: ReportDay = { date: s.date, status: 'PRESENT', holidayName: s.holidayName ?? s.restrictedHoliday, in: inAt, out: outAt,
       workedMinutes: inAt && outAt ? Math.max(0, Math.round((Date.parse(outAt) - Date.parse(inAt)) / 60000)) : null,
@@ -61,6 +64,7 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     if (s.kind !== 'WORKING' || !s.startTime || !s.requiredMinutes || !s.halfDayMinutes) return { ...day, status: 'NOT_SCHEDULED' }
     // Approved full-day leave shows even ahead of time.
     if (l?.leaveType === 'OPTIONAL') return { ...day, status: 'OPTIONAL_HOLIDAY' }
+    if (onDate.length > 1 && onDate[0]!.leaveType !== onDate[1]!.leaveType) return { ...day, status: 'MIXED_LEAVE', absentDays: 0.5 }
     if (l && l.leaveType !== 'SHORT' && l.portion === 'FULL') return { ...day, status: l.leaveType === 'PAID' ? 'PAID_LEAVE' : 'UNPAID_LEAVE', absentDays: l.leaveType === 'PAID' ? 0 : 1 }
     if (s.date > today) return { ...day, status: 'UPCOMING' }
     if (s.date === today && !(inAt && outAt)) return { ...day, status: 'TODAY' }
@@ -92,8 +96,8 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
   return { days, totals: {
     calendarDays, workingDays: days.filter(d => !['HOLIDAY', 'WEEKLY_OFF', 'NOT_SCHEDULED', 'NOT_JOINED'].includes(d.status)).length,
     present: count('PRESENT', 'SHORT_HOURS'), shortHoursDays: shortCount, halfDays: count('HALF_DAY'), absent: count('ABSENT'),
-    missedPunches: count('MISSED_PUNCH'), paidLeave: count('PAID_LEAVE') + count('HALF_PAID_LEAVE') / 2,
-    unpaidLeave: count('UNPAID_LEAVE') + count('HALF_UNPAID_LEAVE') / 2, optionalHolidays: count('OPTIONAL_HOLIDAY'),
+    missedPunches: count('MISSED_PUNCH'), paidLeave: count('PAID_LEAVE') + count('HALF_PAID_LEAVE', 'MIXED_LEAVE') / 2,
+    unpaidLeave: count('UNPAID_LEAVE') + count('HALF_UNPAID_LEAVE', 'MIXED_LEAVE') / 2, optionalHolidays: count('OPTIONAL_HOLIDAY'),
     holidays: count('HOLIDAY'), weeklyOffs: count('WEEKLY_OFF'), lateCount, lateDeduction, shortHoursDeduction, totalAbsentDays,
     // Weekly offs and holidays are paid.
     payableDays: Math.max(0, calendarDays - totalAbsentDays),

@@ -30,7 +30,7 @@ async function serve(request:Request, action:Action, id?:string):Promise<Respons
       await overrideLeave(client,actor,{id,decision:data.decision,leaveType:data.leaveType,reason:data.reason})
       return json({ok:true})
     }
-    if (action==='cancel' && request.method==='POST' && id) { await cancelLeave(client,actor,id); return json({ok:true}) }
+    if (action==='cancel' && request.method==='POST' && id) { await cancelLeave(client,actor,id,(await body(request)).dates); return json({ok:true}) }
     if (action==='attachment' && id && request.method==='POST') return json(await attachmentUploadUrl(client,actor,id))
     if (action==='attachment' && id && request.method==='GET') return json(await attachmentDownloadUrl(client,actor,id))
     if (action==='attachment-confirm' && id && request.method==='POST') { await confirmAttachment(client,actor,id); return json({ok:true}) }

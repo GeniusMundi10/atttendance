@@ -88,6 +88,17 @@ test('monthly report applies the attendance and leave policy', () => {
   assert.equal(totals.weeklyOffs, 4); assert.equal(totals.holidays, 1); assert.equal(totals.paidLeave, 0.5)
 })
 
+test('two half days on one date make a full day of leave; a cancelled day without punches is absent', () => {
+  const half = (leaveType: 'PAID' | 'UNPAID', portion: 'FIRST_HALF' | 'SECOND_HALF', d: string): ApprovedLeave => ({ workDate: '2026-06-' + d, leaveType, portion, shortHours: null, shortStart: null })
+  const leave = [half('PAID', 'FIRST_HALF', '01'), half('PAID', 'SECOND_HALF', '01'), half('UNPAID', 'SECOND_HALF', '02'), half('UNPAID', 'FIRST_HALF', '02'),
+    half('PAID', 'FIRST_HALF', '03'), half('UNPAID', 'SECOND_HALF', '03')]
+  const { days, totals } = buildMonth('2026-06', '2026-06-04', schedule(), [], leave, new Map())
+  assert.deepEqual(days.slice(0, 3).map(d => [d.status, d.absentDays]), [['PAID_LEAVE', 0], ['UNPAID_LEAVE', 1], ['MIXED_LEAVE', 0.5]])
+  assert.deepEqual([totals.paidLeave, totals.unpaidLeave, totals.totalAbsentDays], [1.5, 1.5, 1.5])
+  // Cancelled leave never reaches the report, so without punches the day is simply absent.
+  assert.deepEqual(buildMonth('2026-06', '2026-06-04', schedule(), [], [], new Map()).days.slice(0, 3).map(d => d.status), ['ABSENT', 'ABSENT', 'ABSENT'])
+})
+
 test('report queries: own month with punches, a correction and leave; team totals for HR only', {
   skip: !process.env.REPORTS_TEST_DATABASE_URL && 'Set REPORTS_TEST_DATABASE_URL for PostgreSQL test',
 }, async () => {

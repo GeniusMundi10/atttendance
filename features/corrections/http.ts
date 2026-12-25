@@ -3,7 +3,7 @@ import { resolveAuthenticatedSubject } from '../access/access.ts';
 import { portalIdentity } from '../../platform/auth.ts';
 import { transaction } from '../../platform/db.ts';
 import { body, HttpError, json } from '../../platform/http.ts';
-import { type CorrectionScope, correctionLimit, createCorrectionRequest, decideCorrectionDay, listCorrectionDays, overrideCorrectionDay } from './corrections.ts';
+import { type CorrectionScope, correctionLimit, createCorrectionRequest, decideCorrectionDay, listCorrectionDays, overrideCorrectionDay, readCorrectionDay } from './corrections.ts';
 
 export async function correctionsApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request);
@@ -25,6 +25,10 @@ export async function correctionsApi(request: Request, parts: string[]): Promise
         return json({ days: await createCorrectionRequest(tx, actor, data) }, 201);
       });
     }
+  }
+  if (parts.length === 1 && parts[0] === 'day' && request.method === 'GET') {
+    const query = new URL(request.url).searchParams;
+    return transaction(async tx => json({ day: await readCorrectionDay(tx, await resolveAuthenticatedSubject(tx, subject), query.get('date'), query.get('employeeId') ?? undefined) }));
   }
   if (parts.length === 3 && parts[0] === 'days' && (parts[2] === 'decision' || parts[2] === 'override') && request.method === 'POST') {
     const data = await body(request);

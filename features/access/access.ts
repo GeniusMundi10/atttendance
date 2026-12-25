@@ -192,15 +192,39 @@ export async function authorizeAdmin(client: QueryClient, actor: Actor): Promise
   return resolved;
 }
 
+/**
+ * Who may act for whom (leave and corrections on someone's behalf): an ADMIN for everyone in their company, a reporting manager
+ * (the company's default manager included) for their own people. Never for oneself, never across companies. $1 = actor, `e` = the person.
+ */
+const ACTS_FOR = `e.id <> $1 AND e.company = access_company_of($1) AND (access_manager_of(e.id) = $1
+  OR EXISTS (SELECT 1 FROM access_operator_roles r WHERE r.employee_id = $1 AND r.active AND r.role = 'ADMIN'))`;
+/** `actorId` must come from a verified actor. */
+export async function actsFor(client: QueryClient, actorId: string, employeeId: string): Promise<boolean> {
+  return (await client.query(`SELECT 1 FROM access_employees e WHERE e.id = $2 AND ${ACTS_FOR}`, [actorId, employeeId])).rows.length > 0;
+}
+
+export interface Person { employeeId: string; employeeCode: string; displayName: string }
+/** The signed-in person and the active people they may act for (empty for most). */
+export async function listActing(client: QueryClient, actor: Actor): Promise<{ me: Person; people: Person[] }> {
+  const { employeeId } = await resolveAuthenticatedSubject(client, actor);
+  const result = await client.query<{ id: string; employee_code: string; display_name: string }>(
+    `SELECT e.id, e.employee_code, e.display_name FROM access_employees e
+      WHERE e.id = $1 OR (e.active AND ${ACTS_FOR}) ORDER BY e.display_name, e.employee_code LIMIT ${TEAM_LIMIT + 1}`, [employeeId]);
+  const people = result.rows.map(row => ({ employeeId: row.id, employeeCode: row.employee_code, displayName: row.display_name }));
+  return { me: people.find(p => p.employeeId === employeeId)!, people: people.filter(p => p.employeeId !== employeeId) };
+}
+
 export interface AdminCandidate {
   employeeId: string;
   employeeCode: string;
   displayName: string;
   email: string | null;
   role: 'HR' | 'ADMIN' | null;
+  /** The signed-in admin's own row. */
+  you: boolean;
 }
 
-/** List active linked accounts that an admin can review for promotion. */
+/** The company's admins (yourself included) and the active linked accounts an admin can promote. */
 export async function listAdminCandidates(client: QueryClient, actor: Actor): Promise<AdminCandidate[]> {
   const admin = await authorizeAdmin(client, actor);
   const result = await client.query<{ employee_id: string; employee_code: string; display_name: string; email: string | null; role: 'HR' | 'ADMIN' | null }>(
@@ -209,13 +233,13 @@ export async function listAdminCandidates(client: QueryClient, actor: Actor): Pr
             r.role
        FROM access_employees e
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
-      WHERE e.active AND e.id <> $1 AND e.company = $2
-        AND EXISTS (SELECT 1 FROM access_subject_links l WHERE l.employee_id = e.id AND l.active)
+      WHERE e.active AND e.company = $1
+        AND (r.role = 'ADMIN' OR EXISTS (SELECT 1 FROM access_subject_links l WHERE l.employee_id = e.id AND l.active))
       ORDER BY e.display_name, e.employee_code LIMIT ${TEAM_LIMIT}`,
-    [admin.employeeId, admin.company],
+    [admin.company],
   );
   return result.rows.map(row => ({ employeeId: row.employee_id, employeeCode: row.employee_code,
-    displayName: row.display_name, email: row.email, role: row.role }));
+    displayName: row.display_name, email: row.email, role: row.role, you: row.employee_id === admin.employeeId }));
 }
 
 /** Promote another active linked account. Repeating the same grant is harmless. */
@@ -239,7 +263,25 @@ export async function promoteAdmin(client: QueryClient, actor: Actor, employeeId
      ON CONFLICT (employee_id) DO UPDATE SET role = 'ADMIN', active = true`,
     [employeeId],
   );
+  if (row.role !== 'ADMIN') await auditAdmin(client, admin, employeeId, 'admin.grant');
   return { employeeId, employeeCode: row.employee_code, role: 'ADMIN', alreadyAdmin: row.role === 'ADMIN' };
+}
+const auditAdmin = (client: QueryClient, admin: ResolvedActor, employeeId: string, action: 'admin.grant' | 'admin.revoke') =>
+  client.query("INSERT INTO access_employee_audit (employee_id, actor_employee_id, action, detail) VALUES ($1, $2, $3, '{}'::jsonb)", [employeeId, admin.employeeId, action]);
+
+/** Take admin access away from another admin of the company. Never from oneself, so one admin always remains. */
+export async function demoteAdmin(client: QueryClient, actor: Actor, employeeId: string): Promise<{ employeeId: string }> {
+  // One removal at a time: of two admins removing each other, the second is checked again after the first and refused.
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('access:admins', 0))");
+  const admin = await authorizeAdmin(client, actor);
+  if (employeeId === admin.employeeId) throw new AccessDeniedError();
+  const removed = await client.query(
+    `UPDATE access_operator_roles r SET active = false FROM access_employees e
+      WHERE e.id = r.employee_id AND r.employee_id = $1 AND r.role = 'ADMIN' AND r.active AND e.company = $2 RETURNING r.employee_id`,
+    [employeeId, admin.company]);
+  if (!removed.rows.length) throw new AccessDeniedError();
+  await auditAdmin(client, admin, employeeId, 'admin.revoke');
+  return { employeeId };
 }
 
 export interface ReadableEmployee {
