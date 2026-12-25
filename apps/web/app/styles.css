@@ -507,16 +507,16 @@ tr:last-child td{border-bottom:0}
 .lf-two>label{min-width:0}
 .lf-two input{width:100%;min-width:0;padding-inline:10px}
 .leave-form :is(select,input[type=date],input[type=time]){min-height:40px;padding-block:6px;font-size:14px}
-.leave-form .lf-days select{min-height:36px;padding-block:2px}
 .leave-form>label>select{padding-inline-start:10px}
-.lf-days{display:table;box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;overflow:hidden;font-size:13.5px}
-.lf-days :is(th,td){min-width:0;height:38px;padding:0 4px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font-size:inherit;font-weight:400;letter-spacing:normal;text-align:center;text-transform:none;vertical-align:middle;white-space:nowrap}
-.lf-days thead th{height:30px;border-top:0;background:var(--paper);color:var(--muted);font-size:12px;font-weight:600}
-.lf-days td.muted{color:var(--muted)}
+.lf-days{display:table;width:100%;border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;overflow:hidden;box-shadow:none;font-size:13px}
+.lf-days :is(th,td){min-width:0;height:36px;padding:0 4px;border:0;background:none;color:var(--ink);font-size:inherit;font-weight:400;letter-spacing:normal;text-align:center;text-transform:none;vertical-align:middle;white-space:nowrap}
+.lf-days thead th{height:28px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11.5px}
+.lf-days td{color:var(--muted)}
 .lf-days .type{display:inline-flex;align-items:center;gap:6px;min-width:62px}
-.lf-days select{width:96px;min-height:36px;padding:2px 0 2px 4px;border:0;font-size:13.5px;text-align-last:center}
-.lf-days tfoot td{padding:6px 8px;background:var(--paper);color:var(--muted);font-size:12.5px;white-space:normal}
-.lf-days tfoot b{display:block;color:var(--ink);font-size:13.5px}
+/* As wide as its longest word, so the small arrow sits right beside it. */
+.leave-form .lf-days select{appearance:none;width:70px;min-height:36px;padding:0 16px 0 4px;border:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%236b6660' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 4px center/8px;font-size:13px}
+.lf-days tfoot td{padding:7px 8px;border-top:1px solid var(--line);font-size:12px;white-space:normal}
+.lf-days tfoot b{display:block;color:var(--ink);font-size:13px;font-weight:600}
 /* Person picker: the chosen person, opening a search and a list. */
 .pp{display:grid;gap:4px}
 .pp-label{font-size:12.5px;font-weight:600}
