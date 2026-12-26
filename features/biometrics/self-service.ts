@@ -7,7 +7,7 @@ import {
 } from "./protocol.ts";
 import type { Frame, RequestProof } from "./protocol.ts";
 import { verifyPlayIntegrity } from "./integrity.ts";
-import { AccessDeniedError, authorizeFaceRegistrationReset, authorizeHrOperator, listActiveSiteAssignments } from "../access/access.ts";
+import { AccessDeniedError, authorizeFaceRegistrationReset, listActiveSiteAssignments, listScope } from "../access/access.ts";
 import type { Actor } from "../access/access.ts";
 
 type Db = {
@@ -607,7 +607,7 @@ export async function resetFaceRegistration(
   return { employeeId, oldRevision: registration.revision, registrationRevision: Number(updated.rows[0].registration_revision), resetAt: iso(updated.rows[0].updated_at), recovered: false };
 }
 
-/** HR/ADMIN approval that lets a signed-up employee issue a self-service enrollment code. Idempotent. */
+/** HR/ADMIN (or their reporting manager's) approval that lets a signed-up employee issue a self-service enrollment code. Idempotent. */
 export async function approveFaceEnrollment(tx: Db, input: { employeeId: string }, actor: Actor): Promise<{ employeeId: string; approved: true }> {
   const employeeId = uuid(input.employeeId);
   await authorizeFaceRegistrationReset(tx, { actor, employeeId });
@@ -632,24 +632,24 @@ export async function requestFaceReregistration(
   return { requestId, state: "open" };
 }
 
-/** HR work queue: employees awaiting enrollment approval and open re-registration requests. */
+/** Work queue: employees awaiting enrollment approval and open re-registration requests. The company for HR and Admins, their own people for a reporting manager. */
 export async function listFaceEnrollmentQueue(tx: Db, actor: Actor) {
-  await authorizeHrOperator(tx, actor);
+  const manager = await listScope(tx, actor);
   const pending = await tx.query(`
     SELECT employee.id, employee.employee_code, employee.display_name
       FROM access_employees employee
       LEFT JOIN kiosk_face_registrations registration ON registration.employee_id = employee.id
      WHERE employee.active AND registration.approved_at IS NULL AND registration.template_id IS NULL
-       AND employee.company = access_company_of($1)
+       AND employee.company = access_company_of($1) AND ($2::uuid IS NULL OR access_manager_of(employee.id) = $2)
      ORDER BY employee.employee_code LIMIT 200
-  `, [actor.employeeId]);
+  `, [actor.employeeId, manager]);
   const requests = await tx.query(`
     SELECT request.request_id, employee.id, employee.employee_code, employee.display_name, request.reason, request.created_at
       FROM kiosk_face_reregistration_requests request
       JOIN access_employees employee ON employee.id = request.employee_id
-     WHERE request.resolved_at IS NULL AND employee.company = access_company_of($1)
+     WHERE request.resolved_at IS NULL AND employee.company = access_company_of($1) AND ($2::uuid IS NULL OR (employee.active AND access_manager_of(employee.id) = $2))
      ORDER BY request.created_at LIMIT 200
-  `, [actor.employeeId]);
+  `, [actor.employeeId, manager]);
   const person = (row: Record<string, unknown>) => ({ employeeId: String(row.id), employeeCode: String(row.employee_code), displayName: String(row.display_name) });
   return {
     pendingApprovals: pending.rows.map(person),

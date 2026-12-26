@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: HR/ADMIN workspace: today's digest and open requests in two expandable strips, then people, access and attendance records.
+// PURPOSE: HR/ADMIN workspace, and a reporting manager's for their own people only (the server limits every list): today's digest and open requests in two expandable strips, then people, access and attendance records.
 // It is an operator's Home (with their own check-in card on top, `mine`) and also serves /admin.
 import { ViewTransition, startTransition, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -22,6 +22,7 @@ import { ResetQueue, type ResetRequest } from './ResetQueue'
 import { AttendanceLookup } from './Records'
 import { OnboardingRow } from './OnboardingRow'
 import { PeopleList } from './PeopleList'
+import { AddToTeam } from './TeamMembers'
 import { PersonPicker } from '../PersonPicker'
 import { PolicyEditor } from './PolicyEditor'
 import { PresentBreakdown } from './PresentBreakdown'
@@ -89,14 +90,15 @@ function PanelHead({ sub, onHide, onHistory }: { sub: string, onHide: () => void
 }
 
 export function AdminHome({ mine = false }: { mine?: boolean }) {
-  const { token, operator, operatorRole, requireMfa } = useAuth()
+  const { token, operator, operatorRole, manager, me, requireMfa } = useAuth()
+  const allowed = operator || manager
   // Every section starts from its last answer in memory (see AppShell's cache), so a revisit paints filled in.
   const [signups, setSignups] = useState<Signup[]>(() => cached<{ signups: Signup[] }>('/api/hr/signups')?.signups ?? [])
   const [adminCandidates, setAdminCandidates] = useState<AdminCandidate[]>(() => cached<{ candidates: AdminCandidate[] }>('/api/admin/candidates')?.candidates ?? [])
   const [promotionTarget, setPromotionTarget] = useState('')
   const [demotionTarget, setDemotionTarget] = useState('')
   const [queue, setQueue] = useState<Queue | null>(() => cached<Queue>('/api/hr/face-enrollment/queue') ?? null)
-  const [roster, setRoster] = useState<Employee[]>(() => cached<{ employees: Employee[] }>('/api/employees')?.employees ?? [])
+  const [everyone, setEveryone] = useState<Employee[]>(() => cached<{ employees: Employee[] }>('/api/employees')?.employees ?? [])
   const [attendance, setAttendance] = useState<Attendance | null>(() => cached<{ attendance: Attendance }>('/api/employees/attendance')?.attendance ?? null)
   const [team, setTeam] = useState<Record<string, TeamDay>>(() => cached<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday())?.team ?? {})
   const [graceShifts, setGraceShifts] = useState<{ shiftId: string, name: string, startTime: string, graceMinutes: number }[]>(() => cached<{ shifts: { shiftId: string, name: string, startTime: string, graceMinutes: number }[] }>('/api/schedule/grace')?.shifts ?? [])
@@ -126,6 +128,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set())
   useEffect(() => { setLeaving(new Set()) }, [corrections, signups, queue])
   const [showAll, setShowAll] = useState(false)
+  const [peopleKey, setPeopleKey] = useState(0) // a new key reloads the people list
   const [query, setQuery] = useState('')
   const [directory, setDirectory] = useState<DirectoryEntry[]>(() => cached<{ people: DirectoryEntry[] }>('/api/profile/directory')?.people ?? [])
   const [deptToday, setDeptToday] = useState('')
@@ -137,6 +140,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   useLive(['face'], () => setLiveFace(n => n + 1))
   useLive(['correction'], () => setLiveCorrection(n => n + 1))
   useLive(['field'], () => setLiveField(n => n + 1))
+  useLive(['notification'], () => { if (manager) setReload(n => n + 1) }) // how a manager hears about their people
   useLive(['reset'], () => setLiveReset(n => n + 1))
   useLive(['punch'], () => setLivePunch(n => n + 1), 15000) // the heaviest call
 
@@ -145,17 +149,17 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     else setMessage(error instanceof ApiError && error.code === 'access_denied' ? 'This needs an HR or admin account.' : fallback)
   }
   useEffect(() => {
-    if (!operator) return
+    if (!allowed) return
     const controller = new AbortController()
     const signal = controller.signal
-    const fromMemory = cached('/api/hr/signups') !== undefined // the stamp moves only when the queues really reloaded
+    const fromMemory = cached('/api/hr/face-enrollment/queue') !== undefined // the stamp moves only when the queues really reloaded
     Promise.all([
-      api<{ signups: Signup[] }>('/api/hr/signups', token, { signal }),
+      operator ? api<{ signups: Signup[] }>('/api/hr/signups', token, { signal }) : Promise.resolve({ signups: [] as Signup[] }),
       api<Queue>('/api/hr/face-enrollment/queue', token, { signal }),
       api<{ employees: Employee[] }>('/api/employees', token, { signal }),
       // No fallback: an empty team would show everyone as off duty.
       api<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday(), token, { signal }),
-      api<{ shifts: typeof graceShifts }>('/api/schedule/grace', token, { signal }).catch(() => ({ shifts: [] as typeof graceShifts })),
+      operator ? api<{ shifts: typeof graceShifts }>('/api/schedule/grace', token, { signal }).catch(() => ({ shifts: [] as typeof graceShifts })) : Promise.resolve({ shifts: [] as typeof graceShifts }),
       operatorRole === 'ADMIN' ? api<{ candidates: AdminCandidate[] }>('/api/admin/candidates', token, { signal }) : Promise.resolve({ candidates: [] }),
       // A reviewer without access sees an empty corrections list instead of losing the whole page.
       api<{ days: Correction[] }>('/api/corrections/requests?scope=review', token, { signal }).catch(error => {
@@ -168,12 +172,12 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       operatorRole === 'ADMIN' ? api<{ requests: ResetRequest[] }>('/api/password-reset/requests?scope=pending', token, { signal }).catch(() => ({ requests: [] as ResetRequest[] })) : Promise.resolve({ requests: [] as ResetRequest[] }),
     ]).then(([s, q, e, t, g, a, c, d, f, r]) => {
       if (signal.aborted) return
-      setSignups(s.signups); setQueue(q); setRoster(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people); setField(f.requests); setResets(r.requests)
+      setSignups(s.signups); setQueue(q); setEveryone(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people); setField(f.requests); setResets(r.requests)
       if (!fromMemory || !lastUpdated) lastUpdated = timeOnly.format(new Date())
       setUpdatedAt(lastUpdated)
     }).catch(error => { if (!signal.aborted) fail(error, 'Could not load the admin queues.') })
     return () => controller.abort()
-  }, [token, operator, operatorRole, reload])
+  }, [token, allowed, operator, operatorRole, reload])
   // Each live section re-reads only itself; current content stays until the new data arrives.
   useEffect(() => {
     if (!operator || !liveSignup) return
@@ -183,21 +187,21 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     return () => controller.abort()
   }, [liveSignup])
   useEffect(() => {
-    if (!operator || !liveFace) return
+    if (!allowed || !liveFace) return
     const controller = new AbortController()
     api<Queue>('/api/hr/face-enrollment/queue', token, { signal: controller.signal })
       .then(q => { if (!controller.signal.aborted) setQueue(q) }).catch(() => {})
     return () => controller.abort()
   }, [liveFace])
   useEffect(() => {
-    if (!operator || !liveCorrection) return
+    if (!allowed || !liveCorrection) return
     const controller = new AbortController()
     api<{ days: Correction[] }>('/api/corrections/requests?scope=review', token, { signal: controller.signal })
       .then(c => { if (!controller.signal.aborted) setCorrections(c.days) }).catch(() => {})
     return () => controller.abort()
   }, [liveCorrection])
   useEffect(() => {
-    if (!operator || !liveField) return
+    if (!allowed || !liveField) return
     const controller = new AbortController()
     api<{ requests: FieldRequest[] }>('/api/field/requests?scope=pending', token, { signal: controller.signal })
       .then(f => { if (!controller.signal.aborted) setField(f.requests) }).catch(() => {})
@@ -212,21 +216,21 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   }, [liveReset])
   // Any leave change (a decision here, a live signal) can change who is on leave today.
   useEffect(() => {
-    if (!operator || !leave.length) return
+    if (!allowed || !leave.length) return
     const controller = new AbortController()
     api<{ team: Record<string, TeamDay> }>('/api/schedule/today?date=' + istToday(), token, { signal: controller.signal })
       .then(t => { if (!controller.signal.aborted) setTeam(t.team) }).catch(() => {})
     return () => controller.abort()
   }, [leave])
   useEffect(() => {
-    if (!roster.length) return
+    if (!everyone.length) return
     const controller = new AbortController()
     api<{ attendance: Attendance }>('/api/employees/attendance', token, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setAttendance(data.attendance) })
       .catch(error => { if (!controller.signal.aborted) fail(error, 'Could not load attendance.') })
     return () => controller.abort()
     // Keyed on the roster alone: a token renewal reloads the roster first, so this runs once, not twice.
-  }, [roster, livePunch])
+  }, [everyone, livePunch])
 
   async function act(path: string, done: (result: Record<string, unknown>) => string, body?: unknown, leavingId?: string): Promise<boolean> {
     if (busy) return false
@@ -249,7 +253,9 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   async function confirmDemotion(target: AdminCandidate) {
     if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/demote', () => `${target.displayName} is no longer an admin.`)) setDemotionTarget('')
   }
-  if (!operator) return <section><h1>Admin</h1><p className="muted">This area is for HR and admin accounts.</p></section>
+  if (!allowed) return <section><h1>Admin</h1><p className="muted">This area is for HR, admins and reporting managers.</p></section>
+  // The server's list includes the reader; a manager's own day is already on top of this screen.
+  const roster = operator ? everyone : everyone.filter(e => e.employeeId !== me?.employeeId)
   const faceCount = (queue?.pendingApprovals.length ?? 0) + (queue?.reregistrationRequests.length ?? 0)
   const promotee = adminCandidates.find(candidate => candidate.employeeId === promotionTarget)
   const dir: Dir = Object.fromEntries(directory.map(d => [d.employeeId, d]))
@@ -278,7 +284,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const pickAtt = (key: string) => { const same = openStrip === 'att' && attKey === key; setAttKey(key as Status); setShowAll(false); setOpenStrip(same ? null : 'att') }
   const hide = () => setOpenStrip(null)
   const toggleCard = (id: string) => setOpenCard(current => current === id ? null : id)
-  const reqs = REQ.filter(r => r.key !== 'reset' || operatorRole === 'ADMIN')
+  const reqs = REQ.filter(r => r.key === 'reset' ? operatorRole === 'ADMIN' : r.key !== 'accounts' || operator)
   const loader = historyLoader(reqKey, token, nameOf)
   const stamp = (iso: string) => timeOnly.format(new Date(iso))
 
@@ -309,8 +315,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const page = (node: ReactNode) => <ViewTransition key={view} enter="page-in" exit="page-out" default="none">{node}</ViewTransition>
 
   if (view === 'people') return page(<section className="admin">
-    <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Admin</button>
-    <h1>People and access</h1>
+    <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />{operator ? 'Admin' : 'Home'}</button>
+    <h1>{operator ? 'People and access' : 'My team'}</h1>
     {message && <p className="notice" role="status">{message}</p>}
     {operatorRole === 'ADMIN' && <div className="card admins">
       <h2>Admins</h2>
@@ -324,7 +330,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       {promotee && promotee.role !== 'ADMIN' && <div className="undo asking"><p>Make {promotee.displayName} ({promotee.employeeCode}) an admin? They can manage everyone’s accounts, attendance, leave and face registration, without an authenticator.</p>
         <button type="button" className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button><button type="button" disabled={busy} onClick={() => void confirmPromotion()}>Make admin</button></div>}
     </div>}
-    <PeopleList />
+    <PeopleList key={peopleKey} />
+    {manager && <AddToTeam onAdded={() => { setPeopleKey(n => n + 1); setReload(n => n + 1) }} />}
     {graceShifts.length > 0 && <Section title="Late grace" icon="clock" group="people" sub={graceShifts.map(s => `${s.name} · ${s.graceMinutes} min`).join(', ')}>
       <ul className="action-list">{graceShifts.map(s => <li key={s.shiftId}>
         <div><strong>{s.name}</strong><span className="muted">Starts {s.startTime}</span></div>
@@ -334,13 +341,13 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
         </form>
       </li>)}</ul>
     </Section>}
-    <Section title="Onboarding" icon="userplus" group="people" sub="People still joining"><OnboardingRow /></Section>
+    {operator && <><Section title="Onboarding" icon="userplus" group="people" sub="People still joining"><OnboardingRow /></Section>
     <PolicyEditor />
-    <DocumentsReview />
+    <DocumentsReview /></>}
   </section>)
 
   if (view === 'history') return page(<section className="admin">
-    <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />Admin</button>
+    <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />{operator ? 'Admin' : 'Home'}</button>
     <h1>{reqs.find(r => r.key === reqKey)!.label} history</h1>
     <RequestHistory key={reqKey} load={loader} />
   </section>)
@@ -378,7 +385,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
         </div>
       </Fold>
       <hr />
-      <p className="digest-cap">Today · {roster.length} employees</p>
+      <p className="digest-cap">Today · {roster.length} {operator ? 'employees' : 'in your team'}</p>
       <Strip label="Today's attendance" items={ATT.map(a => ({ ...a, count: groups[a.key].length }))} current={attKey} shown={openStrip === 'att'} onPick={pickAtt} />
       <Fold open={openStrip === 'att'}>
         <div className="panel">
@@ -401,11 +408,11 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     </div>
 
     <Birthdays people={directory} />
-    <ExpiringDocs />
+    {operator && <ExpiringDocs />}
 
     {/* Three small tiles in one row; the short name shows, the full one is read out. */}
     <div className="nav-rows">
-      <button type="button" aria-label="People and access" onClick={() => go('people')}><Icon name="users" size={18} /><span aria-hidden="true">People</span></button>
+      <button type="button" aria-label={operator ? 'People and access' : 'My team'} onClick={() => go('people')}><Icon name="users" size={18} /><span aria-hidden="true">{operator ? 'People' : 'My team'}</span></button>
       <button type="button" aria-label="Attendance records" onClick={() => go('records')}><Icon name="leave" size={18} /><span aria-hidden="true">Records</span></button>
       <Link href="/report" aria-label="Monthly report"><Icon name="history" size={18} /><span aria-hidden="true">Report</span></Link>
     </div>

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { AccessDeniedError, AccessMfaRequiredError, requestSignup, resolveAuthenticatedSubject } from './access.ts'
-import { changeEmployeeEmail, listEmployees, readEmployee, setEmployeeActive, updateEmployee } from './employees.ts'
+import { changeEmployeeEmail, listEmployees, moveTeamMember, readEmployee, setEmployeeActive, teamChoices, updateEmployee } from './employees.ts'
 
 const read = (path: string) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const status = (s: number, code: string) => (e: unknown) => (e as { status?: number }).status === s && (e as { code?: string }).code === code
@@ -40,9 +40,29 @@ test('employees: authorization, search, edit, audit, deactivate and email change
     const as = (id: string, aal = 'aal2') => resolveAuthenticatedSubject(db, { authProvider: 'issuer', authSubject: id, aal })
     const plainA = await as(plain, 'aal1'), mgrA = await as(mgr, 'aal1'), hrA = await as(hr), adminA = await as(admin, 'aal1')
 
-    // Authorization: employee, manager and HR without MFA are refused everywhere
+    // Authorization: employees and HR without MFA are refused everywhere; a manager reaches their own person and changes nothing about anyone
+    await assert.rejects(listEmployees(db, plainA, {}), AccessDeniedError)
+    await db.query("UPDATE access_employees SET birth_date = '1990-05-17' WHERE id = $1", [plain])
+    for (const status of ['active', 'all']) assert.deepEqual((await listEmployees(db, mgrA, { status })).employees.map(e => e.employeeId), [plain])
+    const mine = await readEmployee(db, mgrA, plain)
+    assert.deepEqual([mine.displayName, mine.birthDate, mine.history], ['Plain Person', null, []])
+    for (const change of [updateEmployee(db, mgrA, plain, { jobTitle: 'X' }), changeEmployeeEmail(db, mgrA, plain, 'x@example.test'), setEmployeeActive(db, mgrA, plain, { active: false, reason: 'x' })])
+      await assert.rejects(change, AccessDeniedError)
+    // A manager takes on someone without a manager, and hands their own over; nothing else
+    const choices = await teamChoices(db, mgrA)
+    assert.deepEqual([choices.free.map(p => p.employeeId), choices.managers.length], [[asha], 4])
+    await assert.rejects(teamChoices(db, plainA), AccessDeniedError)
+    for (const [who, person, to] of [[plainA, asha, plain], [plainA, plain, asha], [mgrA, admin, mgr], [mgrA, hr, mgr], [mgrA, asha, plain], [mgrA, mgr, plain], [mgrA, plain, null]] as const)
+      await assert.rejects(moveTeamMember(db, who, person, to), AccessDeniedError)
+    await moveTeamMember(db, mgrA, asha, mgr)
+    assert.equal((await listEmployees(db, mgrA, {})).total, 2)
+    await assert.rejects(moveTeamMember(db, mgrA, asha, randomUUID()), status(400, 'invalid_manager'))
+    await moveTeamMember(db, mgrA, asha, plain)
+    await assert.rejects(readEmployee(db, mgrA, asha), AccessDeniedError)
+    await assert.rejects(moveTeamMember(db, mgrA, asha, mgr), AccessDeniedError) // someone else's person now
+    await db.query('DELETE FROM access_manager_reports WHERE report_id = $1', [asha])
+    await db.query('DELETE FROM access_employee_audit'); await db.query('UPDATE access_employees SET birth_date = NULL')
     for (const a of [plainA, mgrA]) {
-      await assert.rejects(listEmployees(db, a, {}), AccessDeniedError)
       await assert.rejects(readEmployee(db, a, asha), AccessDeniedError)
       await assert.rejects(updateEmployee(db, a, asha, { jobTitle: 'X' }), AccessDeniedError)
     }

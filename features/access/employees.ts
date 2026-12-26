@@ -1,9 +1,9 @@
-// PURPOSE: Operator employee management: search, read, edit, change sign-in email, deactivate/reactivate, all audited.
+// PURPOSE: Employee management: search, read, edit, change sign-in email, deactivate/reactivate, all audited. A reporting manager lists and reads their own people, and hands them over or takes on people without a manager.
 import { HttpError } from '../../platform/http.ts'
 import { signDownloads } from '../../platform/storage.ts'
 import { updateAuthEmail } from '../../platform/supabase-admin.ts'
-import { AccessDeniedError, authorizeHrOperator, resolveAuthenticatedSubject } from './access.ts'
-import type { Actor, QueryClient, ResolvedActor } from './access.ts'
+import { AccessDeniedError, authorizeHrOperator, isManagerSql, listScope, manages, resolveAuthenticatedSubject } from './access.ts'
+import type { Actor, Person, QueryClient, ResolvedActor } from './access.ts'
 import { birthDateOf, DEPARTMENTS } from './profile.ts'
 import type { Department } from './profile.ts'
 
@@ -26,8 +26,7 @@ type Row = { id: string, employee_code: string, display_name: string, department
   work_type: WorkType, active: boolean, photo_path: string | null, role: EmployeeRow['role'] }
 const COLUMNS = `e.id, e.employee_code, e.display_name, e.department, e.job_title, e.work_type, e.active, e.photo_path,
   COALESCE((SELECT o.role FROM access_operator_roles o WHERE o.employee_id = e.id AND o.active),
-    CASE WHEN EXISTS (SELECT 1 FROM access_manager_reports t JOIN access_employees p ON p.id = t.report_id AND p.active WHERE t.manager_id = e.id AND t.active)
-      OR EXISTS (SELECT 1 FROM access_companies dc WHERE dc.default_manager_id = e.id) THEN 'MANAGER' END) AS role`
+    CASE WHEN ${isManagerSql('e.id')} THEN 'MANAGER' END) AS role`
 const rowOf = (r: Row, photoUrl: string | null): EmployeeRow => ({ employeeId: r.id, employeeCode: r.employee_code,
   displayName: r.display_name, department: r.department, jobTitle: r.job_title, workType: r.work_type, active: r.active, photoUrl, role: r.role })
 
@@ -44,7 +43,8 @@ async function inCompany(client: QueryClient, op: ResolvedActor, employeeId: str
 
 export async function listEmployees(client: QueryClient, actor: Actor,
   input: { q?: unknown, status?: unknown, department?: unknown, offset?: unknown }): Promise<{ employees: EmployeeRow[], total: number }> {
-  const op = await operator(client, actor)
+  const manager = await listScope(client, actor)
+  const op = await resolveAuthenticatedSubject(client, actor)
   const status = input.status ?? 'active'
   if (status !== 'active' && status !== 'inactive' && status !== 'all') throw new HttpError(400, 'invalid_status')
   if (input.department != null && input.department !== '' && !DEPARTMENTS.includes(input.department as Department)) throw new HttpError(400, 'invalid_department')
@@ -53,24 +53,56 @@ export async function listEmployees(client: QueryClient, actor: Actor,
   const q = input.q == null ? '' : typeof input.q === 'string' ? input.q.trim() : null
   if (q === null || q.length > 80) throw new HttpError(400, 'invalid_query')
   const like = q ? `%${q.replace(/[\\%_]/g, '\\$&')}%` : null
-  const where = `e.company = $4 AND ($1::text = 'all' OR e.active = ($1 = 'active'))
+  const where = `e.company = $4 AND ($5::uuid IS NULL OR (e.active AND access_manager_of(e.id) = $5)) AND ($1::text = 'all' OR e.active = ($1 = 'active'))
     AND ($2::text IS NULL OR e.department = $2)
     AND ($3::text IS NULL OR e.display_name ILIKE $3 OR e.employee_code ILIKE $3 OR e.whatsapp_number ILIKE $3
       OR EXISTS (SELECT 1 FROM access_subject_links l JOIN access_signup_requests s
                    ON s.auth_provider = l.auth_provider AND s.auth_subject = l.auth_subject
                   WHERE l.employee_id = e.id AND l.active AND s.email ILIKE $3))`
-  const filter = [status, input.department || null, like, op.company]
+  const filter = [status, input.department || null, like, op.company, manager]
   const total = Number((await client.query<{ n: string }>(`SELECT count(*) AS n FROM access_employees e WHERE ${where}`, filter)).rows[0]!.n)
   const rows = (await client.query<Row>(
-    `SELECT ${COLUMNS} FROM access_employees e WHERE ${where} ORDER BY e.display_name, e.id LIMIT ${PAGE} OFFSET $5`, [...filter, offset])).rows
+    `SELECT ${COLUMNS} FROM access_employees e WHERE ${where} ORDER BY e.display_name, e.id LIMIT ${PAGE} OFFSET $6`, [...filter, offset])).rows
   const paths = rows.map(r => r.photo_path).filter((p): p is string => p !== null)
   const links = paths.length ? await signDownloads('profile-photos', paths, 3600) : new Map<string, string>()
   return { employees: rows.map(r => rowOf(r, r.photo_path ? links.get(r.photo_path) ?? null : null)), total }
 }
 
 export async function readEmployee(client: QueryClient, actor: Actor, employeeId: string): Promise<EmployeeDetail> {
+  const me = await resolveAuthenticatedSubject(client, actor)
+  // A manager sees who the person is, not their birth year or what HR and Admins changed.
+  if (me.employeeId === actor.employeeId && !me.operatorRole && await manages(client, me.employeeId, employeeId))
+    return { ...await detailOf(client, employeeId), birthDate: null, history: [] }
   await inCompany(client, await operator(client, actor), employeeId)
   return detailOf(client, employeeId)
+}
+
+/** People $1 (a manager) may take on: active, no manager set, not HR, an Admin, the default manager or the manager's own manager. */
+const FREE = `e.active AND e.company = access_company_of($1) AND e.id <> $1 AND access_manager_of(e.id) IS DISTINCT FROM $1 AND e.id IS DISTINCT FROM access_manager_of($1)
+  AND NOT EXISTS (SELECT 1 FROM access_manager_reports m JOIN access_employees a ON a.id = m.manager_id AND a.active WHERE m.report_id = e.id AND m.active)
+  AND NOT EXISTS (SELECT 1 FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active)
+  AND NOT EXISTS (SELECT 1 FROM access_companies c WHERE c.default_manager_id = e.id)`
+export type TeamChoices = { managers: Person[], free: Person[], defaultManagerId: string | null }
+/** What a manager's own Team needs: whom to hand someone over to, and who can be taken on. */
+export async function teamChoices(client: QueryClient, actor: Actor): Promise<TeamChoices> {
+  await listScope(client, actor)
+  const rows = (await client.query<{ id: string, employee_code: string, display_name: string, free: boolean, is_default: boolean }>(
+    `SELECT e.id, e.employee_code, e.display_name, (${FREE}) AS free, EXISTS (SELECT 1 FROM access_companies c WHERE c.default_manager_id = e.id) AS is_default
+       FROM access_employees e WHERE e.active AND e.company = access_company_of($1) AND e.id <> $1 ORDER BY e.display_name, e.id`, [actor.employeeId])).rows
+  const person = (r: typeof rows[number]): Person => ({ employeeId: r.id, employeeCode: r.employee_code, displayName: r.display_name })
+  return { managers: rows.map(person), free: rows.filter(r => r.free).map(person), defaultManagerId: rows.find(r => r.is_default)?.id ?? null }
+}
+/** A manager hands one of their people to someone else, or takes on someone who has no manager. Never someone else's person. */
+export async function moveTeamMember(client: QueryClient, actor: Actor, employeeId: string, managerId: unknown): Promise<{ ok: true }> {
+  await client.query('SELECT 1 FROM access_employees WHERE id = $1 FOR UPDATE', [employeeId])
+  await listScope(client, actor)
+  const me = await resolveAuthenticatedSubject(client, actor)
+  const allowed = managerId === me.employeeId
+    ? (await client.query(`SELECT 1 FROM access_employees e WHERE e.id = $2 AND ${FREE}`, [me.employeeId, employeeId])).rows.length > 0
+    : typeof managerId === 'string' && await manages(client, me.employeeId, employeeId)
+  if (!allowed) throw new AccessDeniedError()
+  await setReportingManager(client, me, employeeId, managerId)
+  return { ok: true }
 }
 
 async function detailOf(client: QueryClient, employeeId: string): Promise<EmployeeDetail> {

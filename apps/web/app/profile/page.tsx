@@ -11,7 +11,7 @@ import type { Profile } from '../../../../features/access/profile.ts'
 import Documents from './Documents'
 import { Fold } from '../admin/Fold'
 import { toast } from '../Toast'
-import { useTeam } from '../team/TeamCard'
+import { useTeam } from './useTeam'
 import './profile.css'
 
 type Leave = { employeeId: string, workDate: string, leaveType: 'PAID' | 'UNPAID', status: string }

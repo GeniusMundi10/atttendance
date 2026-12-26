@@ -20,7 +20,7 @@ test('profile: validation, authorization, directory privacy and facts', {
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '009_company']) await db.query(await read(`./migrations/${f}.sql`))
+    for (const f of ['001_access', '002_employee_code', '003_signup_requests', '004_profile', '005_job_title', '009_company', '011_default_manager']) await db.query(await read(`./migrations/${f}.sql`))
     const [emp, other, hr, admin] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     for (const [id, name] of [[emp, 'Employee'], [other, 'Other'], [hr, 'Hr'], [admin, 'Admin']]) {
       await db.query('INSERT INTO access_employees(id,display_name) VALUES ($1,$2)', [id, name])

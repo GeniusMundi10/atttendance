@@ -19,7 +19,7 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../leave/migrations/004_leave_more.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql','./migrations/006_employee_timings.sql']) await db.query(await read(f))
+    for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../leave/migrations/001_paid_leave.sql','../leave/migrations/002_leave_type.sql','../leave/migrations/003_policy.sql','../leave/migrations/004_leave_more.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/001_schedule.sql','./migrations/003_grace.sql','./migrations/006_employee_timings.sql']) await db.query(await read(f))
     const calendar=JSON.parse(await read('./data/holidays-2026.json')) as {location:string,shift:string,holidays:{date:string,name:string,classification:string}[]}
     const site=randomUUID(), otherSite=randomUUID()
     await db.query('INSERT INTO access_sites(id,name) VALUES ($1,$2),($3,$4)',[site,calendar.location,otherSite,'Other site'])
@@ -108,6 +108,8 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     // Late grace: default 10, HR changes it with an audit row, employees never see it.
     await assert.rejects(listShiftGrace(db,employeeActor),AccessDeniedError)
     await assert.rejects(teamToday(db,employeeActor,'2026-11-09'),AccessDeniedError)
+    assert.deepEqual(Object.keys(await teamToday(db,managerActor,'2026-11-09')).sort(),[employee,manager].sort()) // a manager: their people and themselves
+    await assert.rejects(listShiftGrace(db,managerActor),AccessDeniedError)
     assert.equal((await listShiftGrace(db,hrActor)).find(x=>x.shiftId===general)!.graceMinutes,10)
     for (const bad of [-1,121,1.5,'5',null]) await assert.rejects(setShiftGrace(db,hrActor,{shiftId:general,graceMinutes:bad}),(e:unknown)=>e instanceof ScheduleError && e.code==='invalid_grace')
     await assert.rejects(setShiftGrace(db,hrActor,{shiftId:randomUUID(),graceMinutes:5}),(e:unknown)=>e instanceof ScheduleError && e.code==='unknown_shift' && e.status===404)
@@ -145,6 +147,9 @@ test('2026 calendar, effective-dated shifts, scope, audit and leave use one sche
     await assert.rejects(timing(jitesh,'11:00','17:00','2026-11-09',hrActor),AccessDeniedError) // Admin only, not HR
     await assert.rejects(timing(jitesh,'11:00','17:00','2026-11-09',employeeActor),AccessDeniedError)
     await assert.rejects(readEmployeeTiming(db,hrActor,jitesh),AccessDeniedError)
+    await assert.rejects(timing(jitesh,'10:00','18:00','2026-01-05',managerActor),AccessDeniedError) // not their person
+    await assert.rejects(readEmployeeTiming(db,managerActor,manager),AccessDeniedError)
+    assert.equal((await readEmployeeTiming(db,managerActor,employee)).current,null)
     await assert.rejects(timing(jitesh,'11:00','17:00','2026-11-09',gbAdminActor),(e:unknown)=>e instanceof ScheduleError && e.status===404) // other company
     for (const [s,e] of [['11:00','11:30'],['17:00','11:00'],['25:00','26:00'],['9:00','17:00'],['11:00',null],[null,'17:00'],[1100,1700]]) {
       await assert.rejects(timing(jitesh,s,e,'2026-11-09'),(x:unknown)=>x instanceof ScheduleError && x.code==='invalid_timing')

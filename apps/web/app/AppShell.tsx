@@ -27,7 +27,7 @@ export type Me = {
   notice: { version: string, text: string } | null
 }
 /** `me` is GET /api/me/face-enrollment, read once here for the top bar and Home; `reloadMe` asks for it again. */
-type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, me: Me | null, meError: boolean, reloadMe: () => void, signOut: () => void, requireMfa: () => void }
+type Auth = { auth: SupabaseClient, token: string, email: string, operator: boolean, operatorRole: 'HR' | 'ADMIN' | null, /** A reporting manager without an HR or Admin role: the Admin screens, for their own people only. */ manager: boolean, me: Me | null, meError: boolean, reloadMe: () => void, signOut: () => void, requireMfa: () => void }
 const AuthContext = createContext<Auth | null>(null)
 export function useAuth(): Auth {
   const value = useContext(AuthContext)
@@ -249,7 +249,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return <PortalShell path={path}>{children}</PortalShell>
 }
 
-export type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null, company?: string }
+export type Account = { state: 'pending' | 'approved' | 'deactivated', operator: boolean, role: 'HR' | 'ADMIN' | null, manager?: boolean, company?: string }
 let supabase: SupabaseClient | undefined // one client per tab, even when React mounts the shell twice
 
 function PortalShell({ children, path }: { children: ReactNode; path: string }) {
@@ -260,6 +260,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const [company, setCompany] = useState<string>(brand.company)
   const [wrongApp, setWrongApp] = useState('')
   const [operatorRole, setOperatorRole] = useState<'HR' | 'ADMIN' | null>(null)
+  const [manager, setManager] = useState(false)
   const [mfa, setMfa] = useState(false)
   const [recheck, setRecheck] = useState(0)
   const [me, setMe] = useState<Me | null>(() => cached<Me>('/api/me/face-enrollment') ?? null)
@@ -289,7 +290,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     checkedUser.current = userId
     const last = readLast(userId)
     setAccount(state => (sameUser && state === 'approved') || last ? 'approved' : 'checking')
-    if (last && !sameUser) { setCompany(last.account.company ?? brand.company); setOperator(last.account.operator); setOperatorRole(last.account.role) }
+    if (last && !sameUser) { setCompany(last.account.company ?? brand.company); setOperator(last.account.operator); setOperatorRole(last.account.role); setManager(!last.account.operator && !!last.account.manager) }
     if (!token || !session) return
     const controller = new AbortController()
     const meta = session.user.user_metadata as { name?: unknown }
@@ -299,7 +300,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
         const wrong = !!result.company && result.company !== brand.company
         writeLast(userId && !wrong && result.state === 'approved' ? { userId, account: result, me: readLast(userId)?.me ?? null } : null)
         if (result.company && result.company !== brand.company) { setWrongApp(`This account belongs to ${brandNames[result.company] ?? result.company}. Please use that company’s attendance app.`); void supabase?.auth.signOut(); return }
-        setWrongApp(''); setCompany(result.company ?? brand.company); setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role) })
+        setWrongApp(''); setCompany(result.company ?? brand.company); setAccount(result.state); setOperator(result.operator); setOperatorRole(result.role); setManager(!result.operator && !!result.manager) })
       .catch(() => { if (!controller.signal.aborted && !last) setAccount('error') })
     return () => controller.abort()
   }, [userId, recheck])
@@ -361,7 +362,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     <button className="link-button" onClick={signOut}>Sign out</button>
   </Centered>
 
-  const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, me, meError, reloadMe: () => setMeReload(n => n + 1), signOut, requireMfa: () => setMfa(true) }
+  const value: Auth = { auth, token, email: session.user.email ?? '', operator, operatorRole, manager, me, meError, reloadMe: () => setMeReload(n => n + 1), signOut, requireMfa: () => setMfa(true) }
   const initials = me ? me.displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') : ''
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>

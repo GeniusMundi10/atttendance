@@ -10,7 +10,7 @@ import { migrate } from '../scripts/migrate.ts'
 import { leaveHttp } from '../features/leave/http.ts'
 import { POST as leaveOverride } from '../apps/web/app/api/leave/requests/[id]/override/route.ts'
 
-test('an Admin overrides any decided day, a reporting manager only leave and corrections of their people; nobody else can', async t => {
+test('an Admin overrides any decided day, a reporting manager those of their own people; nobody else can', async t => {
   const cluster = await startDatabase()
   process.env.DATABASE_URL = cluster.url
   const pool = database()
@@ -103,14 +103,18 @@ test('an Admin overrides any decided day, a reporting manager only leave and cor
     const left = async () => (await call(admin, 'field/employees/' + emp)).data.balances.WFH
     assert.equal(await left(), -1.5)
     const path = `field/requests/${filed.data.id}/override`
-    await outsiders(path, { date: w1, decision: 'REJECT', reason: 'x' }, [emp, manager, hr, otherAdmin]) // stays Admin-only
+    await outsiders(path, { date: w1, decision: 'REJECT', reason: 'x' })
     is(await call(admin, path, { date: w1, decision: 'REJECT', reason: 'Came to the office' }), 200)
     is(await call(admin, path, { date: w1, decision: 'REJECT', reason: 'Twice' }), 409, 'already_decided')
     assert.equal(await left(), -0.5)
-    for (const who of [emp, manager, hr, otherAdmin]) assert.equal((await call(who, 'field/requests?scope=person&employeeId=' + emp)).status, 403)
+    for (const who of [emp, stranger, hr, otherAdmin]) assert.equal((await call(who, 'field/requests?scope=person&employeeId=' + emp)).status, 403)
     const [request] = (await call(admin, 'field/requests?scope=person&employeeId=' + emp)).data.requests
     assert.deepEqual(request.days.map((d: any) => d.status), ['REJECTED', 'APPROVED'])
     is(await call(admin, path, { date: w1, decision: 'APPROVE', reason: 'Sorry, home after all' }), 200)
+    // Their reporting manager does the same for them, and for nobody else.
+    is(await call(manager, path, { date: w1, decision: 'REJECT', reason: 'Was in after all' }), 200)
+    is(await call(manager, path, { date: w1, decision: 'APPROVE', reason: 'My mistake' }), 200)
+    is(await call(manager, 'field/requests', { kind: 'WFH', days: [{ date: w1, portion: 'FULL' }], note: 'x', forEmployeeId: stranger, reason: 'x' }), 403, 'admin_only')
     // Adding credits works while the balance is below zero.
     is(await call(admin, `field/employees/${emp}/enabled`, { kind: 'WFH', enabled: true }), 200)
     is(await call(admin, `field/employees/${emp}/credits`, { kind: 'WFH', amount: 1, reference: 'Mail' }), 200)

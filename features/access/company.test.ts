@@ -17,7 +17,7 @@ test('company partition', { skip: !process.env.ACCESS_TEST_DATABASE_URL && 'Set 
   try {
     await client.query(`CREATE SCHEMA "${schema}"`);
     await client.query(`SET search_path TO "${schema}"`);
-    for (const file of ['001_access.sql', '002_employee_code.sql', '003_signup_requests.sql', '009_company.sql']) {
+    for (const file of ['001_access.sql', '002_employee_code.sql', '003_signup_requests.sql', '009_company.sql', '011_default_manager.sql']) {
       await client.query(await readFile(fileURLToPath(new URL('./migrations/' + file, import.meta.url)), 'utf8'));
     }
     const provider = 'test-issuer';

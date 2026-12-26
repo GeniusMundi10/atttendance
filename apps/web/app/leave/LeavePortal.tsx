@@ -203,7 +203,7 @@ const isDate=(v:string|null)=>/^\d{4}-\d{2}-\d{2}$/.test(v??'')?v!:''
 const OFF={off:'Weekly off',holiday:'Holiday',requested:'Already requested'}
 
 function Portal() {
-  const {token,operator}=useAuth()
+  const {token,operator,manager}=useAuth()
   const params=useSearchParams(), acting=useActing()
   // Who the leave is for: ?for= comes from the person page; empty means yourself.
   const [who,setWho]=useState(()=>params.get('for')??'')
@@ -322,7 +322,7 @@ function Portal() {
     </form>
     {forId?<><div className="section-head"><h2>{forName==='them'?'Their':forName+'’s'} requests</h2></div><ChangeList key={forId} area="leave" employeeId={forId} refresh={reload} onChanged={()=>setLive(n=>n+1)}/></>:<>
       <p className="muted small">One paid day a month; unused paid leave is encashed, not carried forward.</p>
-      {!operator&&<LeaveRequests mine={false} title="Team requests"/>}
+      {!operator&&!manager&&<LeaveRequests mine={false} title="Team requests"/>}
       <LeaveRequests mine title="My requests" refresh={reload} onLoaded={()=>setLive(n=>n+1)}/>
     </>}
   </section>

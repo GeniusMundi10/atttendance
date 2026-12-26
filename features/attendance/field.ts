@@ -1,7 +1,7 @@
 // PURPOSE: Work from home and field work: Admin-allocated credits, requests the reporting manager approves, and the
 // location-stamped check-in/out that an approved day opens.
 import { randomUUID } from 'node:crypto'
-import { AccessDeniedError, authorizeAdmin, listActiveSiteAssignments, resolveAuthenticatedSubject } from '../access/access.ts'
+import { AccessDeniedError, authorizeAdmin, authorizeAdminFor, listActiveSiteAssignments, manages, resolveAuthenticatedSubject } from '../access/access.ts'
 import type { Actor, QueryClient } from '../access/access.ts'
 import { HttpError } from '../../platform/http.ts'
 import { scheduleDays } from '../schedule/schedule.ts'
@@ -185,7 +185,7 @@ async function balanceOf(db: QueryClient, employeeId: string, kind: Kind): Promi
   return Number(r.rows[0]!.n)
 }
 
-/** The switches of an active employee in the Admin's own company. */
+/** The switches of an active employee in the actor's own company. */
 async function switches(db: QueryClient, company: string, employeeId: string): Promise<Record<Kind, boolean>> {
   if (!UUID.test(employeeId)) throw invalid()
   const r = await db.query('SELECT wfh_enabled, field_enabled FROM access_employees WHERE id = $1 AND active AND company = $2', [employeeId, company])
@@ -194,7 +194,7 @@ async function switches(db: QueryClient, company: string, employeeId: string): P
 }
 
 export async function readFieldSettings(db: QueryClient, actor: Actor, employeeId: string): Promise<FieldSettings> {
-  const admin = await authorizeAdmin(db, actor)
+  const admin = await authorizeAdminFor(db, actor, employeeId)
   const enabled = await switches(db, admin.company, employeeId)
   const ledger = (await db.query(
     `SELECT c.kind, c.amount, c.reference, c.created_at, e.display_name FROM attendance_field_credits c
@@ -205,16 +205,16 @@ export async function readFieldSettings(db: QueryClient, actor: Actor, employeeI
   }
 }
 
-/** Admin only. Switching an option off rejects its pending and future requests, which returns their credits. */
+/** An Admin, or the person's reporting manager. Switching an option off rejects its pending and future requests, which returns their credits. */
 export async function setFieldEnabled(db: QueryClient, actor: Actor, employeeId: string, input: Record<string, unknown>): Promise<FieldSettings> {
-  const admin = await authorizeAdmin(db, actor)
+  const admin = await authorizeAdminFor(db, actor, employeeId)
   const kind = kindOf(input.kind)
   if (typeof input.enabled !== 'boolean') throw invalid()
   await lock(db, employeeId)
   if ((await switches(db, admin.company, employeeId))[kind] !== input.enabled) {
     await db.query(`UPDATE access_employees SET ${enabledColumn(kind)} = $2 WHERE id = $1`, [employeeId, input.enabled])
     if (!input.enabled) await db.query(
-      `UPDATE attendance_field_requests SET status = 'REJECTED', decided_by = $3, decided_at = clock_timestamp(), reason = 'Option switched off by Admin'
+      `UPDATE attendance_field_requests SET status = 'REJECTED', decided_by = $3, decided_at = clock_timestamp(), reason = 'Option switched off'
         WHERE employee_id = $1 AND kind = $2 AND ((status = 'PENDING' AND work_date >= $4) OR (status = 'APPROVED' AND work_date > $4))`,
       [employeeId, kind, admin.employeeId, await istToday(db)])
     await db.query('INSERT INTO access_employee_audit (employee_id, actor_employee_id, action, detail) VALUES ($1,$2,$3,$4::jsonb)',
@@ -223,9 +223,9 @@ export async function setFieldEnabled(db: QueryClient, actor: Actor, employeeId:
   return readFieldSettings(db, actor, employeeId)
 }
 
-/** Admin only: add (or take back) whole-day credits against a management approval. */
+/** An Admin, or the person's reporting manager: add (or take back) whole-day credits against a management approval. */
 export async function allocateCredits(db: QueryClient, actor: Actor, employeeId: string, input: Record<string, unknown>): Promise<FieldSettings> {
-  const admin = await authorizeAdmin(db, actor)
+  const admin = await authorizeAdminFor(db, actor, employeeId)
   const kind = kindOf(input.kind), amount = input.amount
   if (typeof amount !== 'number' || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 366) throw new HttpError(400, 'invalid_amount')
   const reference = text(input.reference, 'reference_required')
@@ -274,9 +274,9 @@ export async function applyFieldRequest(db: QueryClient, actor: Actor, input: Re
   const days = daysOf(input), dates = days.map(d => d.date)
   let employeeId = me.employeeId, onBehalf = ''
   if (input.forEmployeeId !== undefined) {
-    if (me.operatorRole !== 'ADMIN') throw new HttpError(403, 'admin_only')
-    const admin = await authorizeAdmin(db, actor)
     if (typeof input.forEmployeeId !== 'string' || !UUID.test(input.forEmployeeId)) throw invalid()
+    if (me.operatorRole !== 'ADMIN' && !await manages(db, me.employeeId, input.forEmployeeId)) throw new HttpError(403, 'admin_only')
+    const admin = await authorizeAdminFor(db, actor, input.forEmployeeId)
     if (input.forEmployeeId === me.employeeId) throw new HttpError(403, 'self_decision_forbidden')
     if (typeof input.reason !== 'string' || !input.reason.trim()) throw new HttpError(400, 'reason_required')
     if (input.reason.trim().length > 500) throw invalid()
@@ -370,16 +370,16 @@ export async function decideFieldRequest(db: QueryClient, actor: Actor, id: stri
 }
 
 /**
- * An ADMIN settles ONE day (`date`) of an application of someone in their company, whatever was decided before: past, attended or without
+ * An ADMIN (their company) or reporting manager (their own people) settles ONE day (`date`) of someone's application, whatever was decided before: past, attended or without
  * credits left. Punches stay as recorded. Credits are counted as usual, so the balance can go below zero. Kept in the person's change history.
  */
 export async function overrideFieldDay(db: QueryClient, actor: Actor, id: string, input: Record<string, unknown>): Promise<{ ok: true }> {
-  const admin = await authorizeAdmin(db, actor)
   if (input.decision !== 'APPROVE' && input.decision !== 'REJECT') throw invalid()
   const date = validDate(input.date), reason = text(input.reason, 'reason_required'), to = input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED'
   const found = (await db.query('SELECT employee_id, access_company_of(employee_id) AS company FROM attendance_field_requests WHERE batch_id = $1 LIMIT 1', [id])).rows[0]
   if (!found) throw new HttpError(404, 'request_not_found')
   const employeeId = String(found.employee_id)
+  const admin = await authorizeAdminFor(db, actor, employeeId)
   if (found.company !== admin.company) throw new AccessDeniedError()
   if (employeeId === admin.employeeId) throw new HttpError(403, 'self_decision_forbidden')
   await lock(db, employeeId)
@@ -412,15 +412,15 @@ const worstOf = (days: FieldDay[]): RequestStatus => {
  * Applications, one per batch. Own, direct reports', and for HR/Admin the whole company.
  * 'pending' (the Admin queue): has a pending day. 'open' (the employee's list): pending, approved days still ahead, or
  * decided in the last two days. 'history': the rest, from the last 90 days. Pending first, then by date.
- * 'person' (ADMIN, same company): everything `employeeId` ever applied for, newest first.
+ * 'person' (ADMIN, same company; or their reporting manager): everything `employeeId` ever applied for, newest first.
  */
 export async function listFieldRequests(db: QueryClient, actor: Actor, scope: RequestScope = 'open', employeeId?: string | null): Promise<FieldRequest[]> {
   if (scope !== 'pending' && scope !== 'open' && scope !== 'history' && scope !== 'decided' && scope !== 'person') throw invalid()
   const me = await self(db, actor)
   const person = scope === 'person' ? employeeId ?? '' : null
   if (person !== null) {
-    const admin = await authorizeAdmin(db, actor)
     if (!UUID.test(person)) throw invalid()
+    const admin = await authorizeAdminFor(db, actor, person)
     if (!(await db.query('SELECT 1 FROM access_employees WHERE id = $1 AND company = $2', [person, admin.company])).rows.length) throw new AccessDeniedError()
   }
   const operator = me.operatorRole === 'ADMIN' || (me.operatorRole === 'HR' && actor.aal === 'aal2')
@@ -475,9 +475,8 @@ export async function fieldMarks(db: QueryClient, actor: Actor, query: { from?: 
   const r = await db.query(
     `SELECT q.employee_id, q.kind, q.portion, q.work_date::text AS d
        FROM attendance_field_requests q JOIN access_employees e ON e.id = q.employee_id
-       LEFT JOIN access_manager_reports m ON m.manager_id = $1 AND m.report_id = q.employee_id AND m.active
       WHERE q.status = 'APPROVED' AND q.work_date BETWEEN $3::date AND $4::date
-        AND (q.employee_id = $1 OR m.manager_id IS NOT NULL OR ($2 AND e.company = access_company_of($1)))`, [me.employeeId, operator, from, to])
+        AND (q.employee_id = $1 OR access_manager_of(q.employee_id) = $1 OR ($2 AND e.company = access_company_of($1)))`, [me.employeeId, operator, from, to])
   const marks: Record<string, Record<string, Kind>> = {}
   const halves: Record<string, Record<string, Exclude<Portion, 'FULL'>>> = {}
   for (const x of r.rows) {
@@ -488,15 +487,15 @@ export async function fieldMarks(db: QueryClient, actor: Actor, query: { from?: 
 }
 
 /**
- * The next 60 days for the apply calendar: which can be requested, and why not. An ADMIN may pass `employeeId` (same company)
+ * The next 60 days for the apply calendar: which can be requested, and why not. An ADMIN (same company) or their reporting manager may pass `employeeId`
  * to read another person's calendar for applying on their behalf; that one also reaches 210 days back.
  */
 export async function fieldDays(db: QueryClient, actor: Actor, forEmployeeId?: string | null): Promise<DayInfo[]> {
   const me = await self(db, actor)
   let employeeId = me.employeeId, back = 0
   if (forEmployeeId) {
-    const admin = await authorizeAdmin(db, actor)
     if (!UUID.test(forEmployeeId)) throw invalid()
+    const admin = await authorizeAdminFor(db, actor, forEmployeeId)
     if (!(await db.query('SELECT 1 FROM access_employees WHERE id = $1 AND active AND company = $2', [forEmployeeId, admin.company])).rows.length) throw new AccessDeniedError()
     employeeId = forEmployeeId; back = 210
   }
