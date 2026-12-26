@@ -214,6 +214,9 @@ function Portal() {
   // Further dates or ranges of the same request (22 Dec and 26 Dec); a row left empty is ignored.
   const [more,setMore]=useState<{from:string,to:string}[]>([])
   const editMore=(i:number,change:{from?:string,to?:string})=>setMore(all=>all.map((s,j)=>j===i?{...s,...change}:s))
+  /** With two or more dates every row can go; without the first, the next one takes its place. */
+  const removeDate=(i:number)=>{if (i===0) {setFrom(more[0]!.from);setTo(more[0]!.to)} setMore(all=>all.filter((_,j)=>j!==Math.max(i-1,0)))}
+  const bin=(i:number)=><button type="button" className="cx-del" aria-label={`Remove date ${i+1}`} onClick={()=>removeDate(i)}><Icon name="trash" size={16}/></button>
   // Lengths chosen by hand; every other day is a full one.
   const [portions,setPortions]=useState<Record<string,Portion>>(()=>{const p=(['FIRST_HALF','SECOND_HALF'] as Portion[]).find(x=>x===params.get('portion'));return p&&isDate(params.get('date'))?{[params.get('date')!]:p}:{}})
   const [note,setNote]=useState('')
@@ -290,14 +293,15 @@ function Portal() {
         <option value="SHORT">Short leave (up to 2 hours)</option>
         <option value="OPTIONAL" disabled={(balance?.optionalHolidayLeft??1)<1||!!optionalFrom}>Optional holiday{balance&&balance.optionalHolidayLeft<1?' (used this year)':optionalFrom?` (from ${dayOf(optionalFrom)})`:''}</option>
       </select></label>
-      {daily?<div className="lf-dates"><div className="lf-two">
+      {daily?<div className="lf-dates"><div className={'lf-two'+(more.length?' more':'')}>
         <label>From<input type="date" required min={min} max={max} value={from} onChange={e=>{setFrom(e.target.value);if (to&&to<e.target.value) setTo('')}}/></label>
         <label>To (optional)<input type="date" min={from||min} max={max} value={to} onChange={e=>setTo(e.target.value)}/></label>
+        {more.length>0&&bin(0)}
       </div>
         {more.map((s,i)=><div key={i} className="lf-two more">
           <input type="date" aria-label={`From, date ${i+2}`} min={min} max={max} value={s.from} onChange={e=>editMore(i,{from:e.target.value,...(s.to&&s.to<e.target.value?{to:''}:{})})}/>
           <input type="date" aria-label={`To (optional), date ${i+2}`} min={s.from||min} max={max} value={s.to} onChange={e=>editMore(i,{to:e.target.value})}/>
-          <button type="button" className="cx-del" aria-label={`Remove date ${i+2}`} onClick={()=>setMore(all=>all.filter((_,j)=>j!==i))}><Icon name="trash" size={16}/></button></div>)}
+          {bin(i+1)}</div>)}
         {from&&more.every(s=>s.from)&&<button type="button" className="hide cx-add" onClick={()=>setMore(all=>[...all,{from:'',to:''}])}><Icon name="plus" size={14}/> Add another date</button>}
       </div>:<label>Date<input type="date" required min={min} max={max} value={from} onChange={e=>setFrom(e.target.value)}/></label>}
       {leaveType==='SHORT'&&<div className="lf-two">
