@@ -141,8 +141,8 @@ export default function ProfilePage() {
               <button disabled={busy || !faceReason.trim()}>{busy ? 'Sending…' : 'Ask HR to reset my face'}</button>
             </form>}
       </Fold>
-
-      <button type="button" className="secondary full sign-out" onClick={signOut}><Icon name="logout" size={18} />Sign out</button>
     </>}
+    {/* Always here: when the profile cannot load, signing in again is often the way out. */}
+    <button type="button" className="secondary full sign-out" onClick={signOut}><Icon name="logout" size={18} />Sign out</button>
   </section>
 }
