@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: /admin/employee?id=: one person's details, status, onboarding, documents, face reset and change history for HR/Admin.
+// PURPOSE: /admin/employee?id=: one person's details, team, status, onboarding, documents, face reset and change history for HR/Admin.
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -12,6 +12,7 @@ import { ShiftTimings } from '../ShiftTimings'
 import { Fold } from '../Fold'
 import { ROLE } from '../PeopleList'
 import { Override } from '../Override'
+import { TeamMembers } from '../TeamMembers'
 import '../../field/field.css'
 import { WORK_LABELS, type EmployeeDetail } from '../people-types'
 import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
@@ -231,6 +232,7 @@ function Employee() {
       </form>
       </Fold>
 
+      {emp.active && <TeamMembers key={'team-' + id} emp={emp} people={people} onChanged={() => setN(v => v + 1)} />}
       {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={'timings-' + id} employeeId={id} />}
       {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={'field-' + id} employeeId={id} />}
 

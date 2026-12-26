@@ -15,7 +15,9 @@ export type EmployeeRow = { employeeId: string, employeeCode: string, displayNam
   role: 'ADMIN' | 'HR' | 'MANAGER' | null }
 export type EmployeeDetail = EmployeeRow & { email: string | null, whatsappNumber: string | null, birthDate: string | null, joinedOn: string | null, managerId: string | null,
   /** Who handles leave and corrections when no manager is set; null for that person and in a company without a default. */
-  defaultManager: string | null,
+  defaultManager: string | null, defaultManagerId: string | null,
+  /** The active people whose requests this person handles as their reporting manager (for the default manager, also everyone with none set). */
+  reports: { employeeId: string, employeeCode: string, displayName: string }[],
   operatorRole: 'HR' | 'ADMIN' | null, faceRegistered: boolean, createdAt: string | null,
   history: { action: string, actorName: string | null, at: string, detail: Record<string, unknown> }[] }
 
@@ -73,15 +75,16 @@ export async function readEmployee(client: QueryClient, actor: Actor, employeeId
 
 async function detailOf(client: QueryClient, employeeId: string): Promise<EmployeeDetail> {
   const row = (await client.query<Row & { whatsapp_number: string | null, birth_date: string | null, joined_on: string | null, email: string | null,
-    created_at: Date | null, operator_role: 'HR' | 'ADMIN' | null, face_registered: boolean, manager_id: string | null, default_manager: string | null }>(
+    created_at: Date | null, operator_role: 'HR' | 'ADMIN' | null, face_registered: boolean, manager_id: string | null, default_manager: string | null, default_manager_id: string | null }>(
     `SELECT ${COLUMNS}, e.whatsapp_number, to_char(e.birth_date, 'YYYY-MM-DD') AS birth_date, to_char(e.joined_on, 'YYYY-MM-DD') AS joined_on,
             sr.email, sr.created_at,
             (SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active) AS operator_role,
             (SELECT m.manager_id FROM access_manager_reports m WHERE m.report_id = e.id AND m.active ORDER BY m.manager_id LIMIT 1) AS manager_id,
-            (SELECT d.display_name FROM access_companies c JOIN access_employees d ON d.id = c.default_manager_id AND d.active
-              WHERE c.code = e.company AND d.id <> e.id) AS default_manager,
+            dm.display_name AS default_manager, dm.id AS default_manager_id,
             EXISTS (SELECT 1 FROM kiosk_face_registrations f WHERE f.employee_id = e.id AND f.registered_at IS NOT NULL) AS face_registered
        FROM access_employees e
+       LEFT JOIN access_companies c ON c.code = e.company
+       LEFT JOIN access_employees dm ON dm.id = c.default_manager_id AND dm.active AND dm.id <> e.id
        LEFT JOIN LATERAL (SELECT s.email, s.created_at FROM access_subject_links l
                             JOIN access_signup_requests s ON s.auth_provider = l.auth_provider AND s.auth_subject = l.auth_subject
                            WHERE l.employee_id = e.id AND l.active ORDER BY s.created_at DESC LIMIT 1) sr ON true
@@ -91,8 +94,12 @@ async function detailOf(client: QueryClient, employeeId: string): Promise<Employ
     `SELECT h.action, a.display_name AS actor_name, h.created_at, h.detail
        FROM access_employee_audit h LEFT JOIN access_employees a ON a.id = h.actor_employee_id
       WHERE h.employee_id = $1 ORDER BY h.id DESC LIMIT 20`, [employeeId])).rows
+  const reports = (await client.query<{ id: string, employee_code: string, display_name: string }>(
+    `SELECT e.id, e.employee_code, e.display_name FROM access_employees e JOIN access_employees m ON m.id = $1 AND m.company = e.company
+      WHERE e.active AND access_manager_of(e.id) = m.id ORDER BY e.display_name, e.id`, [employeeId])).rows
   const photo = row.photo_path ? (await signDownloads('profile-photos', [row.photo_path], 3600)).get(row.photo_path) ?? null : null
-  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date, joinedOn: row.joined_on, managerId: row.manager_id, defaultManager: row.default_manager,
+  return { ...rowOf(row, photo), email: row.email, whatsappNumber: row.whatsapp_number, birthDate: row.birth_date, joinedOn: row.joined_on, managerId: row.manager_id, defaultManager: row.default_manager, defaultManagerId: row.default_manager_id,
+    reports: reports.map(r => ({ employeeId: r.id, employeeCode: r.employee_code, displayName: r.display_name })),
     operatorRole: row.operator_role, faceRegistered: row.face_registered, createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
     history: history.map(h => ({ action: h.action, actorName: h.actor_name, at: new Date(h.created_at).toISOString(), detail: h.detail })) }
 }

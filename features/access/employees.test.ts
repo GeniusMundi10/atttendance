@@ -91,7 +91,18 @@ test('employees: authorization, search, edit, audit, deactivate and email change
     assert.equal(moved.managerId, plain)
     assert.deepEqual(moved.history[0]!.detail, { from: 'Manager Person', to: 'Plain Person' })
     assert.equal((await db.query('SELECT 1 FROM access_manager_reports WHERE report_id=$1 AND active', [asha])).rows.length, 1)
+    // The manager's own record lists them, and stops listing them once they move to someone else
+    const under = async (id: string) => (await readEmployee(db, hrA, id)).reports.map(r => r.employeeId)
+    assert.ok((await under(plain)).includes(asha))
+    await updateEmployee(db, hrA, asha, { managerId: mgr })
+    assert.ok((await under(mgr)).includes(asha) && !(await under(plain)).includes(asha))
     assert.equal((await updateEmployee(db, hrA, asha, { managerId: null })).managerId, null)
+    assert.ok(!(await under(mgr)).includes(asha))
+    // With a default manager: everyone without one is theirs, and others are offered them; not they themselves
+    await db.query("UPDATE access_companies SET default_manager_id=$1 WHERE code='ELT'", [mgr])
+    assert.ok((await under(mgr)).includes(asha) && !(await under(mgr)).includes(mgr))
+    assert.deepEqual([(await readEmployee(db, hrA, asha)).defaultManagerId, (await readEmployee(db, hrA, mgr)).defaultManagerId], [mgr, null])
+    await db.query("UPDATE access_companies SET default_manager_id=NULL WHERE code='ELT'")
     await assert.rejects(updateEmployee(db, hrA, asha, { joinedOn: '2999-01-01' }), status(400, 'invalid_joined_on'))
     assert.equal((await updateEmployee(db, hrA, asha, { joinedOn: '2024-04-01' })).joinedOn, '2024-04-01')
     await assert.rejects(updateEmployee(db, hrA, asha, { displayName: '  ' }), status(400, 'invalid_display_name'))

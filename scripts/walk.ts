@@ -19,9 +19,10 @@ const database = await startDatabase()
 const pool = new pg.Pool({ connectionString: database.url })
 await migrate(pool, root + 'features')
 
-// Sign in as <key>@walk.test with any password. Set reporting managers and credits in the app.
+// Sign in as <key>@walk.test with any password. Set credits in the app.
 const people: Record<string, { name: string, id: string }> = Object.fromEntries(
-  [['admin', 'Asha Admin'], ['manager', 'Manoj Manager'], ['employee', 'Esha Employee']].map(([key, name]) => [key, { name: name!, id: randomUUID() }]))
+  [['admin', 'Asha Admin'], ['manager', 'Manoj Manager'], ['employee', 'Esha Employee'],
+    ['head', 'Rajul Jain'], ['arjun', 'Arjun Rao'], ['bina', 'Bina Shah'], ['zoya', 'Zoya Khan']].map(([key, name]) => [key, { name: name!, id: randomUUID() }]))
 const site = randomUUID()
 await pool.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)', [site, 'Office'])
 for (const { name, id } of Object.values(people)) {
@@ -30,6 +31,9 @@ for (const { name, id } of Object.values(people)) {
   await pool.query('INSERT INTO access_employee_sites(employee_id,site_id) VALUES ($1,$2)', [id, site])
 }
 await pool.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')", [people.admin!.id])
+// As in the real company: one default manager, and a reporting manager with two people.
+await pool.query("UPDATE access_companies SET default_manager_id = $1 WHERE code = 'ELT'", [people.head!.id])
+for (const key of ['employee', 'arjun']) await pool.query('INSERT INTO access_manager_reports(manager_id,report_id) VALUES ($1,$2)', [people.manager!.id, people[key]!.id])
 
 const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
 const jwk = { ...await exportJWK(keys.publicKey), kid: 'walk', alg: 'ES256' }
