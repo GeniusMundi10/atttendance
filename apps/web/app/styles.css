@@ -484,6 +484,14 @@ tr:last-child td{border-bottom:0}
 .lv-key span{display:flex;align-items:center;gap:6px}
 .lv-key i{width:9px;height:9px;border-radius:50%;background:var(--m)}
 .leave-form label{font-size:12.5px}
+.leave-form .attach{justify-self:start;margin:-8px 0;color:var(--muted);font-size:12.5px}
+/* Own requests: Cancel leave sits beside the reason, not on a row of its own. */
+.rq-slim.mine .rq-body{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+.rq-slim.mine .rq-body>*{flex:1 0 100%;min-width:0;box-sizing:border-box}
+.rq-slim.mine .rq-body>button{flex:none}
+.rq-slim.mine .rq-body>.leave-note{margin:0 0 4px}
+.rq-slim.mine .rq-body>.leave-note:has(+.undo:not(.asking)){flex:1 1 0;margin:0}
+.rq-slim.mine .undo:not(.asking){flex:none;margin:0 -5px 0 auto}
 .leave-form textarea{padding:8px 12px;font-size:14px}
 :is(.leave-form,.rq-slim) .form-error{margin:0 0 8px;font-size:12.5px}
 .leave-form>button:last-of-type{min-height:42px;padding:6px 18px;font-size:14px}
@@ -516,7 +524,6 @@ tr:last-child td{border-bottom:0}
 @keyframes lf-in{from{opacity:0;transform:translateX(24px)}}
 @keyframes lf-bin{from{width:0;opacity:0}}
 @media(prefers-reduced-motion:reduce){.lf-date *{transition:none;animation:none}}
-.lf-dates .cx-add{min-height:36px;margin:0;padding:0 4px}
 .lf-two input{width:100%;min-width:0;padding-inline:10px}
 .leave-form :is(select,input[type=date],input[type=time]){min-height:40px;padding-block:6px;font-size:14px}
 .leave-form>label>select{padding-inline-start:10px}

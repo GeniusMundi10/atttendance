@@ -256,6 +256,10 @@ function Portal() {
     :!daily||!from||!calendar?'':spans.some(s=>s.to&&s.to<s.from)?'To must be on or after From.':days.length>31?'At most 31 days in one request.':!days.length?range.length>1?'All of those days are off or already requested.':`${dayOf(from)}: ${OFF[range[0]?.state as keyof typeof OFF]?.toLowerCase()??'not available'}${range[0]?.name?` (${range[0].name})`:''}. Pick another day.`
     // The one thing the split cannot settle: half a paid day is left and only full days are picked (the server refuses it too).
     :months.filter(m=>after(m)>0&&days.some(d=>d.date.startsWith(m)&&d.leaveType==='UNPAID')).map(m=>`Half a paid day is left in ${monthText(m)}. Make one of the days a half day to use it first.`)[0]??''
+  // What is left, under the dates. Once days are picked their table says it instead.
+  const asking=!problem&&minutes>0?minutes/60:0
+  const remaining=!calendar||!balance?'':daily?days.length?'':`${left(month)} paid ${left(month)===1?'day':'days'} left in ${monthText(month)}`
+    :leaveType!=='SHORT'?'':[asking&&hoursText(asking),month===ist(0).slice(0,7)&&hoursText(hoursLeft-asking)+' left this month'].filter(Boolean).join(' · ')
   const ready=!!from&&!problem&&!!note.trim()&&!!calendar&&(leaveType!=='SHORT'||minutes>0)
   async function apply(event:FormEvent) {
     event.preventDefault()
@@ -298,12 +302,13 @@ function Portal() {
               :<button type="button" className="hide" aria-label={'Add an end date'+nth} onClick={()=>setDate(i,{to:''})}><Icon name="plus" size={14}/> End date</button>}</div></div>
             {/* The bin takes the whole row; a row on its own only loses its end date. */}
             {(dates.length>1||open)&&<button type="button" className="cx-del" aria-label={dates.length>1?`Remove date ${i+1}`:'Remove the end date'} onClick={()=>dates.length>1?setDates(all=>all.filter((_,j)=>j!==i)):setDate(i,{to:null})}><Icon name="trash" size={16}/></button>}</div>})}
-        {dates.every(d=>d.from)&&<button type="button" className="hide cx-add" onClick={()=>setDates(all=>[...all,{id:all.at(-1)!.id+1,from:'',to:null}])}><Icon name="plus" size={14}/> Add another date</button>}
       </div>:<label>Date<input type="date" required min={min} max={max} value={from} onChange={e=>setDate(0,{from:e.target.value})}/></label>}
       {leaveType==='SHORT'&&<div className="lf-two">
         <label>From time<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
       </div>}
+      <div className="cx-foot">{daily&&dates.every(d=>d.from)&&<button type="button" className="hide cx-add" onClick={()=>setDates(all=>[...all,{id:all.at(-1)!.id+1,from:'',to:null}])}><Icon name="plus" size={14}/> Add another date</button>}
+        {remaining&&<span>{remaining}</span>}</div>
       {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total and the paid leave left. */}
       {days.length>0&&<table className="lf-days"><thead><tr><th scope="col">Date</th><th scope="col"><span className="type">Type</span></th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
         <tbody>{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
@@ -315,13 +320,12 @@ function Portal() {
           Paid leave left: {months.map(m=>`${monthText(m)} ${left(m)}${after(m)===left(m)?'':` → ${after(m)}`}`).join(' · ')}</td></tr></tfoot></table>}
       <label>Reason<textarea required maxLength={forId?500:1000} rows={2} placeholder={forId?'Why you are applying for them':'e.g. Family function'} value={note} onChange={e=>setNote(e.target.value)}/></label>
       <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
-      {leaveType==='SHORT'&&!problem&&minutes>0&&<p className="muted small">{hoursText(minutes/60)} of short leave{from.slice(0,7)===ist(0).slice(0,7)?`, ${hoursText(hoursLeft-minutes/60)} left this month`:''}.</p>}
       {problem&&<p role="status" className="form-error">{problem}</p>}
       <button disabled={busy||!ready}>{busy?'Submitting…':'Submit'}</button>
       <Message message={message}/>
     </form>
     {forId?<><div className="section-head"><h2>{forName==='them'?'Their':forName+'’s'} requests</h2></div><ChangeList key={forId} area="leave" employeeId={forId} refresh={reload} onChanged={()=>setLive(n=>n+1)}/></>:<>
-      <p className="muted small">One paid day a month; unused paid leave is encashed, not carried forward.</p>
+      <p className="muted small">Unused paid leave is paid out, not carried forward.</p>
       {!operator&&!manager&&<LeaveRequests mine={false} title="Team requests"/>}
       <LeaveRequests mine title="My requests" refresh={reload} onLoaded={()=>setLive(n=>n+1)}/>
     </>}
