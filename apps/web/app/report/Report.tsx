@@ -1,9 +1,9 @@
 'use client'
-// PURPOSE: Monthly attendance report card (shown at /report): payable days up front, the month as a calendar coloured by day status,
+// PURPOSE: Monthly attendance report card (shown at /report): payable days up front, the days as a table (newest first, the last 7 until opened),
 // the few totals that matter (the rest only when not zero), a team list for HR, Admin and managers, and formatted Excel (.xlsx) downloads.
 // The History tab reuses it (`mine`): the signed-in person's own month, with Regularize on a missed punch.
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { hoursText } from '../dates'
@@ -29,11 +29,6 @@ const dayName = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numer
 const dayShort = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
 const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const shift = (month: string, by: number) => { const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)); return d.toISOString().slice(0, 7) }
-/** Calendar colour group for a day: present, leave, absent, part (half day / short hours / missed punch), off, or none yet. */
-const TONE: Partial<Record<ReportDay['status'], string>> = {
-  PRESENT: 'ok', SHORT_HOURS: 'part', HALF_DAY: 'part', MISSED_PUNCH: 'part', ABSENT: 'bad', UNPAID_LEAVE: 'bad', HALF_UNPAID_LEAVE: 'part',
-  PAID_LEAVE: 'leave', HALF_PAID_LEAVE: 'leave', MIXED_LEAVE: 'leave', OPTIONAL_HOLIDAY: 'leave', HOLIDAY: 'off', WEEKLY_OFF: 'off',
-}
 const hhmm = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
 /** What a Breakdown row offers on each of its days in your own History. */
 type Act = 'fix' | 'leave' | 'half' | 'short'
@@ -135,7 +130,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
   </section>
 }
 
-/** One person's month: payable days, the four totals that matter, the month as a calendar, and anything else that is not zero. */
+/** One person's month: payable days, the four totals that matter, the days with their times, and anything else that is not zero. */
 function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean, onExport: () => void }) {
   const t = card.totals
   // Where each day was worked: approved work from home / field days from the WFH flow, office for a kiosk day.
@@ -152,15 +147,11 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
     return () => c.abort()
   }, [mine, token])
   const shownKinds = mine ? mineKinds : [...new Set(Object.values(kinds))]
-  const where = (d: ReportDay) => !shownKinds.length || !kinds[d.date] ? null : kinds[d.date] === 'FIELD' ? 'pin' : 'home'
-  const whereText = (d: ReportDay) => where(d) ? markText(kinds[d.date]!, halves[d.date]) : null
+  const whereText = (d: ReportDay) => shownKinds.length && kinds[d.date] ? markText(kinds[d.date]!, halves[d.date]) : null
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
-  // Opens on today (or the month's last day so far), so the day table is never empty.
-  const latest = () => [...card.days].reverse().find(d => d.date <= today)?.date ?? card.days[0]?.date ?? null
-  const [picked, setPicked] = useState<string | null>(latest)
-  useEffect(() => setPicked(latest()), [card])
-  const first = new Date(card.month + '-01T00:00:00Z'), lead = (first.getUTCDay() + 6) % 7
-  const day = card.days.find(d => d.date === picked)
+  // Newest first, up to today; the last week until "Show all" is tapped.
+  const past = card.days.filter(d => d.date <= today && d.status !== 'NOT_JOINED').reverse()
+  const [all, setAll] = useState(false)
   const leave = t.paidLeave + t.unpaidLeave + t.optionalHolidays
   // Each row: label, total, what it means, and the days behind it (opened on tap). Cuts list the days after the 3 free.
   const on = (...st: ReportDay['status'][]) => card.days.filter(d => st.includes(d.status))
@@ -176,11 +167,9 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
     ['Paid leave', t.paidLeave, '', on('PAID_LEAVE', 'HALF_PAID_LEAVE', 'MIXED_LEAVE')], ['Leave without pay', t.unpaidLeave, '', on('UNPAID_LEAVE', 'HALF_UNPAID_LEAVE', 'MIXED_LEAVE')],
     ['Optional holiday', t.optionalHolidays, '', on('OPTIONAL_HOLIDAY')], ['Holidays', t.holidays, '', on('HOLIDAY')], ['Weekly offs', t.weeklyOffs, '', on('WEEKLY_OFF')],
   ] as [string, number, string, ReportDay[], Act?][]).filter(([, n]) => n > 0)
-  const tones: [string, string][] = [['ok', 'Present'], ['part', 'Part day'], ['bad', 'Absent'], ['leave', 'Leave'], ['off', 'Off']]
-  const toneCount = (tone: string) => card.days.filter(d => TONE[d.status] === tone).length
-  const detail = (d: ReportDay) => [dayName.format(new Date(d.date + 'T00:00:00Z')), STATUS[d.status] || 'Upcoming', d.holidayName,
-    d.in && d.out ? `${time.format(new Date(d.in))} – ${time.format(new Date(d.out))}` : d.in ? `In ${time.format(new Date(d.in))}` : null,
-    whereText(d), d.workedMinutes !== null ? hours(d.workedMinutes) : null, d.late ? 'Late' : null, d.shortLeaveHours ? `${hoursText(d.shortLeaveHours)} short leave` : null].filter(Boolean).join(' · ')
+  /** What the times alone do not say, on a second line under the day. */
+  const note = (d: ReportDay) => [whereText(d), (d.in || d.out) && !['PRESENT', 'TODAY'].includes(d.status) && STATUS[d.status], d.late && 'Late', d.shortHours && d.status !== 'SHORT_HOURS' && 'Short hours', (d.in || d.out) && d.holidayName,
+    d.shortLeaveHours > 0 && `${hoursText(d.shortLeaveHours)} short leave`, (d.in || d.out) && d.absentDays > 0 && `counts as ${num(d.absentDays)} day absent`].filter(Boolean).join(' · ')
   return <div className="card">
     <div className="rp-head">
       <div className="who"><b>{card.displayName}</b><small className="employee-code">{card.employeeCode}</small></div>
@@ -193,28 +182,16 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
       <div><dd className={t.lateCount > 3 ? 'warn' : undefined}>{t.lateCount}</dd><dt>Late</dt></div>
       <div><dd>{num(leave)}</dd><dt>Leave</dt></div>
     </dl>
-    <div className="rp-cal" role="grid" aria-label={'Days of ' + monthName.format(first)}>
-      {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((l, i) => <b key={i} aria-hidden="true">{l}</b>)}
-      {Array.from({ length: lead }, (_, i) => <span key={'b' + i} />)}
-      {card.days.map(d => <button key={d.date} type="button" aria-pressed={picked === d.date} aria-label={detail(d)}
-        className={[TONE[d.status] ?? 'none', d.date === today && 'today', d.late && 'late'].filter(Boolean).join(' ')}
-        onClick={() => setPicked(p => p === d.date ? null : d.date)}>{Number(d.date.slice(8))}{where(d) && <span className="rp-where" aria-hidden="true"><Icon name={where(d)!} size={10} /></span>}</button>)}
-    </div>
-    {shownKinds.length > 0 && <p className="rp-wkey">{shownKinds.includes('WFH') && <span><Icon name="home" size={11} />Work from home</span>}{shownKinds.includes('FIELD') && <span><Icon name="pin" size={11} />Field</span>}</p>}
-    <ul className="rp-key">{tones.map(([tone, label]) => <li key={tone}><i className={tone} />{label}<b>{toneCount(tone)}</b></li>)}</ul>
-    {/* The picked day, drawn like a day in History and Attendance records: one line, punch icons and times, then hours. */}
-    {day && <div className="day-row slim absent-row rp-dayline" aria-live="polite" aria-label={detail(day)}>
-      <span className="slim-label"><i className={'rp-dot ' + (TONE[day.status] ?? 'none')} aria-hidden="true" /><b>{Number(day.date.slice(8))}</b>{dayShort.format(new Date(day.date + 'T00:00:00Z'))}</span>
-      <span className="slim-times">
-        <i className="punch-icon in"><Icon name="checkin" size={13} /></i>{day.in ? time.format(new Date(day.in)) : '—'}
-        <i className="punch-icon out"><Icon name="logout" size={13} /></i>{day.out ? time.format(new Date(day.out)) : '—'}
-      </span>
-      {mine && !kinds[day.date] && day.status === 'MISSED_PUNCH' && day.date < today
-        ? <Link className="regularize" href={'/corrections?' + new URLSearchParams({ date: day.date, in: hhmm(day.in), out: hhmm(day.out) })}>Regularize</Link>
-        : <b className={'slim-hours' + (day.absentDays ? ' absent' : '') + (where(day) ? ' wf' + (kinds[day.date] === 'FIELD' ? ' fd' : '') : '')}>{where(day) && <Icon name={where(day)!} size={12} />}{day.workedMinutes !== null ? hours(day.workedMinutes) : STATUS[day.status] || 'Upcoming'}</b>}
-    </div>}
-    {day && (where(day) || day.late || day.holidayName || day.shortLeaveHours > 0 || day.absentDays > 0 || day.workedMinutes !== null) &&
-      <p className="rp-daynote">{[whereText(day), day.workedMinutes !== null && STATUS[day.status], day.late && 'Late', day.holidayName, day.shortLeaveHours > 0 && `${hoursText(day.shortLeaveHours)} short leave`, day.absentDays > 0 && `counts as ${num(day.absentDays)} day absent`].filter(Boolean).join(' · ')}</p>}
+    {past.length > 0 && <table className="lf-days rp-days"><thead><tr><th scope="col">Date</th><th scope="col">In</th><th scope="col">Out</th><th scope="col">Hours</th></tr></thead>
+      <tbody>{(all ? past : past.slice(0, 7)).map(d => { const more = note(d)
+        return <Fragment key={d.date}><tr className={!d.in && !d.out && (d.status === 'WEEKLY_OFF' || d.status === 'HOLIDAY') ? 'off' : undefined}><th scope="row">{dayShort.format(new Date(d.date + 'T00:00:00Z'))}, {Number(d.date.slice(8))}</th>
+          {d.in || d.out ? <><td>{at(d.in) || '—'}</td><td>{at(d.out) || '—'}</td>
+            <td>{mine && !kinds[d.date] && d.status === 'MISSED_PUNCH' && d.date < today
+              ? <Link className="regularize" href={'/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) })}>Regularize</Link>
+              : hours(d.workedMinutes) || '—'}</td></>
+            : <td colSpan={3} className={d.status === 'ABSENT' ? 'bad' : undefined}>{d.status === 'TODAY' ? 'Not in yet' : STATUS[d.status]}{d.holidayName && ` · ${d.holidayName}`}</td>}</tr>
+          {more && <tr className="note"><td /><td colSpan={3}>{more}</td></tr>}</Fragment> })}</tbody></table>}
+    {past.length > 7 && <button type="button" className="hide rp-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show the last 7 days' : `Show all ${past.length} days`}</button>}
     {(breakdown.length > 0 || card.corrections.length > 0) && <div className="rp-bd">
       <h3>Breakdown</h3>
       {breakdown.map(([label, n, why, days, act]) => <details key={label}>
@@ -233,7 +210,7 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
               <b>{ACT[act!][0]}</b><span>{ACT[act!][1]}</span></p>}
             <p className="rp-dates">{days.map(d => { const to = href(d)
               return to ? <Link key={d.date} className="act" href={to}>{label(d)}<Icon name="chevron" size={12} /></Link>
-                : <button key={d.date} type="button" onClick={() => setPicked(d.date)}>{label(d)}</button> })}</p>
+                : <span key={d.date}>{label(d)}</span> })}</p>
           </>
         })()}
       </details>)}
@@ -241,7 +218,7 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
         return <details className="rp-trail">
           <summary><span>Corrections<small>{[n.approved && `${n.approved} approved`, n.pending && `${n.pending} pending`, n.rejected && `${n.rejected} rejected`].filter(Boolean).join(' · ')}</small></span><b>{n.applied}</b><Icon name="chevron" size={14} /></summary>
           <ul>{card.corrections.map(c => <li key={c.date + c.filedAt}>
-            <p><button type="button" onClick={() => setPicked(c.date)}>{dayName.format(new Date(c.date + 'T00:00:00Z'))}</button><em className={c.status.toLowerCase()}>{CSTATUS[c.status]}</em></p>
+            <p><b>{dayName.format(new Date(c.date + 'T00:00:00Z'))}</b><em className={c.status.toLowerCase()}>{CSTATUS[c.status]}</em></p>
             <p className="rp-change">{c.originalIn || c.originalOut ? `${at(c.originalIn) || '—'} – ${at(c.originalOut) || '—'}` : 'No kiosk punch'} <span aria-label="changed to">→</span> <b>{at(c.proposedIn) || '—'} – {at(c.proposedOut) || '—'}</b></p>
             <p className="muted">{c.reason}{c.decidedBy && ` · ${CSTATUS[c.status].toLowerCase()} by ${c.decidedBy}`}{c.decisionNote && c.decisionNote !== c.reason && `: ${c.decisionNote}`}</p>
           </li>)}</ul>

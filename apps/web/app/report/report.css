@@ -1,4 +1,4 @@
-/* PURPOSE: Monthly report layout: month stepper, payable-days headline, four key totals, the month calendar coloured by day status, the team list. */
+/* PURPOSE: Monthly report layout: month stepper, payable-days headline, four key totals, the days table, the team list. */
 .rp-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
 .rp-month{display:flex;align-items:center;gap:4px}
 .rp-month strong{min-width:150px;text-align:center;font-size:16px}
@@ -21,28 +21,14 @@
 .rp-stats dd{margin:0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 .rp-stats dt{font-size:11.5px;color:var(--muted)}
 .rp-stats .bad{color:var(--danger-ink)}.rp-stats .warn{color:var(--orange)}
-/* The month: one cell a day, tinted by status; the label says it too, so colour is never the only cue. */
-.rp-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.rp-cal>b{text-align:center;font-size:11px;font-weight:600;color:var(--muted);padding-bottom:2px}
-.rp-cal button{position:relative;aspect-ratio:1;min-height:40px;padding:0;border:1px solid transparent;border-radius:10px;background:var(--paper);color:var(--ink);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-/* Five clearly different tones; each cell's label also says the status, so colour is never the only cue. */
-.rp-cal button.ok,.rp-key .ok,.rp-dot.ok{background:color-mix(in srgb,var(--wfh-second) 30%,var(--surface))}
-.rp-cal button.part,.rp-key .part,.rp-dot.part{background:color-mix(in srgb,var(--orange) 30%,var(--surface))}
-.rp-cal button.bad,.rp-key .bad,.rp-dot.bad{background:var(--danger-ink);color:var(--surface)}
-.rp-cal button.leave,.rp-key .leave,.rp-dot.leave{background:color-mix(in srgb,var(--wfh-first) 30%,var(--surface))}
-.rp-cal button.off,.rp-key .off,.rp-dot.off{background:var(--surface);color:var(--muted);border:1px dashed var(--muted)}
-.rp-cal button.none,.rp-dot.none{background:var(--paper);color:var(--muted)}
-.rp-cal button.today{outline:2px solid var(--orange);outline-offset:1px}
-.rp-cal button.late::after{content:'';position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 1.5px var(--surface)}
-.rp-cal button[aria-pressed=true]{border:2px solid var(--ink)}
-.rp-key{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:10px 0 0;padding:0;list-style:none}
-.rp-key li{display:grid;justify-items:center;gap:3px;font-size:11px;color:var(--muted)}
-.rp-key i{width:14px;height:14px;border-radius:4px}
-.rp-key b{color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}
-.rp-dot{display:inline-block;flex:none;width:10px;height:10px;margin-right:6px;border-radius:3px;align-self:center}
-.rp-dayline{margin:12px 0 0;padding:10px 12px;border:1px solid var(--line)}
-.rp-dayline .slim-label{align-items:center}
-.rp-daynote{margin:6px 2px 0;font-size:12.5px;color:var(--muted)}
+/* The days: the Leave page's table (.lf-days), with times instead of types. */
+.rp-days.rp-days thead th:nth-child(1){width:24%}
+.rp-days.rp-days thead th:nth-child(n+2){width:23%}
+.rp-days td{font-variant-numeric:tabular-nums}
+.rp-days td.bad{color:var(--danger-ink)}
+.rp-days .regularize{margin-left:-8px;padding:3px 7px;font-size:11.5px}
+.rp-days .note td{position:relative;top:-5px;height:auto;padding-bottom:3px;vertical-align:top;font-size:12px;line-height:1.35;white-space:normal}
+.rp-all{margin:0}
 .rp-team{list-style:none;margin:0;padding:0}
 .rp-team li+li{border-top:1px solid var(--line)}
 .rp-team a{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;color:var(--ink);text-decoration:none}
@@ -54,12 +40,7 @@
 .rp-pay b{font-size:20px;line-height:1.1;font-variant-numeric:tabular-nums}
 .rp-pay small{font-size:11px;color:var(--muted)}
 .rp-team a>svg{flex:none;color:var(--muted)}
-.rp-dayline{gap:8px}
-.rp-dayline .slim-label:has(b){width:auto}
-.rp-dayline .slim-times{overflow:visible;gap:2px;font-size:12px}
-.rp-dayline .slim-times .punch-icon.out{margin-left:4px}
-.rp-dayline .slim-hours{padding:2px 6px}
-/* Breakdown: square-cornered rows; each opens to the days behind its number, and a day jumps the line above to it. */
+/* Breakdown: square-cornered rows; each opens to the days behind its number. */
 .rp-bd{margin-top:14px}
 .rp-bd h3{margin:0 0 6px;font-size:13px;font-weight:700}
 .rp-bd details{border:1px solid var(--line);border-top:0;background:var(--surface)}
@@ -84,12 +65,7 @@
 /* A line of a third of the edge runs round the box at one steady speed, forever: no pause, no reset jump. */
 @keyframes rp-trace{to{stroke-dashoffset:-100}}
 @media(prefers-reduced-motion:reduce){.rp-hint rect{animation:none;stroke-dasharray:none}}
-.rp-dates button{display:inline-flex;align-items:center;min-height:32px;padding:0 4px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:12.5px;font-weight:600}
-@media(hover:hover){.rp-dates button:hover:not(:disabled){background:var(--hover);border-color:var(--line)}}
-.rp-where{position:absolute;left:0;right:0;bottom:3px;display:flex;justify-content:center;opacity:.75}
-.rp-cal button.bad .rp-where{opacity:.9}
-.rp-wkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin:10px 0 0;font-size:12px;color:var(--muted)}
-.rp-wkey span{display:inline-flex;align-items:center;gap:4px}
+.rp-dates span{display:inline-flex;align-items:center;min-height:32px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:12.5px;font-weight:600}
 /* News strip: a thin line under the title whose text runs right to left without end (two copies for a seamless loop). */
 .rp-news{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 10px;overflow:hidden;border:1px solid var(--line);background:var(--surface);font-size:12.5px}
 .rp-news>b{flex:none;padding:1px 6px;background:var(--orange);color:var(--surface);font-size:11px;letter-spacing:.02em;text-transform:uppercase}
@@ -102,12 +78,10 @@
 .rp-trail li{display:grid;gap:3px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
 .rp-trail li p{margin:0}
 .rp-trail li p:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.rp-trail li button{min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:12.5px;font-weight:600}
 .rp-trail em{font-style:normal;font-size:12px;font-weight:700}
 .rp-trail em.approved{color:#14552f}.rp-trail em.pending{color:var(--orange)}.rp-trail em.rejected{color:var(--danger-ink)}
 .rp-change{font-variant-numeric:tabular-nums}
 .rp-trail .muted{font-size:12px}
-/* Rounded like the app's accordions: the picked day's line, and the breakdown group (first and last rows round the ends). */
-.rp-dayline{border-radius:14px}
+/* Rounded like the app's accordions: first and last rows round the ends. */
 .rp-bd details:first-of-type{border-top-left-radius:14px;border-top-right-radius:14px}
 .rp-bd details:last-of-type{border-bottom-left-radius:14px;border-bottom-right-radius:14px}

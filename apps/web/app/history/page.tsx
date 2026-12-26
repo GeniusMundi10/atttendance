@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: The History tab: the signed-in person's own month as the attendance report (calendar, day line, breakdown), with Regularize on a missed punch.
+// PURPOSE: The History tab: the signed-in person's own month as the attendance report (days table, breakdown), with Regularize on a missed punch.
 import { Suspense } from 'react'
 import { Report } from '../report/Report'
 
