@@ -200,6 +200,7 @@ export function LeaveRequests({mine,title,refresh=0,onLoaded}:{mine:boolean,titl
 
 const TYPES=['PAID','UNPAID','SHORT','OPTIONAL'] as LeaveType[]
 const isDate=(v:string|null)=>/^\d{4}-\d{2}-\d{2}$/.test(v??'')?v!:''
+const isTime=(v:string|null)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v??'')?v!:''
 const OFF={off:'Weekly off',holiday:'Holiday',requested:'Already requested'}
 
 function Portal() {
@@ -208,7 +209,7 @@ function Portal() {
   // Who the leave is for: ?for= comes from the person page; empty means yourself.
   const [who,setWho]=useState(()=>params.get('for')??'')
   const forId=who&&who!==acting?.me.employeeId?who:'', forName=acting?.people.find(p=>p.employeeId===forId)?.displayName.split(' ')[0]??'them'
-  // ?date=, ?type= and ?portion= come from History's Breakdown (absent day, short-hours day, half day).
+  // ?date=, ?type=, ?portion=, ?start= and ?end= come from a day in History (absent, half day, late or left early).
   const [leaveType,setLeaveType]=useState<LeaveType>(()=>TYPES.find(t=>t===params.get('type'))??'PAID')
   // One row per date. `to` is null for a single date and a string once "End date" was tapped ('' until it is picked).
   const [dates,setDates]=useState<Dates[]>(()=>[{id:0,from:isDate(params.get('date')),to:null}])
@@ -216,8 +217,8 @@ function Portal() {
   // Lengths chosen by hand; every other day is a full one.
   const [portions,setPortions]=useState<Record<string,Portion>>(()=>{const p=(['FIRST_HALF','SECOND_HALF'] as Portion[]).find(x=>x===params.get('portion'));return p&&isDate(params.get('date'))?{[params.get('date')!]:p}:{}})
   const [note,setNote]=useState('')
-  const [shortStart,setShortStart]=useState('')
-  const [shortEnd,setShortEnd]=useState('')
+  const [shortStart,setShortStart]=useState(()=>isTime(params.get('start')))
+  const [shortEnd,setShortEnd]=useState(()=>isTime(params.get('end')))
   const [file,setFile]=useState<File|null>(null)
   const [calendar,setCalendar]=useState<Calendar>()
   const [balance,setBalance]=useState<Balance>()

@@ -88,7 +88,7 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .cal-grid button.hol::after{content:'';position:absolute;bottom:5px;width:4px;height:4px;border-radius:50%;background:#e0a100}
 .cal-mode{position:absolute;left:0;right:0;font-style:normal;line-height:1;text-align:center;pointer-events:none}
 /* Work from home and leave share one look: brand colour, and the dot is filled on the half of the day it covers. */
-.m-FULL,.m-FIRST_HALF,.m-SECOND_HALF{--m:var(--lv-paid)}
+.m-FULL,.m-FIRST_HALF,.m-SECOND_HALF{--m:var(--day-pick)}
 .wfh-dot.FIRST_HALF{background:linear-gradient(90deg,var(--m) 50%,transparent 50%);box-shadow:inset 0 0 0 1px var(--m)}
 .wfh-dot.SECOND_HALF{background:linear-gradient(90deg,transparent 50%,var(--m) 50%);box-shadow:inset 0 0 0 1px var(--m)}
 .wfh-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--m)}

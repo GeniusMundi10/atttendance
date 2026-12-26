@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: Monthly attendance report card (shown at /report): payable days up front, the days as a table (newest first, the last 7 until opened),
 // the few totals that matter (the rest only when not zero), a team list for HR, Admin and managers, and formatted Excel (.xlsx) downloads.
-// The History tab reuses it (`mine`): the signed-in person's own month, with Regularize on a missed punch.
+// The History tab reuses the month stepper, the download and the fold (`mine`) around its own drawing, history/MonthDays.tsx.
 import Link from 'next/link'
 import { Fragment, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -11,6 +11,7 @@ import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals } from '../../../../features/reports/report.ts'
 import { Fold } from '../admin/Fold'
 import { downloadXlsx } from './xlsx'
+import { MonthDays } from '../history/MonthDays'
 import { markText, monthEnd, useFieldMarks } from '../field/marks'
 import './report.css'
 
@@ -29,15 +30,6 @@ const dayName = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numer
 const dayShort = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
 const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const shift = (month: string, by: number) => { const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)); return d.toISOString().slice(0, 7) }
-const hhmm = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
-/** What a Breakdown row offers on each of its days in your own History. */
-type Act = 'fix' | 'leave' | 'half' | 'short'
-const ACT: Record<Act, [string, string]> = {
-  fix: ['Tap a date to regularize it', 'You’ll be taken to Corrections, with the date and times filled in.'],
-  leave: ['Tap a date to apply leave', 'You’ll be taken to Leave, with the date filled in.'],
-  half: ['Tap a date to apply for a half day', 'You’ll be taken to Leave with a half day picked, so the day is covered.'],
-  short: ['Tap a date to apply short leave', 'You’ll be taken to Leave with Short picked: choose the time and add a reason.'],
-}
 // A news strip on History while December's earlier punches are copied over from Zoho People. It stops showing after `until`.
 const NOTICE = { until: '2026-12-31', text: 'We are moving attendance over from Zoho People. If days in early December (up to about the 15th) show as absent, nothing is lost: your punches are safe and will all be here before 31 December.' }
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
@@ -115,6 +107,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
         <button type="button" aria-label="Next month" disabled={month >= istMonth()} onClick={() => setMonth(m => shift(m, 1))}><Icon name="chevron" size={18} /></button>
       </div>
       {employeeId && <Link href={'/report?month=' + month}>All employees</Link>}
+      {mine && card && <button type="button" className="rp-dl" aria-label="Download this month as an Excel file" onClick={() => exportCard(card)}><Icon name="download" size={18} /></button>}
     </div>
     {message && <p className="form-error" role="alert">{message}</p>}
     {!card && !message && <p className="muted">Loading…</p>}
@@ -126,28 +119,18 @@ export function Report({ mine = false }: { mine?: boolean }) {
         <Icon name="chevron" size={16} />
       </Link></li>)}</ul>
     </div>}
-    {card && <PersonCard card={card} mine={mine} onExport={() => exportCard(card)} />}
+    {card && (mine ? <><MonthDays key={card.month} card={card} /><DayRules /></> : <PersonCard card={card} onExport={() => exportCard(card)} />)}
   </section>
 }
 
 /** One person's month: payable days, the four totals that matter, the days with their times, and anything else that is not zero. */
-function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean, onExport: () => void }) {
+function PersonCard({ card, onExport }: { card: MonthReport, onExport: () => void }) {
   const t = card.totals
   // Where each day was worked: approved work from home / field days from the WFH flow, office for a kiosk day.
   const field = useFieldMarks(card.month + '-01', monthEnd(card.month))
   const kinds = field.marks[card.employeeId] ?? {}, halves = field.halves[card.employeeId] ?? {}
-  // Office is the default and is never marked. Work from home / field show only for people who have it: in your own
-  // History, what your profile has switched on; for someone else, the kinds they have approved days of this month.
-  const { token } = useAuth()
-  const [mineKinds, setMineKinds] = useState<string[]>([])
-  useEffect(() => {
-    if (!mine) return
-    const c = new AbortController()
-    api<{ options: { kind: string }[] }>('/api/field/me', token, { signal: c.signal }).then(m => setMineKinds(m.options.map(o => o.kind))).catch(() => {})
-    return () => c.abort()
-  }, [mine, token])
-  const shownKinds = mine ? mineKinds : [...new Set(Object.values(kinds))]
-  const whereText = (d: ReportDay) => shownKinds.length && kinds[d.date] ? markText(kinds[d.date]!, halves[d.date]) : null
+  // Office is the default and is never marked: only approved work from home / field days are.
+  const whereText = (d: ReportDay) => kinds[d.date] ? markText(kinds[d.date]!, halves[d.date]) : null
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
   // Newest first, up to today; the last week until "Show all" is tapped.
   const past = card.days.filter(d => d.date <= today && d.status !== 'NOT_JOINED').reverse()
@@ -156,17 +139,14 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
   // Each row: label, total, what it means, and the days behind it (opened on tap). Cuts list the days after the 3 free.
   const on = (...st: ReportDay['status'][]) => card.days.filter(d => st.includes(d.status))
   const late = card.days.filter(d => d.late), short = card.days.filter(d => d.shortHours)
-  // Leave can be applied back to the 1st of last month, no further.
-  const leaveFrom = shift(today.slice(0, 7), -1) + '-01'
-  // The last field is the call to action on each past day (own History only): fix the punches, or apply leave.
-  const breakdown: [string, number, string, ReportDay[], Act?][] = ([
-    ['Absent days', t.absent, 'No punches and no leave', on('ABSENT'), 'leave'],
-    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY'), 'half'], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH'), 'fix'],
-    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short, 'short'], ['Late arrivals', t.lateCount, 'After shift start + grace', late, 'fix'],
+  const breakdown: [string, number, string, ReportDay[]][] = ([
+    ['Absent days', t.absent, 'No punches and no leave', on('ABSENT')],
+    ['Half days', t.halfDays, 'Under 4.5 h worked: half a day absent', on('HALF_DAY')], ['Missed punches', t.missedPunches, 'One punch only: absent until corrected', on('MISSED_PUNCH')],
+    ['Short-hours days', t.shortHoursDays, '4.5 to 9 h worked', short], ['Late arrivals', t.lateCount, 'After shift start + grace', late],
     ['Late cut', t.lateDeduction, 'Days, after the 3 free', late.slice(3)], ['Short-hours cut', t.shortHoursDeduction, 'Days, after the 3 free', short.slice(3)],
     ['Paid leave', t.paidLeave, '', on('PAID_LEAVE', 'HALF_PAID_LEAVE', 'MIXED_LEAVE')], ['Leave without pay', t.unpaidLeave, '', on('UNPAID_LEAVE', 'HALF_UNPAID_LEAVE', 'MIXED_LEAVE')],
     ['Optional holiday', t.optionalHolidays, '', on('OPTIONAL_HOLIDAY')], ['Holidays', t.holidays, '', on('HOLIDAY')], ['Weekly offs', t.weeklyOffs, '', on('WEEKLY_OFF')],
-  ] as [string, number, string, ReportDay[], Act?][]).filter(([, n]) => n > 0)
+  ] as [string, number, string, ReportDay[]][]).filter(([, n]) => n > 0)
   /** What the times alone do not say, on a second line under the day. */
   const note = (d: ReportDay) => [whereText(d), (d.in || d.out) && !['PRESENT', 'TODAY'].includes(d.status) && STATUS[d.status], d.late && 'Late', d.shortHours && d.status !== 'SHORT_HOURS' && 'Short hours', (d.in || d.out) && d.holidayName,
     d.shortLeaveHours > 0 && `${hoursText(d.shortLeaveHours)} short leave`, (d.in || d.out) && d.absentDays > 0 && `counts as ${num(d.absentDays)} day absent`].filter(Boolean).join(' · ')
@@ -186,33 +166,15 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
       <tbody>{(all ? past : past.slice(0, 7)).map(d => { const more = note(d)
         return <Fragment key={d.date}><tr className={!d.in && !d.out && (d.status === 'WEEKLY_OFF' || d.status === 'HOLIDAY') ? 'off' : undefined}><th scope="row">{dayShort.format(new Date(d.date + 'T00:00:00Z'))}, {Number(d.date.slice(8))}</th>
           {d.in || d.out ? <><td>{at(d.in) || '—'}</td><td>{at(d.out) || '—'}</td>
-            <td>{mine && !kinds[d.date] && d.status === 'MISSED_PUNCH' && d.date < today
-              ? <Link className="regularize" href={'/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) })}>Regularize</Link>
-              : hours(d.workedMinutes) || '—'}</td></>
+            <td>{hours(d.workedMinutes) || '—'}</td></>
             : <td colSpan={3} className={d.status === 'ABSENT' ? 'bad' : undefined}>{d.status === 'TODAY' ? 'Not in yet' : STATUS[d.status]}{d.holidayName && ` · ${d.holidayName}`}</td>}</tr>
           {more && <tr className="note"><td /><td colSpan={3}>{more}</td></tr>}</Fragment> })}</tbody></table>}
     {past.length > 7 && <button type="button" className="hide rp-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show the last 7 days' : `Show all ${past.length} days`}</button>}
     {(breakdown.length > 0 || card.corrections.length > 0) && <div className="rp-bd">
       <h3>Breakdown</h3>
-      {breakdown.map(([label, n, why, days, act]) => <details key={label}>
+      {breakdown.map(([label, n, why, days]) => <details key={label}>
         <summary><span>{label}{why && <small>{why}</small>}</span><b>{num(n)}</b><Icon name="chevron" size={14} /></summary>
-        {/* Own History: each date that can be acted on is itself the link (one hint line, no button per date). */}
-        {(() => {
-          const href = (d: ReportDay) => !mine || !act || d.date >= today || kinds[d.date] || (act !== 'fix' && d.date < leaveFrom) ? null
-            : act === 'fix' ? '/corrections?' + new URLSearchParams({ date: d.date, in: hhmm(d.in), out: hhmm(d.out) })
-            // A half day: arrived after noon → the morning was missed (first half), otherwise the afternoon (second half).
-            : act === 'half' ? '/leave?' + new URLSearchParams({ date: d.date, type: 'PAID', portion: hhmm(d.in) >= '12:00' ? 'FIRST_HALF' : 'SECOND_HALF' })
-            : act === 'short' ? '/leave?' + new URLSearchParams({ date: d.date, type: 'SHORT' })
-            : '/leave?' + new URLSearchParams({ date: d.date })
-          const label = (d: ReportDay) => dayName.format(new Date(d.date + 'T00:00:00Z'))
-          return <>
-            {days.some(href) && <p className="rp-hint"><svg aria-hidden="true"><rect width="100%" height="100%" pathLength="100" /></svg>
-              <b>{ACT[act!][0]}</b><span>{ACT[act!][1]}</span></p>}
-            <p className="rp-dates">{days.map(d => { const to = href(d)
-              return to ? <Link key={d.date} className="act" href={to}>{label(d)}<Icon name="chevron" size={12} /></Link>
-                : <span key={d.date}>{label(d)}</span> })}</p>
-          </>
-        })()}
+        <p className="rp-dates">{days.map(d => <span key={d.date}>{dayName.format(new Date(d.date + 'T00:00:00Z'))}</span>)}</p>
       </details>)}
       {card.corrections.length > 0 && (() => { const n = tally(card.corrections)
         return <details className="rp-trail">
@@ -224,8 +186,10 @@ function PersonCard({ card, mine, onExport }: { card: MonthReport, mine: boolean
           </li>)}</ul>
         </details> })()}
     </div>}
-    <div className="rec-folds"><Fold title="How days are counted">
-      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
-    </Fold></div>
+    <DayRules />
   </div>
 }
+
+const DayRules = () => <div className="rec-folds"><Fold title="How days are counted">
+      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
+    </Fold></div>

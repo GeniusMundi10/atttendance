@@ -14,9 +14,13 @@ export const PAY_DAYS = 30
 export type DayStatus = 'PRESENT' | 'SHORT_HOURS' | 'HALF_DAY' | 'ABSENT' | 'MISSED_PUNCH' | 'PAID_LEAVE' | 'UNPAID_LEAVE'
   | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'MIXED_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
 export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null, shortStart: string | null }
+/** Leave on a day, as the screen draws it: what kind, which half, and for short leave how long and from when. `pending` leave never counts yet. */
+export type DayLeave = { type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], hours: number | null, start: string | null, pending: boolean }
 export type ReportDay = {
   date: string, status: DayStatus, holidayName: string | null, in: string | null, out: string | null,
   workedMinutes: number | null, late: boolean, shortHours: boolean, shortLeaveHours: number, absentDays: number
+  /** The person's own shift that day: start (HH:MM) and full-day minutes. */
+  shiftStart: string | null, requiredMinutes: number | null, leaves: DayLeave[]
 }
 export type ReportTotals = {
   calendarDays: number, workingDays: number, present: number, shortHoursDays: number, halfDays: number, absent: number,
@@ -31,6 +35,7 @@ export type CorrectionTrail = {
 }
 export type MonthReport = { employeeId: string, employeeCode: string, displayName: string, month: string, days: ReportDay[], totals: ReportTotals, corrections: CorrectionTrail[] }
 
+const dayLeave = (l: ApprovedLeave, pending: boolean): DayLeave => ({ type: l.leaveType, portion: l.portion, hours: l.shortHours, start: l.shortStart, pending })
 const istMinutes = (iso: string) => Math.floor(((Date.parse(iso) + 330 * 60000) % 86400000) / 60000)
 const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
 
@@ -56,7 +61,8 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     const inAt = e?.in?.recordedAt ?? null, outAt = e?.out?.recordedAt ?? null
     const day: ReportDay = { date: s.date, status: 'PRESENT', holidayName: s.holidayName ?? s.restrictedHoliday, in: inAt, out: outAt,
       workedMinutes: inAt && outAt ? Math.max(0, Math.round((Date.parse(outAt) - Date.parse(inAt)) / 60000)) : null,
-      late: false, shortHours: false, shortLeaveHours: l?.leaveType === 'SHORT' ? l.shortHours ?? 0 : 0, absentDays: 0 }
+      late: false, shortHours: false, shortLeaveHours: l?.leaveType === 'SHORT' ? l.shortHours ?? 0 : 0, absentDays: 0,
+      shiftStart: s.startTime, requiredMinutes: s.requiredMinutes, leaves: onDate.map(x => dayLeave(x, false)) }
     // Before the joining date nothing counts: not absent, not payable.
     if (joinedOn && s.date < joinedOn) return { ...day, status: 'NOT_JOINED' }
     if (s.kind === 'HOLIDAY') return { ...day, status: 'HOLIDAY' }
@@ -116,9 +122,9 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
   const grace = new Map((await client.query<{ id: string, grace_minutes: number }>('SELECT id, grace_minutes FROM schedule_shifts')).rows.map(r => [r.id, Number(r.grace_minutes)]))
   const ids = people.map(p => p.id)
   const effective = await listEffectiveDaysByEmployee(client, ids, { from, to })
-  const leave = (await client.query<{ employee_id: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
-    `SELECT employee_id, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours::float8 AS short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
-      WHERE status = 'APPROVED' AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
+  const leave = (await client.query<{ employee_id: string, status: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
+    `SELECT employee_id, status, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours::float8 AS short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
+      WHERE status IN ('APPROVED','PENDING') AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
   const iso = (v: unknown) => v ? new Date(v as string).toISOString() : null
   const trail = (await client.query(
     `SELECT d.employee_id, to_char(d.work_date,'YYYY-MM-DD') AS work_date, d.status, d.proposed_in_at, d.proposed_out_at, r.reason, r.created_at,
@@ -131,8 +137,10 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
       WHERE d.employee_id = ANY($1::uuid[]) AND d.work_date BETWEEN $2::date AND $3::date ORDER BY d.work_date, r.created_at`, [ids, from, to])).rows
   const out: MonthReport[] = []
   for (const p of people) {
-    const mine = leave.filter(l => l.employee_id === p.id).map(l => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
-    const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], mine, grace, p.joinedOn)
+    const leaveOf = (status: string) => leave.filter(l => l.employee_id === p.id && l.status === status).map((l): ApprovedLeave => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
+    const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], leaveOf('APPROVED'), grace, p.joinedOn)
+    // Leave still waiting is only shown: it is added after the month is counted.
+    for (const l of leaveOf('PENDING')) built.days.find(d => d.date === l.workDate)?.leaves.push(dayLeave(l, true))
     const corrections: CorrectionTrail[] = trail.filter(t => t.employee_id === p.id).map(t => ({
       date: String(t.work_date), status: t.status as CorrectionTrail['status'], originalIn: iso(t.original_in), originalOut: iso(t.original_out),
       proposedIn: iso(t.proposed_in_at), proposedOut: iso(t.proposed_out_at), reason: String(t.reason), filedAt: iso(t.created_at)!,

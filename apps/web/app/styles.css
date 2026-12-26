@@ -2,9 +2,9 @@
 :root{color-scheme:light;--ink:#1a1917;--muted:#6b6660;--paper:#faf7f5;--peach:#fcd6c7;--surface:#fff;--line:#ece5df;
   --orange:#ff6330;--orange-light:#ff8c52;--orange-soft:#fdeee7;--green:#1e9650;--green-soft:#e2f5e9;--hover:#fdf0ea;--radius:16px;
   --shadow:0 1px 2px #26201608;
-  --accent-ink:#9a3c24;--accent-deep:#b33d12;--tint:#fff7f3;--tint2:#fffaf7;--edge:#f2d3c5;--edge2:#f8d3c3;--edge3:#f3c9b6;--danger-ink:#9a3c24;--wfh-first:#1C7ED6;--wfh-second:#2B8A3E;--lv-paid:#E8590C;--lv-unpaid:#3a3733}
+  --accent-ink:#9a3c24;--accent-deep:#b33d12;--tint:#fff7f3;--tint2:#fffaf7;--edge:#f2d3c5;--edge2:#f8d3c3;--edge3:#f3c9b6;--danger-ink:#9a3c24;--wfh-first:#1C7ED6;--wfh-second:#2B8A3E;--day-pick:#E8590C;--lv-paid:#3B5BDB;--lv-unpaid:#3a3733}
 [data-brand=growbro]{--orange:#10b981;--orange-light:#34d399;--orange-soft:#e6f4ea;--hover:#ecfdf5;--ink:#111827;--muted:#6b7280;--paper:#f7faf8;--peach:#bfe6d4;--line:#e5e7eb;
-  --accent-ink:#047857;--accent-deep:#065f46;--tint:#f0fdf4;--tint2:#f6fdf9;--edge:#cfeadb;--edge2:#cfeadb;--edge3:#cfeadb;--lv-paid:#047857}
+  --accent-ink:#047857;--accent-deep:#065f46;--tint:#f0fdf4;--tint2:#f6fdf9;--edge:#cfeadb;--edge2:#cfeadb;--edge3:#cfeadb;--day-pick:#047857}
 *{box-sizing:border-box}
 html{font-family:var(--font),system-ui,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.5;letter-spacing:-.02em}
@@ -442,7 +442,7 @@ tr:last-child td{border-bottom:0}
 :is(.digest,.rq-slim) .rq-head .tile{width:38px;height:38px;border-radius:10px}
 :is(.digest,.rq-slim) .rq-head .tile svg{width:18px;height:18px}
 :is(.digest,.rq-slim) .rq-meta .kind{padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-:is(.digest,.rq-slim) .rq-meta .kind.paid{background:var(--orange-soft);color:color-mix(in srgb,var(--lv-paid) 70%,#000);box-shadow:none}
+:is(.digest,.rq-slim) .rq-meta :is(.kind.paid,.kind.short){background:color-mix(in srgb,var(--lv-paid) 12%,var(--surface));color:color-mix(in srgb,var(--lv-paid) 70%,#000);box-shadow:none}
 :is(.digest,.rq-slim) .rq-meta .kind.unpaid{background:#efece9;color:var(--lv-unpaid);box-shadow:none}
 :is(.digest,.rq-slim) .leave-note{color:var(--ink)}
 :is(.digest,.rq-slim) .leave-note b{color:#5e5a54}
