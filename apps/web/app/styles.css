@@ -335,23 +335,18 @@ table{width:100%;border-collapse:collapse;text-align:left;background:var(--surfa
 th,td{padding:13px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700;background:var(--orange-soft)}
 tr:last-child td{border-bottom:0}
-.cx-form{display:grid;gap:12px}
 .cx-days{display:grid;gap:14px}
 .cx-day{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;align-items:end}
 .cx-top{grid-column:1/-1;display:grid;gap:4px}
-.cx-head{display:flex;align-items:center;justify-content:space-between;min-height:20px;font-size:12px;font-weight:600;color:#5e5a54}
-.cx-day label{display:grid;gap:4px;font-size:12px}
+.cx-head{display:flex;align-items:center;justify-content:space-between;min-height:20px;font-size:12.5px;font-weight:600;color:#5e5a54}
+.cx-day label{display:grid;gap:4px;min-width:0}
 .cx-day.more{padding-top:14px;border-top:1px solid var(--line)}
 .cx-day .form-error{grid-column:1/-1;margin:0;font-size:12.5px}
-.cx-day input{min-height:40px;padding:6px 10px;font-size:14px}
-.cx-form.cx-form{gap:10px;padding:12px}
-.cx-form>p{margin:0}
-.cx-form textarea{min-height:0;padding:8px 12px;font-size:14px}
-.cx-form>button:last-of-type{min-height:42px;padding:6px 18px;font-size:14px}
 .cx-del{display:grid;place-items:center;width:36px;height:36px;margin:-8px -8px -8px 0;min-height:0;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
 @media(hover:hover){.cx-del:hover:not(:disabled){background:none;color:var(--danger-ink)}}
-.cx-add{justify-self:start}
-.status-card{background:var(--surface);border-radius:var(--radius);padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+.cx-foot{display:flex;align-items:center;justify-content:space-between;min-height:20px;margin:-2px 0;font-size:12.5px;color:var(--muted)}
+.cx-foot .cx-add{margin:-8px 0;padding:0 4px}
+.cx-foot span{margin-left:auto}.cx-foot:empty{display:none}
 .ref{font:12px/1.5 monospace;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:760px){
   table{display:block;overflow-x:auto}
