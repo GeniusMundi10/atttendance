@@ -305,13 +305,13 @@ function Portal() {
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
       </div>}
       {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total and the paid leave left. */}
-      {days.length>0&&<table className="lf-days"><thead><tr>{range.length>1&&<th scope="col">Date</th>}<th scope="col"><span className="type">Type</span></th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
+      {days.length>0&&<table className="lf-days"><thead><tr><th scope="col">Date</th><th scope="col"><span className="type">Type</span></th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
         <tbody>{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
-          return <tr key={d.date} className={type?'lv-'+type.toLowerCase():'off'}>{range.length>1&&<th scope="row">{dayOf(d.date)}</th>}
+          return <tr key={d.date} className={type?'lv-'+type.toLowerCase():'off'}><th scope="row">{dayOf(d.date)}</th>
             {d.state==='open'?<><td><span className="type"><i className={'wfh-dot '+portion}/>{type==='PAID'?'Paid':'Unpaid'}</span></td><td>{units(portion)}</td>
               <td><select aria-label={'Length on '+dayOf(d.date)} value={portion} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select></td></>
               :<td colSpan={3}>{OFF[d.state]}{d.name&&` · ${d.name}`}</td>}</tr>})}</tbody>
-        <tfoot><tr><td colSpan={range.length>1?4:3} aria-live="polite">{days.length>1&&<b>{split(days)} days</b>}
+        <tfoot><tr><td colSpan={4} aria-live="polite">{days.length>1&&<b>{split(days)} days</b>}
           Paid leave left: {months.map(m=>`${monthText(m)} ${left(m)}${after(m)===left(m)?'':` → ${after(m)}`}`).join(' · ')}</td></tr></tfoot></table>}
       <label>Reason<textarea required maxLength={forId?500:1000} rows={2} placeholder={forId?'Why you are applying for them':'e.g. Family function'} value={note} onChange={e=>setNote(e.target.value)}/></label>
       <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
