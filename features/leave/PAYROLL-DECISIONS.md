@@ -6,6 +6,7 @@
 1. **Late and short-hours deductions:** separate counters. Each allows three occasions a month; each later occasion is
    0.25 day absent. Example: 4 late and 4 short-hours days = 0.25 + 0.25 = 0.5 day. Approved corrections count as the
    corrected times. Late means check-in after 9:30 plus the shift's 10-minute grace.
+   A day with a half counted absent is not also late (changed 27 Dec 2026).
 2. **Full and half day:** 9 h full, 4.5 h half. A day with 4.5–9 h is present and counts as a short-hours day; under
    4.5 h is a half day (0.5 absent). A day with only one punch is absent until a correction is approved.
 3. **Short leave:** 8 hours a month, up to 2 hours at a time, to the minute, one a day (changed 26 Dec 2026 from half-hour steps up to 3 hours; older ones stay as they are); resets monthly, no carry

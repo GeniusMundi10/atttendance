@@ -49,6 +49,7 @@ const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
  * - half-day leave covers half; the other half needs 4.5 h of work, otherwise that half is absent;
  * - both punches: 4.5 h or more is present, and under 9 h is also a short-hours occasion; under 4.5 h is a half day;
  * - one punch only: missed punch, absent until a correction is approved; no punch: absent;
+ * - a day with a half counted absent is never late as well (owner's decision, 27 Dec 2026);
  * - late when check-in is after shift start + grace; short leave hours always add to worked time, and move the late cut-off only when the
  *   leave starts at or before shift start (or has no start time: older requests).
  * Holidays and weekly offs are never absent. Restricted holidays are working days unless an optional holiday is approved.
@@ -86,10 +87,10 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     if (half) {
       const leavePart = half.leaveType === 'UNPAID' ? 0.5 : 0
       const workedHalf = worked !== null && worked >= s.halfDayMinutes
-      return { ...day, status: half.leaveType === 'PAID' ? 'HALF_PAID_LEAVE' : 'HALF_UNPAID_LEAVE', absentDays: leavePart + (workedHalf ? 0 : 0.5) }
+      return { ...day, late: day.late && workedHalf, status: half.leaveType === 'PAID' ? 'HALF_PAID_LEAVE' : 'HALF_UNPAID_LEAVE', absentDays: leavePart + (workedHalf ? 0 : 0.5) }
     }
     if (worked === null) return { ...day, status: inAt || outAt ? 'MISSED_PUNCH' : 'ABSENT', absentDays: 1 }
-    if (worked < s.halfDayMinutes) return { ...day, status: 'HALF_DAY', absentDays: 0.5 }
+    if (worked < s.halfDayMinutes) return { ...day, status: 'HALF_DAY', late: false, absentDays: 0.5 }
     if (worked < s.requiredMinutes) return { ...day, status: 'SHORT_HOURS', shortHours: true }
     return day
   })

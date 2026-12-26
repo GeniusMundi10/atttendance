@@ -116,5 +116,5 @@ export function Report({ mine = false }: { mine?: boolean }) {
 }
 
 const DayRules = () => <div className="rec-folds"><Fold title="How days are counted">
-      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
+      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. A half absent day is not also counted as late. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
     </Fold></div>

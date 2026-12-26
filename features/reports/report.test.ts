@@ -33,6 +33,16 @@ test('short leave moves the late cut-off only when it starts at or before shift 
   assert.equal(run(null, '11:30').late, false)      // older request without a time: old behaviour
 })
 
+test('a half absent day is not late as well', () => {
+  const run = (inT: string, outT: string, leave: ApprovedLeave[] = []) => { const r = buildMonth('2026-06', '2026-06-22', schedule().slice(0, 1), [punch('2026-06-01', inT, outT)], leave, new Map([[SHIFT, 10]])); return [r.days[0]!.status, r.totals.lateCount, r.totals.totalAbsentDays] }
+  assert.deepEqual(run('14:00', '18:20'), ['HALF_DAY', 0, 0.5])  // first half missed
+  assert.deepEqual(run('10:30', '14:00'), ['HALF_DAY', 0, 0.5])  // late in, second half missed
+  assert.deepEqual(run('10:30', '19:30'), ['PRESENT', 1, 0])     // late, nothing absent
+  const half: ApprovedLeave[] = [{ workDate: '2026-06-01', leaveType: 'PAID', portion: 'SECOND_HALF', shortHours: null, shortStart: null }]
+  assert.deepEqual(run('10:30', '13:00', half), ['HALF_PAID_LEAVE', 0, 0.5])
+  assert.deepEqual(run('10:30', '15:00', half), ['HALF_PAID_LEAVE', 1, 0])
+})
+
 test('late and worked hours follow the person\'s own timings, not 9:30', () => {
   // Jitesh works 11:00 to 17:00: a 6 h day, 3 h for a half day. Grace stays the shift's 10 minutes.
   const own = (): ScheduleDay[] => schedule().map(d => ({ ...d, startTime: '11:00', requiredMinutes: 360, halfDayMinutes: 180 }))
