@@ -506,8 +506,18 @@ tr:last-child td{border-bottom:0}
 .lf-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .lf-two>label{min-width:0}
 .lf-dates{display:grid;gap:8px}
-.lf-two.more{grid-template-columns:repeat(2,minmax(0,1fr)) 28px;align-items:end;gap:8px}
-.lf-two.more .cx-del{width:32px;height:40px;margin:0 -4px 0 0}
+/* A date row: one big box, and "End date" beside it. Tapping that slides the box to half and brings To in at the same size. */
+.lf-date,.lf-date .pair{display:flex;align-items:end;gap:8px}
+.lf-date .pair,.lf-date .pair>label{flex:1 1 0;min-width:0}
+.lf-date .end{flex:0 0 94px;min-width:0;overflow:hidden;transition:flex-basis .26s ease}
+.lf-date .end.open{flex-basis:calc(50% - 4px);overflow:visible}
+.lf-date .end>button{display:flex;align-items:center;gap:6px;width:100%;min-height:40px;margin:0;padding:0 4px;white-space:nowrap}
+.lf-date .end>label{animation:lf-in .26s ease}
+.lf-date .cx-del{flex:none;width:28px;height:40px;margin:0;overflow:hidden;animation:lf-bin .26s ease}
+.lf-date input{width:100%;min-width:0;padding-inline:10px}
+@keyframes lf-in{from{opacity:0;transform:translateX(24px)}}
+@keyframes lf-bin{from{width:0;opacity:0}}
+@media(prefers-reduced-motion:reduce){.lf-date *{transition:none;animation:none}}
 .lf-dates .cx-add{min-height:36px;margin:0;padding:0 4px}
 .lf-two input{width:100%;min-width:0;padding-inline:10px}
 .leave-form :is(select,input[type=date],input[type=time]){min-height:40px;padding-block:6px;font-size:14px}

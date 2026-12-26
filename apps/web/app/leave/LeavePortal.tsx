@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: Apply for leave under the policy (paid, unpaid, short leave, optional holiday; full or half days) with a plain form: type, From, To,
+// PURPOSE: Apply for leave under the policy (paid, unpaid, short leave, optional holiday; full or half days) with a plain form: type, one date or more (each with an optional end date),
 // each day's length, reason. An Admin or reporting manager can pick someone else at the top (approved at once) and change that person's requests below.
 // "Add another date" puts separate dates or ranges in the same request. It also lists one's own requests, with cancelling day by day; LeaveRequests serves the reporting manager too (Admin Home, or "Team requests" here).
 // Each month's paid leave goes to the first days and the rest turn unpaid (autoType.ts). They arrive as one batch (one card, one decision);
@@ -18,6 +18,7 @@ import '../field/field.css'
 import { autoTypes, units, type DayType } from './autoType'
 
 type Balance={month:string,credit:number,available:number,reserved:number,used:number,shortHoursLeft:number,optionalHolidayLeft:number,optionalHolidayFrom:string|null}
+type Dates={id:number,from:string,to:string|null}
 type LeaveType='PAID'|'UNPAID'|'OPTIONAL'|'SHORT'
 type Portion='FULL'|'FIRST_HALF'|'SECOND_HALF'
 type Calendar={days:{date:string,state:'open'|'off'|'holiday'|'requested',taken?:'FIRST_HALF'|'SECOND_HALF',name?:string}[],paidLeft:Record<string,number>}
@@ -209,14 +210,9 @@ function Portal() {
   const forId=who&&who!==acting?.me.employeeId?who:'', forName=acting?.people.find(p=>p.employeeId===forId)?.displayName.split(' ')[0]??'them'
   // ?date=, ?type= and ?portion= come from History's Breakdown (absent day, short-hours day, half day).
   const [leaveType,setLeaveType]=useState<LeaveType>(()=>TYPES.find(t=>t===params.get('type'))??'PAID')
-  const [from,setFrom]=useState(()=>isDate(params.get('date')))
-  const [to,setTo]=useState('')
-  // Further dates or ranges of the same request (22 Dec and 26 Dec); a row left empty is ignored.
-  const [more,setMore]=useState<{from:string,to:string}[]>([])
-  const editMore=(i:number,change:{from?:string,to?:string})=>setMore(all=>all.map((s,j)=>j===i?{...s,...change}:s))
-  /** With two or more dates every row can go; without the first, the next one takes its place. */
-  const removeDate=(i:number)=>{if (i===0) {setFrom(more[0]!.from);setTo(more[0]!.to)} setMore(all=>all.filter((_,j)=>j!==Math.max(i-1,0)))}
-  const bin=(i:number)=><button type="button" className="cx-del" aria-label={`Remove date ${i+1}`} onClick={()=>removeDate(i)}><Icon name="trash" size={16}/></button>
+  // One row per date. `to` is null for a single date and a string once "End date" was tapped ('' until it is picked).
+  const [dates,setDates]=useState<Dates[]>(()=>[{id:0,from:isDate(params.get('date')),to:null}])
+  const from=dates[0]!.from, setDate=(i:number,change:Partial<Dates>)=>setDates(all=>all.map((d,j)=>j===i?{...d,...change}:d)), clearDates=()=>setDates([{id:0,from:'',to:null}])
   // Lengths chosen by hand; every other day is a full one.
   const [portions,setPortions]=useState<Record<string,Portion>>(()=>{const p=(['FIRST_HALF','SECOND_HALF'] as Portion[]).find(x=>x===params.get('portion'));return p&&isDate(params.get('date'))?{[params.get('date')!]:p}:{}})
   const [note,setNote]=useState('')
@@ -241,7 +237,7 @@ function Portal() {
     return ()=>controller.abort()
   },[token,reload,live,forId])
   const daily=leaveType==='PAID'||leaveType==='UNPAID'
-  const min=calendar?.days[0]?.date, max=calendar?.days.at(-1)?.date, spans=[{from,to},...(daily?more:[])].filter(s=>s.from)
+  const min=calendar?.days[0]?.date, max=calendar?.days.at(-1)?.date, spans=(daily?dates:dates.slice(0,1)).filter(s=>s.from)
   const range=daily&&from?(calendar?.days??[]).filter(d=>spans.some(s=>d.date>=s.from&&d.date<=(s.to||s.from))):[]
   // Days off and days already asked for are shown but not sent. A day with one half taken offers the other half only.
   const lengths=(d:Calendar['days'][number]):Portion[]=>d.taken?[d.taken==='FIRST_HALF'?'SECOND_HALF':'FIRST_HALF']:['FULL','FIRST_HALF','SECOND_HALF']
@@ -254,7 +250,7 @@ function Portal() {
   // Short leave: length is To - From, to the minute.
   const minutes=shortStart&&shortEnd?toMinutes(shortEnd)-toMinutes(shortStart):0, hoursLeft=balance?.shortHoursLeft??0
   const optionalFrom=!forId&&balance?.optionalHolidayFrom&&balance.optionalHolidayFrom>ist(0)?balance.optionalHolidayFrom:''
-  const outside=(d:string)=>!!d&&!!min&&!!max&&(d<min||d>max)
+  const outside=(d:string|null)=>!!d&&!!min&&!!max&&(d<min||d>max)
   const problem=spans.some(s=>outside(s.from)||(daily&&outside(s.to)))?`Pick dates from ${dayOf(min!)} to ${dayOf(max!)}.`
     :leaveType==='SHORT'?!shortStart||!shortEnd?'':minutes<=0?'To must be after From.':minutes>120?'Short leave is 2 hours at most.':from.slice(0,7)===ist(0).slice(0,7)&&minutes>Math.round(hoursLeft*60)?`Only ${hoursText(hoursLeft)} of short leave left this month.`:''
     :!daily||!from||!calendar?'':spans.some(s=>s.to&&s.to<s.from)?'To must be on or after From.':days.length>31?'At most 31 days in one request.':!days.length?range.length>1?'All of those days are off or already requested.':`${dayOf(from)}: ${OFF[range[0]?.state as keyof typeof OFF]?.toLowerCase()??'not available'}${range[0]?.name?` (${range[0].name})`:''}. Pick another day.`
@@ -276,7 +272,7 @@ function Portal() {
         if (!put.ok) throw Error('upload_failed')
         await call('/api/leave/requests/'+created.id+'/attachment/confirm',token,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
       } catch { upFailed=true }
-      setFrom('');setTo('');setMore([]);setPortions({});setShortStart('');setShortEnd('');setNote('');setFile(null);form.reset()
+      clearDates();setPortions({});setShortStart('');setShortEnd('');setNote('');setFile(null);form.reset()
       toast(upFailed?'Leave saved, but the attachment could not be uploaded.':forId?`Leave approved for ${forName}.`:'Request submitted for approval.');setMessage('');setReload(x=>x+1)
     } catch(e) {setMessage(e instanceof Error?e.message:'service_unavailable')} finally {setBusy(false)}
   }
@@ -285,25 +281,25 @@ function Portal() {
     <h1>Leave</h1>
     <form onSubmit={apply} className="card leave-form">
       {!!acting?.people.length&&<PersonPicker label="Employee" people={[acting.me,...acting.people]} me={acting.me.employeeId} value={who||acting.me.employeeId} disabled={busy}
-        onPick={id=>{setWho(id);setFrom('');setTo('');setMore([]);setPortions({});setMessage('')}}/>}
+        onPick={id=>{setWho(id);clearDates();setPortions({});setMessage('')}}/>}
       {forId&&<p className="muted small">Approved straight away. Your name and reason are recorded.</p>}
-      <label>Leave type<select value={daily?next:leaveType} onChange={e=>{setLeaveType(e.target.value as LeaveType);setTo('');setMore([])}}>
+      <label>Leave type<select value={daily?next:leaveType} onChange={e=>{setLeaveType(e.target.value as LeaveType);setDates([{id:0,from,to:null}])}}>
         <option value="PAID" disabled={next!=='PAID'}>Paid leave{next==='PAID'?'':` (used in ${monthText(month)})`}</option>
         <option value="UNPAID" disabled={next!=='UNPAID'}>Leave without pay{next==='UNPAID'?'':' (after paid leave)'}</option>
         <option value="SHORT">Short leave (up to 2 hours)</option>
         <option value="OPTIONAL" disabled={(balance?.optionalHolidayLeft??1)<1||!!optionalFrom}>Optional holiday{balance&&balance.optionalHolidayLeft<1?' (used this year)':optionalFrom?` (from ${dayOf(optionalFrom)})`:''}</option>
       </select></label>
-      {daily?<div className="lf-dates"><div className={'lf-two'+(more.length?' more':'')}>
-        <label>From<input type="date" required min={min} max={max} value={from} onChange={e=>{setFrom(e.target.value);if (to&&to<e.target.value) setTo('')}}/></label>
-        <label>To (optional)<input type="date" min={from||min} max={max} value={to} onChange={e=>setTo(e.target.value)}/></label>
-        {more.length>0&&bin(0)}
-      </div>
-        {more.map((s,i)=><div key={i} className="lf-two more">
-          <input type="date" aria-label={`From, date ${i+2}`} min={min} max={max} value={s.from} onChange={e=>editMore(i,{from:e.target.value,...(s.to&&s.to<e.target.value?{to:''}:{})})}/>
-          <input type="date" aria-label={`To (optional), date ${i+2}`} min={s.from||min} max={max} value={s.to} onChange={e=>editMore(i,{to:e.target.value})}/>
-          {bin(i+1)}</div>)}
-        {from&&more.every(s=>s.from)&&<button type="button" className="hide cx-add" onClick={()=>setMore(all=>[...all,{from:'',to:''}])}><Icon name="plus" size={14}/> Add another date</button>}
-      </div>:<label>Date<input type="date" required min={min} max={max} value={from} onChange={e=>setFrom(e.target.value)}/></label>}
+      {daily?<div className="lf-dates">
+        {dates.map((d,i)=>{const open=d.to!==null, nth=i?`, date ${i+1}`:''
+          return <div key={d.id} className="lf-date"><div className="pair">
+            <label>{!i&&(open?'From':'Date')}<input type="date" required={!i} aria-label={(open?'From':'Date')+nth} min={min} max={max} value={d.from} onChange={e=>setDate(i,{from:e.target.value,...(d.to&&d.to<e.target.value?{to:''}:{})})}/></label>
+            <div className={'end'+(open?' open':'')}>{open
+              ?<label>{!i&&'To'}<input type="date" autoFocus aria-label={'To'+nth} min={d.from||min} max={max} value={d.to!} onChange={e=>setDate(i,{to:e.target.value})}/></label>
+              :<button type="button" className="hide" aria-label={'Add an end date'+nth} onClick={()=>setDate(i,{to:''})}><Icon name="plus" size={14}/> End date</button>}</div></div>
+            {/* The bin takes the whole row; a row on its own only loses its end date. */}
+            {(dates.length>1||open)&&<button type="button" className="cx-del" aria-label={dates.length>1?`Remove date ${i+1}`:'Remove the end date'} onClick={()=>dates.length>1?setDates(all=>all.filter((_,j)=>j!==i)):setDate(i,{to:null})}><Icon name="trash" size={16}/></button>}</div>})}
+        {dates.every(d=>d.from)&&<button type="button" className="hide cx-add" onClick={()=>setDates(all=>[...all,{id:all.at(-1)!.id+1,from:'',to:null}])}><Icon name="plus" size={14}/> Add another date</button>}
+      </div>:<label>Date<input type="date" required min={min} max={max} value={from} onChange={e=>setDate(0,{from:e.target.value})}/></label>}
       {leaveType==='SHORT'&&<div className="lf-two">
         <label>From time<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
