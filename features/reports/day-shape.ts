@@ -1,5 +1,6 @@
-// PURPOSE: How one day of the month report is drawn in History: plain words, coloured parts of a bar (a full bar is a full day), and what can fix it.
-import type { ReportDay } from '../../../../features/reports/report.ts'
+// PURPOSE: How a day of the month report is drawn in History and the Monthly report: plain words, coloured parts of a bar (a full bar is a full day),
+// what can fix it, and a whole month as a strip. Also runs in the browser, so it imports types only.
+import type { ReportDay } from './report.ts'
 
 /** A coloured part of the bar, in percent of the shift. What no part covers is time missing. */
 export type Part = { kind: 'work' | 'paid' | 'unpaid' | 'wait', from: number, to: number }
@@ -62,7 +63,7 @@ export function dayShape(d: ReportDay, now = 0): Shape {
     case 'HALF_DAY': {
       const half = missedHalf(d), size = Math.min(50, pct(d.workedMinutes ?? 0))
       return done({ label: HALF_LEAVE[half] + ' absent', bad: true, worked: 0.5, absent: 0.5,
-        why: half === 'FIRST_HALF' ? `You came in at ${say(inAt!)}, so half a day counts as absent.` : `You left at ${say(outAt!)}, so half a day counts as absent.`,
+        why: half === 'FIRST_HALF' ? `Came in at ${say(inAt!)}, so half a day counts as absent.` : `Left at ${say(outAt!)}, so half a day counts as absent.`,
         parts: [half === 'FIRST_HALF' ? { kind: 'work', from: 100 - size, to: 100 } : { kind: 'work', from: 0, to: size }] })
     }
     case 'PRESENT': case 'SHORT_HOURS': {
@@ -77,6 +78,21 @@ export function dayShape(d: ReportDay, now = 0): Shape {
     }
   }
   return none
+}
+
+/** One column of the month strip: percent worked, on paid leave, on unpaid leave. All zero is an absent day; null is a day off or not reached. */
+export type Column = [number, number, number] | null
+export type MonthMarks = { strip: Column[], worked: number, leave: number, absent: number }
+export function monthMarks(days: ReportDay[], today: string, now = 0): MonthMarks {
+  const out: MonthMarks = { strip: [], worked: 0, leave: 0, absent: 0 }
+  for (const d of days) {
+    const s = d.date <= today ? dayShape(d, now) : null
+    const size = (kind: Part['kind']) => Math.round((s?.parts ?? []).reduce((n, p) => p.kind === kind ? n + p.to - p.from : n, 0))
+    const paid = size('paid'), unpaid = size('unpaid'), work = Math.min(size('work'), 100 - paid - unpaid)
+    out.strip.push(!s || !s.label || (d.status === 'TODAY' && !work) ? null : s.absent === 1 ? [0, 0, 0] : [work, paid, unpaid])
+    if (s) { out.worked += s.worked; out.leave += s.leave; out.absent += s.absent }
+  }
+  return out
 }
 
 /** With no leave the app only knows the times: in after noon means the first half was missed, otherwise the second. */

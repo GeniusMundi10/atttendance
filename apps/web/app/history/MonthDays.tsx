@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: The History tab's month: a dark summary (days worked, one column a day), what needs fixing, the days by week as bars
+// PURPOSE: One person's month, for History (`mine`) and the Monthly report (payable days up front, nothing to fix): a dark summary (one column a day), what needs fixing, the days by week as bars
 // (a full bar is a full day), and a sheet for a tapped day with its one fix. The drawing rules are in dayShape.ts.
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
@@ -7,7 +7,7 @@ import { Icon } from '../AppShell'
 import { timeText } from '../dates'
 import { FieldIcon, markText, monthEnd, useFieldMarks } from '../field/marks'
 import type { MonthReport, ReportDay } from '../../../../features/reports/report.ts'
-import { dayFix, dayShape, span, type Part } from './dayShape'
+import { dayFix, dayShape, monthMarks, span, type Column, type Part } from '../../../../features/reports/day-shape.ts'
 import './history.css'
 
 const at = (date: string) => new Date(date + 'T00:00:00Z')
@@ -24,7 +24,12 @@ const TRAIL = { PENDING: 'Correction waiting for approval', APPROVED: 'Corrected
 const Bar = ({ parts, plain }: { parts: Part[], plain?: boolean }) => <span className={'hd-bar' + (plain ? ' plain' : '')} aria-hidden="true">
   {parts.map((p, i) => <i key={i} className={p.kind} style={{ left: p.from + '%', width: p.to - p.from + '%' }} />)}</span>
 
-export function MonthDays({ card }: { card: MonthReport }) {
+/** A month at a glance: one column a day, a dot when absent, a stub on days off. */
+export const Strip = ({ columns, label }: { columns: Column[], label?: string }) => <span className="hd-month" {...label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true }}>
+  {columns.map((c, i) => <span key={i}>{!c ? <i className="none" /> : !c.some(Boolean) ? <i className="dot" />
+    : c.map((h, k) => h > 0 && <i key={k} className={(['work', 'paid', 'unpaid'] as const)[k]} style={{ height: h + '%' }} />)}</span>)}</span>
+
+export function MonthDays({ card, mine }: { card: MonthReport, mine: boolean }) {
   const field = useFieldMarks(card.month + '-01', monthEnd(card.month))
   const kinds = field.marks[card.employeeId] ?? {}, halves = field.halves[card.employeeId] ?? {}
   const now = new Date(Date.now() + 330 * 60000), today = now.toISOString().slice(0, 10), minutes = now.getUTCHours() * 60 + now.getUTCMinutes()
@@ -37,14 +42,13 @@ export function MonthDays({ card }: { card: MonthReport }) {
   const days = card.days.filter(d => d.date <= today && d.status !== 'NOT_JOINED').reverse().map(d => {
     const shape = dayShape(d, minutes), trail = card.corrections.filter(c => c.date === d.date), waiting = d.leaves.some(l => l.pending) || trail.some(c => c.status === 'PENDING')
     // Nothing to do on a day still running, one worked from home or in the field, or one already waiting for an answer.
-    const fix = d.date < today && !kinds[d.date] && !waiting && !OFF[d.status] ? dayFix(d, { leaveFrom, shortUsed }) : null
+    const fix = mine && d.date < today && !kinds[d.date] && !waiting && !OFF[d.status] ? dayFix(d, { leaveFrom, shortUsed }) : null
     return { d, shape, trail, waiting, fix }
   })
   type Day = typeof days[number]
-  const sum = (k: 'worked' | 'leave' | 'absent') => days.reduce((n, x) => n + x.shape[k], 0)
+  const marks = monthMarks(card.days, today, minutes)
   const toFix = days.filter(x => x.fix?.main), shown = days.find(x => x.d.date === open)
   const weeks = [...new Set(days.map(x => monday(x.d.date)))].map(start => ({ start, days: days.filter(x => monday(x.d.date) === start) }))
-  const worked = sum('worked'), leave = sum('leave'), absent = sum('absent')
 
   const row = ({ d, shape, waiting }: Day) => {
     const off = OFF[d.status]
@@ -60,16 +64,9 @@ export function MonthDays({ card }: { card: MonthReport }) {
 
   return <div className="hd">
     <div className="hd-top">
-      <p><b>{num(worked)}</b> {worked === 1 ? 'day' : 'days'} worked</p>
-      <div className="hd-month" role="img" aria-label={`${num(worked)} days worked, ${num(leave)} on leave, ${num(absent)} absent`}>
-        {card.days.map(d => { const s = dayShape(d, minutes), past = d.date <= today
-          const size = (kind: Part['kind']) => s.parts.filter(p => p.kind === kind).reduce((n, p) => n + p.to - p.from, 0)
-          const paid = size('paid'), unpaid = size('unpaid'), work = Math.min(size('work'), 100 - paid - unpaid)
-          return <span key={d.date}>{!past || (OFF[d.status] ?? d.status === 'NOT_JOINED') ? <i className="none" />
-            : s.absent === 1 ? <i className="dot" />
-            : ([['work', work], ['paid', paid], ['unpaid', unpaid]] as const).map(([k, h]) => h > 0 && <i key={k} className={k} style={{ height: h + '%' }} />)}</span> })}
-      </div>
-      <p className="hd-key"><span><i className="paid" />{num(leave)} leave</span><span><i className="dot" />{num(absent)} absent</span></p>
+      {mine ? <p><b>{num(marks.worked)}</b> {marks.worked === 1 ? 'day' : 'days'} worked</p> : <p><b>{num(t.payableDays)}</b> payable {t.payableDays === 1 ? 'day' : 'days'} of {t.calendarDays}</p>}
+      <Strip columns={marks.strip} label={`${num(marks.worked)} days worked, ${num(marks.leave)} on leave, ${num(marks.absent)} absent`} />
+      <p className="hd-key">{!mine && <span><i className="work" />{num(marks.worked)} worked</span>}<span><i className="paid" />{num(marks.leave)} leave</span><span><i className="dot" />{num(marks.absent)} absent</span></p>
     </div>
     {toFix.length > 0 && <button type="button" className="hd-fix" aria-pressed={fixing} onClick={() => setFixing(!fixing)}>
       <span>{toFix.length} {toFix.length === 1 ? 'day needs' : 'days need'} fixing</span><span>{fixing ? 'Show all days' : 'Fix'}{!fixing && <Icon name="chevron" size={14} />}</span></button>}
@@ -79,7 +76,7 @@ export function MonthDays({ card }: { card: MonthReport }) {
           <summary><span>{w.start === monday(today) ? 'This week' : first === last ? dayMonth.format(at(first)) : `${first.slice(0, 7) === last.slice(0, 7) ? Number(first.slice(8)) : dayMonth.format(at(first))} to ${dayMonth.format(at(last))}`}</span>
             {n > 0 && <small>{n} to fix</small>}<Icon name="chevron" size={16} /></summary>
           <ul className="hd-list">{w.days.map(row)}</ul></details> })}
-    <p className="hd-pay"><span>Payable days</span><b>{num(t.payableDays)} of {t.calendarDays}</b></p>
+    {mine && <p className="hd-pay"><span>Payable days</span><b>{num(t.payableDays)} of {t.calendarDays}</b></p>}
     {t.lateDeduction > 0 && <p className="hd-pay"><span>Cut for {t.lateCount} late days (3 are free)</span><b>{num(t.lateDeduction)} day</b></p>}
     {t.shortHoursDeduction > 0 && <p className="hd-pay"><span>Cut for {t.shortHoursDays} short days (3 are free)</span><b>{num(t.shortHoursDeduction)} day</b></p>}
     {shown && <Sheet key={shown.d.date} day={shown} where={kinds[shown.d.date] && markText(kinds[shown.d.date]!, halves[shown.d.date])} onClose={() => setOpen(null)} />}

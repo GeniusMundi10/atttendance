@@ -1,7 +1,7 @@
 // PURPOSE: Check how History draws each kind of day (words, bar, shares) and which fix it offers.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dayFix, dayShape } from '../apps/web/app/history/dayShape.ts'
+import { dayFix, dayShape, monthMarks } from '../features/reports/day-shape.ts'
 import { buildMonth, type ApprovedLeave } from '../features/reports/report.ts'
 
 const at = (hhmm: string) => new Date(`2026-06-01T${hhmm}:00+05:30`).toISOString()
@@ -60,4 +60,9 @@ test('the button covers the gap with short leave, or offers a half day when it c
   // What the button files really clears the day under the report's own rules.
   assert.equal(day('10:45', '18:30', [{ leaveType: 'SHORT', shortHours: 1.25, shortStart: '09:30' }]).late, false)
   assert.equal(day('09:30', '17:15', [{ leaveType: 'SHORT', shortHours: 1.25, shortStart: '17:15' }]).status, 'PRESENT')
+})
+
+test('a month strip marks work, leave, absence and days off, and adds up the shares', () => {
+  const days = [day('09:30', '18:30'), day(null, null), day('14:00', '18:35', [{ portion: 'FIRST_HALF' }]), day('09:30', '13:10'), { ...day(null, null), status: 'WEEKLY_OFF' as const }, { ...day(null, null, [{}]), date: '2026-06-09' }]
+  assert.deepEqual(monthMarks(days, '2026-06-08'), { strip: [[100, 0, 0], [0, 0, 0], [50, 50, 0], [41, 0, 0], null, null], worked: 2, leave: 0.5, absent: 1.5 })
 })

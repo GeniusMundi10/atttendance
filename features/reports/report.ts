@@ -4,6 +4,7 @@ import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, resolve
 import type { Actor, QueryClient } from '../access/access.ts'
 import { listEffectiveDaysByEmployee, type EffectiveDay } from '../corrections/corrections.ts'
 import { scheduleDays, type ScheduleDay } from '../schedule/schedule.ts'
+import { monthMarks, type MonthMarks } from './day-shape.ts'
 import { HttpError } from '../../platform/http.ts'
 
 /** Occasions a month that carry no deduction, and the absent fraction for each one after that (policy). */
@@ -33,6 +34,8 @@ export type CorrectionTrail = {
   proposedIn: string | null, proposedOut: string | null, reason: string, filedAt: string,
   decidedBy: string | null, decisionNote: string | null, decidedAt: string | null
 }
+/** One person on the team list: totals, corrections and the month as a strip instead of every day. */
+export type TeamMonth = Omit<MonthReport, 'days'> & MonthMarks
 export type MonthReport = { employeeId: string, employeeCode: string, displayName: string, month: string, days: ReportDay[], totals: ReportTotals, corrections: CorrectionTrail[] }
 
 const dayLeave = (l: ApprovedLeave, pending: boolean): DayLeave => ({ type: l.leaveType, portion: l.portion, hours: l.shortHours, start: l.shortStart, pending })
@@ -165,11 +168,12 @@ export async function readMonthReport(client: QueryClient, actor: Actor, input: 
   return report
 }
 
-/** Everyone the caller may read (HR/Admin: all active staff; managers: their reports), totals only, for the team table and export. */
-export async function readTeamMonth(client: QueryClient, actor: Actor, input: { month: unknown }): Promise<Omit<MonthReport, 'days'>[]> {
+/** Everyone the caller may read (HR/Admin: all active staff; managers: their reports), totals and the month strip, for the team list and export. */
+export async function readTeamMonth(client: QueryClient, actor: Actor, input: { month: unknown }): Promise<TeamMonth[]> {
   const month = monthOf(input.month)
   const me = await resolveAuthenticatedSubject(client, actor)
   if (me.employeeId !== actor.employeeId) throw new AccessDeniedError()
+  const now = new Date(Date.now() + 330 * 60000) // Indian time
   const readable = (await listReadableEmployees(client, actor, { limit: TEAM_LIMIT })).map(r => r.employeeId)
-  return (await monthReports(client, await people(client, readable), month)).map(({ days: _days, ...rest }) => rest)
+  return (await monthReports(client, await people(client, readable), month)).map(({ days, ...rest }) => ({ ...rest, ...monthMarks(days, now.toISOString().slice(0, 10), now.getUTCHours() * 60 + now.getUTCMinutes()) }))
 }

@@ -1,4 +1,4 @@
-/* PURPOSE: Monthly report layout: month stepper, payable-days headline, four key totals, the days table, the team list. */
+/* PURPOSE: Monthly report frame: month stepper, download, the team list with a month strip each, the news strip. One person's month is history.css. */
 .rp-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
 .rp-month{display:flex;align-items:center;gap:4px}
 .rp-month strong{min-width:150px;text-align:center;font-size:16px}
@@ -6,54 +6,8 @@
 .rp-month button:first-child svg{transform:rotate(180deg)}
 .rp-month button:disabled{color:var(--line);cursor:default}
 @media(hover:hover){.rp-month button:hover:not(:disabled){background:var(--hover);border-color:var(--line)}}
-.rp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
-.rp-head h2{margin:0}
-.rp-head .who{display:grid}.rp-head .who b{font-size:16px}.rp-head .who small{font-size:12px}
 .rp-dl{display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--orange)}
 @media(hover:hover){.rp-dl:hover:not(:disabled){background:var(--orange-soft);border-color:var(--line)}}
-.rp-hero{display:flex;align-items:baseline;gap:8px;margin:10px 0 4px}
-.rp-hero b{font-size:44px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.rp-hero span{color:var(--muted);font-size:15px}
-/* The four key totals in one strip, split by thin lines, not four separate tiles. */
-.rp-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:12px 0;border:1px solid var(--line);background:var(--surface)}
-.rp-stats div{display:grid;justify-items:center;gap:1px;padding:8px 4px}
-.rp-stats div+div{border-left:1px solid var(--line)}
-.rp-stats dd{margin:0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
-.rp-stats dt{font-size:11.5px;color:var(--muted)}
-.rp-stats .bad{color:var(--danger-ink)}.rp-stats .warn{color:var(--orange)}
-/* The days: the Leave page's table (.lf-days), with times instead of types. */
-.rp-days.rp-days thead th:nth-child(1){width:24%}
-.rp-days.rp-days thead th:nth-child(n+2){width:23%}
-.rp-days td{font-variant-numeric:tabular-nums}
-.rp-days td.bad{color:var(--danger-ink)}
-.rp-days .note td{position:relative;top:-5px;height:auto;padding-bottom:3px;vertical-align:top;font-size:12px;line-height:1.35;white-space:normal}
-.rp-all{margin:0}
-.rp-team{list-style:none;margin:0;padding:0}
-.rp-team li+li{border-top:1px solid var(--line)}
-.rp-team a{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;color:var(--ink);text-decoration:none}
-.rp-team .who{flex:1;display:grid;min-width:0}
-.rp-team .who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rp-team .who small{color:var(--muted);font-size:12.5px}
-.rp-team .warn{color:var(--orange);font-weight:600}
-.rp-pay{display:grid;justify-items:end}
-.rp-pay b{font-size:20px;line-height:1.1;font-variant-numeric:tabular-nums}
-.rp-pay small{font-size:11px;color:var(--muted)}
-.rp-team a>svg{flex:none;color:var(--muted)}
-/* Breakdown: square-cornered rows; each opens to the days behind its number. */
-.rp-bd{margin-top:14px}
-.rp-bd h3{margin:0 0 6px;font-size:13px;font-weight:700}
-.rp-bd details{border:1px solid var(--line);border-top:0;background:var(--surface)}
-.rp-bd details:first-of-type{border-top:1px solid var(--line)}
-.rp-bd summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 12px;cursor:pointer;list-style:none}
-.rp-bd summary::-webkit-details-marker{display:none}
-.rp-bd summary span{flex:1;display:grid;color:var(--muted);font-weight:600;font-size:14px}
-.rp-bd summary small{font-size:11.5px;font-weight:500}
-.rp-bd summary b{font-variant-numeric:tabular-nums}
-.rp-bd summary svg{flex:none;color:var(--muted);transition:transform .15s}
-.rp-bd details[open] summary svg{transform:rotate(90deg)}
-.rp-dates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0;padding:0 12px 12px}
-.rp-dates>*{justify-content:center;min-width:0;padding:0 4px;white-space:nowrap}
-.rp-dates span{display:inline-flex;align-items:center;min-height:32px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:12.5px;font-weight:600}
 /* News strip: a thin line under the title whose text runs right to left without end (two copies for a seamless loop). */
 .rp-news{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 10px;overflow:hidden;border:1px solid var(--line);background:var(--surface);font-size:12.5px}
 .rp-news>b{flex:none;padding:1px 6px;background:var(--orange);color:var(--surface);font-size:11px;letter-spacing:.02em;text-transform:uppercase}
@@ -61,15 +15,18 @@
 .rp-news>span>span{flex:none;padding-right:48px;white-space:nowrap;color:var(--ink);animation:rp-news 28s linear infinite}
 @keyframes rp-news{to{transform:translateX(-100%)}}
 @media(prefers-reduced-motion:reduce){.rp-news>span>span{animation:none;white-space:normal}.rp-news>span>span+span{display:none}}
-/* Corrections trail: one entry per date, kiosk times → corrected times, reason and who decided. */
-.rp-trail ul{list-style:none;margin:0;padding:0 12px 6px}
-.rp-trail li{display:grid;gap:3px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
-.rp-trail li p{margin:0}
-.rp-trail li p:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.rp-trail em{font-style:normal;font-size:12px;font-weight:700}
-.rp-trail em.approved{color:#14552f}.rp-trail em.pending{color:var(--orange)}.rp-trail em.rejected{color:var(--danger-ink)}
-.rp-change{font-variant-numeric:tabular-nums}
-.rp-trail .muted{font-size:12px}
-/* Rounded like the app's accordions: first and last rows round the ends. */
-.rp-bd details:first-of-type{border-top-left-radius:14px;border-top-right-radius:14px}
-.rp-bd details:last-of-type{border-bottom-left-radius:14px;border-bottom-right-radius:14px}
+/* The team: name and payable days, the month as a strip, then what it adds up to. */
+.hd.rp-team{--miss:#e8694a;margin-top:8px}
+.rp-team a{display:block;padding:12px 0;color:var(--ink);font-weight:400}
+.rp-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14px}
+.rp-row>b{overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.rp-row>span{flex:none;color:var(--muted);font-size:12px}
+.rp-row span b{color:var(--ink);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.rp-team .hd-month{height:22px;margin:8px 0 6px}
+.rp-team .hd-month .dot{height:5px;max-width:5px}
+.rp-team small{color:var(--muted);font-size:12px}
+/* One person: back to everyone, name and code. */
+.rp-who{display:flex;align-items:center;gap:4px;margin-bottom:12px;font-size:22px}
+.rp-who a{display:grid;place-items:center;width:44px;height:44px;margin-left:-14px;color:var(--ink)}
+.rp-who svg{transform:rotate(180deg)}
+.rp-who small{display:block;font-size:12px;font-weight:400;letter-spacing:normal}

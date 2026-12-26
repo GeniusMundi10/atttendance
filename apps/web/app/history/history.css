@@ -1,12 +1,12 @@
-/* PURPOSE: History tab: dark month summary, the fix card, days by week as bars, and the bottom sheet for one day. */
+/* PURPOSE: History and the Monthly report: dark month summary, the fix card, days by week as bars, and the bottom sheet for one day. */
 .hd{--work:var(--green);--paid:var(--lv-paid);--unpaid:color-mix(in srgb,var(--lv-unpaid) 42%,var(--surface));--miss:#ffdcd1;margin-top:8px}
 .hd p{margin:0}
 .hd-top{padding:16px;border-radius:20px;background:var(--ink);color:var(--surface);--work:#3cc796;--paid:#8fa3ff;--unpaid:#9a928b;--miss:#ff8a6b}
 .hd-top b{margin-right:4px;font-size:40px;font-weight:600;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .hd-month{display:flex;gap:2px;height:44px;margin:14px 0 12px}
-.hd-month span{display:flex;flex:1;flex-direction:column-reverse;gap:1px;align-items:center;min-width:0}
+.hd-month>span{display:flex;flex:1;flex-direction:column-reverse;gap:1px;align-items:center;min-width:0}
 .hd-month i{flex:0 1 auto;width:100%;max-width:9px;border-radius:3px}
-.hd-month .none{height:3px;opacity:.25;background:var(--surface)}
+.hd-month .none{height:3px;opacity:.25;background:currentColor}
 .hd-month .dot{height:7px;max-width:7px;border-radius:50%}
 .hd .work{background:var(--work)}
 .hd .paid{background:var(--paid)}
@@ -41,6 +41,7 @@
 .hd-line>span:last-child{margin-left:auto;white-space:nowrap}
 .hd-line svg{flex:none;color:var(--muted)}
 .hd-line.small{justify-content:space-between;color:var(--muted);font-size:12px}
+.hd-line>:empty{display:none}
 .hd-line em{color:var(--lv-paid);font-style:normal;font-weight:600}
 .hd .bad{color:var(--danger-ink)}
 /* The bar: its own colour is the time missing; the parts are what is covered. */
