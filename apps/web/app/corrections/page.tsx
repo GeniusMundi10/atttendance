@@ -119,7 +119,7 @@ function Corrections() {
   const used=(m:string)=>new Set(owned.filter(d=>d.status!=='REJECTED'&&d.date.startsWith(m)).map(d=>d.date)).size
   const monthOf=(d:Draft)=>(d.date||istMonth()).slice(0,7), here=(m:string)=>drafts.filter(d=>monthOf(d)===m).length
   const months=[...new Set(drafts.map(monthOf))], capped=!forId&&limit!==null
-  const over=capped?months.find(m=>used(m)+here(m)>limit):undefined, full=capped&&months.some(m=>used(m)+here(m)>=limit)
+  const over=capped?months.find(m=>used(m)+here(m)>limit):undefined
   const twice=new Set(drafts.map(d=>d.date)).size!==drafts.length
   const issue=(d:Draft)=>!forId&&owned.some(o=>o.date===d.date&&o.status!=='REJECTED')?errors.correction_date_unavailable!:wrong(d)
   const ready=!over&&!twice&&!!reason.trim()&&drafts.every(d=>!!d.date&&(newIn(d)||newOut(d))&&!issue(d))
@@ -138,8 +138,7 @@ function Corrections() {
           {issue(day)&&<p className="form-error" role="status">{issue(day)}</p>}
         </div>)}
       </div>
-      <div className="cx-foot">{drafts.every(d=>d.date)&&<button type="button" className="hide cx-add" disabled={drafts.length>=31||full} onClick={()=>setDrafts(current=>[...current,empty()])}><Icon name="plus" size={14}/> Add another date</button>}
-        {capped&&<span>{months.map(m=>`${used(m)} of ${limit} used in ${monthText(m)}`).join(' · ')}</span>}</div>
+      {drafts.every(d=>d.date)&&<button type="button" className="hide cx-add" disabled={drafts.length>=31} onClick={()=>setDrafts(current=>[...current,empty()])}><Icon name="plus" size={14}/> Add another date</button>}
       <label>Reason<textarea ref={reasonRef} required maxLength={1000} rows={2} placeholder="e.g. Forgot to check out" value={reason} onChange={event=>setReason(event.target.value)}/></label>
       {(over||twice)&&!drafts.some(issue)&&<p className="form-error" role="status">{over?`No corrections left in ${monthText(over)}. Ask your manager to correct this date.`:'The same date is there twice.'}</p>}
       <button disabled={busy||!ready}>Submit</button>

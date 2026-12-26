@@ -256,10 +256,6 @@ function Portal() {
     :!daily||!from||!calendar?'':spans.some(s=>s.to&&s.to<s.from)?'To must be on or after From.':days.length>31?'At most 31 days in one request.':!days.length?range.length>1?'All of those days are off or already requested.':`${dayOf(from)}: ${OFF[range[0]?.state as keyof typeof OFF]?.toLowerCase()??'not available'}${range[0]?.name?` (${range[0].name})`:''}. Pick another day.`
     // The one thing the split cannot settle: half a paid day is left and only full days are picked (the server refuses it too).
     :months.filter(m=>after(m)>0&&days.some(d=>d.date.startsWith(m)&&d.leaveType==='UNPAID')).map(m=>`Half a paid day is left in ${monthText(m)}. Make one of the days a half day to use it first.`)[0]??''
-  // What is left, under the dates. Once days are picked their table says it instead.
-  const asking=!problem&&minutes>0?minutes/60:0
-  const remaining=!calendar||!balance?'':daily?days.length?'':`${left(month)} paid ${left(month)===1?'day':'days'} left in ${monthText(month)}`
-    :leaveType!=='SHORT'?'':[asking&&hoursText(asking),month===ist(0).slice(0,7)&&hoursText(hoursLeft-asking)+' left this month'].filter(Boolean).join(' · ')
   const ready=!!from&&!problem&&!!note.trim()&&!!calendar&&(leaveType!=='SHORT'||minutes>0)
   async function apply(event:FormEvent) {
     event.preventDefault()
@@ -307,17 +303,15 @@ function Portal() {
         <label>From time<input type="time" required value={shortStart} onChange={e=>setShortStart(e.target.value)}/></label>
         <label>To time<input type="time" required value={shortEnd} onChange={e=>setShortEnd(e.target.value)}/></label>
       </div>}
-      <div className="cx-foot">{daily&&dates.every(d=>d.from)&&<button type="button" className="hide cx-add" onClick={()=>setDates(all=>[...all,{id:all.at(-1)!.id+1,from:'',to:null}])}><Icon name="plus" size={14}/> Add another date</button>}
-        {remaining&&<span>{remaining}</span>}</div>
-      {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total and the paid leave left. */}
+      {daily&&dates.every(d=>d.from)&&<button type="button" className="hide cx-add" onClick={()=>setDates(all=>[...all,{id:all.at(-1)!.id+1,from:'',to:null}])}><Icon name="plus" size={14}/> Add another date</button>}
+      {/* One table: each day's length (chosen here), what it is paid as and how much it uses, then the total. */}
       {days.length>0&&<table className="lf-days"><thead><tr><th scope="col">Date</th><th scope="col"><span className="type">Type</span></th><th scope="col">Days</th><th scope="col">Length</th></tr></thead>
         <tbody>{range.map(d=>{const type=types[d.date],portion=picks[d.date]!
           return <tr key={d.date} className={type?'lv-'+type.toLowerCase():'off'}><th scope="row">{dayOf(d.date)}</th>
             {d.state==='open'?<><td><span className="type"><i className={'wfh-dot '+portion}/>{type==='PAID'?'Paid':'Unpaid'}</span></td><td>{units(portion)}</td>
               <td><select aria-label={'Length on '+dayOf(d.date)} value={portion} onChange={e=>setPortions(p=>({...p,[d.date]:e.target.value as Portion}))}>{lengths(d).map(p=><option key={p} value={p}>{PORTIONS[p]}</option>)}</select></td></>
               :<td colSpan={3}>{OFF[d.state]}{d.name&&` · ${d.name}`}</td>}</tr>})}</tbody>
-        <tfoot><tr><td colSpan={4} aria-live="polite">{days.length>1&&<b>{split(days)} days</b>}
-          Paid leave left: {months.map(m=>`${monthText(m)} ${left(m)}${after(m)===left(m)?'':` → ${after(m)}`}`).join(' · ')}</td></tr></tfoot></table>}
+        {days.length>1&&<tfoot><tr><td colSpan={4} aria-live="polite"><b>{split(days)} days</b></td></tr></tfoot>}</table>}
       <label>Reason<textarea required maxLength={forId?500:1000} rows={2} placeholder={forId?'Why you are applying for them':'e.g. Family function'} value={note} onChange={e=>setNote(e.target.value)}/></label>
       <label className="attach"><Icon name="file" size={16}/>{file?file.name:'Attach a file (optional)'}<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>{const f=e.target.files?.[0]??null;if (f&&f.size>MAX_FILE) {setMessage('That file is over 5 MB. Choose a smaller PDF, JPG or PNG.');e.target.value='';setFile(null)} else setFile(f)}}/></label>
       {problem&&<p role="status" className="form-error">{problem}</p>}
