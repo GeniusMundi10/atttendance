@@ -175,7 +175,7 @@ export function Home({ brief = false }: { brief?: boolean }) {
         {punches === null ? <strong>Loading…</strong>
           : !last ? <><strong>Not checked in yet</strong><p>Look at the kiosk camera to check in.</p></>
           : onDuty ? <><strong className="duty-title">On Duty<span className="sr-only">, checked in at {clock.format(new Date(last.recordedAt))}</span></strong><p>Worked {duration(now - Date.parse((firstIn ?? last).recordedAt))} today</p></>
-          : <><strong><span className="check" aria-hidden="true" />Checked out at {clock.format(new Date(last.recordedAt))}</strong><p>Total worked today: {duration(Date.parse(last.recordedAt) - Date.parse((firstIn ?? last).recordedAt))}</p></>}
+          : <><strong><span className="check" aria-hidden="true" />Checked out at {clock.format(new Date(last.recordedAt))}</strong><p>{firstIn ? `Total worked today: ${duration(Date.parse(last.recordedAt) - Date.parse(firstIn.recordedAt))}` : 'No check-in today'}</p></>}
       </div>
     </div>}
     <TeamCard />

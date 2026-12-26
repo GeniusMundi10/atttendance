@@ -287,5 +287,9 @@ function effectiveDays(punches: Record<string, unknown>[], approved: Record<stri
     if (row.proposed_out_at) target.out = { recordedAt: new Date(row.proposed_out_at as string | Date).toISOString(),
       source: 'APPROVED_CORRECTION', correctionDayId: String(row.day_id) };
   }
+  // A check-out punched before the day's first check-in was a mistake: the day still needs its check-out.
+  for (const day of days.values()) {
+    if (day.in && day.out?.source === 'PUNCH' && day.out.recordedAt < day.in.recordedAt) day.out = null;
+  }
   return [...days.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, keep);
 }

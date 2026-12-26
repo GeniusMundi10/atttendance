@@ -60,6 +60,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
 import java.time.Instant
+import org.json.JSONObject
 
 internal class KioskActivity : ComponentActivity() {
     private val main = Handler(Looper.getMainLooper())
@@ -113,6 +114,15 @@ internal class KioskActivity : ComponentActivity() {
 
     private lateinit var status: TextView
     private lateinit var receiptBanner: TextView
+    private lateinit var receiptPill: LinearLayout
+    private lateinit var pillName: TextView
+    private lateinit var pillDetail: TextView
+    private lateinit var pillBig: TextView
+    private val hidePill = Runnable {
+        receiptPill.visibility = View.GONE
+        if (enrollmentUi == EnrollmentUi.IDLE) message("Select IN or OUT to begin.")
+    }
+    private val checkedInToday by lazy { CheckedInToday(applicationContext) }
     private lateinit var viewfinder: PreviewView
     private lateinit var actions: LinearLayout
     private lateinit var checkIn: Button
@@ -318,9 +328,9 @@ internal class KioskActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(175, 0, 0, 0), Color.TRANSPARENT))
-            setPadding(dp(24), dp(64), dp(24), dp(48))
+            setPadding(dp(16), dp(64), dp(16), dp(48))
         }
-        // Committed punch receipt: solid and large so it reads over any camera image.
+        // Notices: solid and large so they read over any camera image.
         receiptBanner = label(size = 18f, color = Color.WHITE, bold = true).apply {
             background = rounded(Palette.green, dp(16).toFloat())
             setPadding(dp(18), dp(12), dp(18), dp(12))
@@ -328,6 +338,8 @@ internal class KioskActivity : ComponentActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
         }
         cameraCaption.add(receiptBanner)
+        receiptPill = receiptPill()
+        cameraCaption.add(receiptPill)
         cameraTitle = label("Position your face in the frame", 24f, Color.WHITE, bold = true)
         cameraCaption.add(cameraTitle, top = 12)
         status = label(size = 16f, color = Color.WHITE).apply {
@@ -676,6 +688,36 @@ internal class KioskActivity : ComponentActivity() {
             }
             if (center) gravity = Gravity.CENTER_HORIZONTAL
         }
+
+    /** Committed punch: tick, name, what was recorded, and the hours worked. Fits the screen and stops widening at 400 dp. */
+    private fun receiptPill() = object : LinearLayout(this) {
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) = super.onMeasure(
+            MeasureSpec.makeMeasureSpec(minOf(MeasureSpec.getSize(widthSpec), dp(400)), MeasureSpec.EXACTLY), heightSpec)
+    }.apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(Palette.pill, dp(26).toFloat())
+        setPadding(dp(10), dp(8), dp(18), dp(8))
+        visibility = View.GONE
+        addView(ImageView(this@KioskActivity).apply {
+            setImageDrawable(IconDrawable(Icons.CHECK, Color.WHITE, dp(18)))
+            scaleType = ImageView.ScaleType.CENTER
+            background = oval(Palette.green)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(30), dp(30)))
+        pillName = label(size = 14f, color = Color.WHITE, bold = true, center = false).apply {
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        pillDetail = label(size = 12f, color = Palette.pillMuted, center = false)
+        addView(LinearLayout(this@KioskActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            add(pillName)
+            add(pillDetail)
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10); marginEnd = dp(10) })
+        pillBig = label(size = 18f, color = Color.WHITE, bold = true).apply { isSingleLine = true }
+        addView(pillBig, LinearLayout.LayoutParams(-2, -2))
+    }
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -1691,12 +1733,16 @@ internal class KioskActivity : ComponentActivity() {
         onScreen {
             pending = null
             startCamera()
-            val action = if (receipt.action == Action.IN) "Punched in" else "Punched out"
-            val time = java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm:ss a", java.util.Locale.ENGLISH)
-                .withZone(java.time.ZoneId.of("Asia/Kolkata")).format(receipt.recordedAt)
-            val name = saved.displayName.takeIf { it.isNotBlank() }?.let { "$it · " }.orEmpty()
-            finishFlow("✓ $name$action at $time IST")
-            showBanner("✓ $name$action at $time IST", Palette.green)
+            if (receipt.action == Action.IN) {
+                checkedInToday.add(JSONObject(saved.body).getJSONObject("evidence").getString("employeeId"), receipt.recordedAt)
+            } else {
+                // Do not check them straight back in; a later visit (after a past-midnight check-out, say) still starts by itself.
+                lastAutoName = saved.displayName
+                lastAutoAt = SystemClock.elapsedRealtime()
+            }
+            val summary = PunchSummary.of(receipt)
+            finishFlow("${saved.displayName} · ${summary.detail}")
+            showReceipt(saved.displayName, summary)
             if (live != null) speak(PunchVoice.forReceipt(live.action, receipt), live.voiceVisit)
         }
     }
@@ -1735,6 +1781,8 @@ internal class KioskActivity : ComponentActivity() {
 
     private fun startFlow(value: String): Int {
         resetVoiceVisit()
+        main.removeCallbacks(hidePill)
+        receiptPill.visibility = View.GONE
         busy = true
         flow += 1
         message(value)
@@ -1831,6 +1879,10 @@ internal class KioskActivity : ComponentActivity() {
             checkIn.text = tileLabel("Check in", greetName)
             checkOut.text = tileLabel("Check out", greetName)
         }
+        // The receipt stands alone while it shows.
+        val receiptShown = receiptPill.visibility == View.VISIBLE
+        cameraTitle.visibility = if (receiptShown) View.GONE else View.VISIBLE
+        status.visibility = cameraTitle.visibility
         cameraPill.text = when {
             !cameraReady -> "Camera starting"
             capturing || busy -> "Camera on"
@@ -1929,12 +1981,13 @@ internal class KioskActivity : ComponentActivity() {
         val known = roster
         val tracked = try { engine.track(image, embed = known.isNotEmpty()) } catch (_: Exception) { return }
         val fit = faceGuide.fit(tracked)
-        val name = tracked.embedding?.takeIf { fit == FaceGuideView.Fit.OK }?.let { embedding ->
+        val person = tracked.embedding?.takeIf { fit == FaceGuideView.Fit.OK }?.let { embedding ->
             // Same acceptance rule as a punch.
-            FaceMatch.best(embedding, known)?.template?.displayName?.takeIf { it.isNotBlank() }
+            FaceMatch.best(embedding, known)?.template?.takeIf { it.displayName.isNotBlank() }
         }
+        val name = person?.displayName
         onScreen {
-            if (!trackingEnabled || !voiceVisit.isCurrent(visit) || autoPunch(name)) return@onScreen
+            if (!trackingEnabled || !voiceVisit.isCurrent(visit) || autoPunch(person)) return@onScreen
             if (canSpeak(visit)) playCameraVoice(voiceGuidance.daily(fit, now), visit)
             if (fit == trackFit && name == greetName) return@onScreen
             trackFit = fit
@@ -1944,11 +1997,12 @@ internal class KioskActivity : ComponentActivity() {
     }
 
     /**
-     * Starts the IN punch (before noon) once one recognised face has held still for a moment. Check-out always needs a tap.
+     * Starts the IN punch (5 AM to noon) once one recognised face has held still for a moment. Check-out always needs a tap.
      * The punch itself still runs the full live capture and server verification. Returns true when it started.
      */
-    private fun autoPunch(name: String?): Boolean {
+    private fun autoPunch(person: Template?): Boolean {
         val now = SystemClock.elapsedRealtime()
+        val name = person?.displayName
         if (name == null || name != autoCandidate) {
             autoCandidate = name
             autoSeenAt = now
@@ -1957,6 +2011,8 @@ internal class KioskActivity : ComponentActivity() {
         // ponytail: 0.9 s hold and 60 s per-person cooldown are calibration knobs for the mounted kiosk.
         if (now - autoSeenAt < 900 || (name == lastAutoName && now - lastAutoAt < 60_000)) return false
         val action = PunchWindow.action() ?: return false
+        // Punches are accepted in any order, so only the day's first check-in may start by itself.
+        if (person.employeeId in checkedInToday) return false
         if (localTestMode || !::config.isInitialized || config.mode != Mode.KIOSK || enrollmentUi != EnrollmentUi.IDLE || !canCapture()) return false
         lastAutoName = name
         lastAutoAt = now
@@ -2005,7 +2061,21 @@ internal class KioskActivity : ComponentActivity() {
         if (cancelOnServer && reference != null) network.execute { runCatching { api.cancelEnrollment(reference) } }
     }
 
-    /** Solid banner over the camera for 6 seconds: green for a recorded punch, orange for a notice. */
+    /** The receipt pill, for 6 seconds or until the next punch starts. */
+    private fun showReceipt(name: String, summary: PunchSummary) {
+        pillName.text = name
+        pillName.visibility = if (name.isBlank()) View.GONE else View.VISIBLE
+        pillDetail.text = summary.detail
+        pillBig.text = summary.big
+        receiptBanner.visibility = View.GONE
+        receiptPill.visibility = View.VISIBLE
+        render()
+        receiptPill.announceForAccessibility("$name ${summary.detail}, ${summary.big}")
+        main.removeCallbacks(hidePill)
+        main.postDelayed(hidePill, 6000)
+    }
+
+    /** Solid banner over the camera for 6 seconds: green for a greeting, orange for a notice. */
     private fun showBanner(text: String, color: Int) {
         receiptBanner.text = text
         receiptBanner.background = rounded(color, dp(16).toFloat())
