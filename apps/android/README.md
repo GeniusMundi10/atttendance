@@ -14,6 +14,8 @@ Set-Location apps/android
 
 Release packaging uses an ELT-owned upload keystore supplied through the process/CI environment variables `ELT_UPLOAD_KEYSTORE_FILE`, `ELT_UPLOAD_KEYSTORE_PASSWORD`, `ELT_UPLOAD_KEY_ALIAS`, and `ELT_UPLOAD_KEY_PASSWORD`. Keep the actual keystore outside the repository, provide passwords through a protected build environment, and never commit or print them. Release tasks fail closed when variables or the keystore file are missing. This build sends a compatibility token in signed evidence; the server setting above skips Google's app and device verdict. Keep the device signing key and registration process intact.
 
+Kiosk 0.1.3 was installed with a debug key. To update such a phone in place, sign the 0.2.0 release APK with `apksigner sign --rotation-min-sdk-version 31 --lineage <file>`, giving the old debug key first and the ELT release key as `--next-signer`. Keep the lineage file and both keys outside the repository, with a backup. Check with `apksigner verify --print-certs`, then install with `adb install -r`; do not uninstall.
+
 ## First-run setup: unmanaged or managed phone
 
 For an existing unmanaged kiosk, open **Device admin**, enter the new HTTPS server origin and the local admin PIN, then save settings. The app keeps its device ID and hardware key. To register it in the database used by the new server, enter the PIN and tap **Copy device registration details**, then use the trusted operator provisioning command with that device ID, public key, and an active site ID. Do not clear app data to change the URL.
@@ -67,11 +69,11 @@ $env:FFMPEG_PATH = (python -c "import sys; sys.path.insert(0, r'apps/android/bui
 
 Before rollout, verify on the managed front camera that an enrolled employee can record both actions and read the same receipt in the portal. Measure capture and commit latency at the site. Try an unenrolled person, two people in the frame, a photograph, a screen replay, low light, and an interrupted network connection with an unresolved punch. Calibrate the biometric thresholds from observed results before broader deployment.
 
-## Kiosk behaviour (0.1.3)
+## Kiosk behaviour (0.2.0)
 
 - `PoseSweep` stops an already-registered face at its first, straight step by matching the roster (`AlreadyRegistered`, `FaceMatch.DUPLICATE` .65, the server's line; punches still match at .50). A tilted frame that reads poorly still completes its step and is left out of the template.
 - During a punch scan the oval turns yellow with a ring and "Hold still · N%" that fill per accepted live sample (`PUNCH_SAMPLES`). `onHint` shows why a frame was skipped after `HINT_AFTER_SKIPS` (3) bad frames.
-- Receipts and notices appear in a solid banner (`showBanner`: green receipt, orange notice). `ATTENDANCE_ACTION_ORDER` becomes plain text using `lastRecordedAt`.
-- `PunchWindow.kt` starts IN by itself before noon IST for a recognised face; check-out never starts on its own.
+- A receipt appears in a dark pill (`showReceipt`, wording in `PunchSummary.kt`): name, what was recorded, and the hours from the first check-in. Notices use a solid banner (`showBanner`). Check in and check out work in any order. `ATTENDANCE_ACTION_ORDER` becomes plain text using `lastRecordedAt`.
+- `PunchWindow.kt` starts IN by itself from 5 AM to noon IST for a recognised face who has not checked in on this kiosk that day (`CheckedInToday`), and not within 60 s of their check-out; check-out never starts on its own.
 - `Transport.kt` keeps HTTP connections alive and disconnects only on I/O failure. Pending-punch retries go through one `scheduleRetry` runnable, and a punch left pending at startup syncs automatically. `EltKioskTiming` also logs `http=`.
 - Voice cues live in `tools/generate-kiosk-voice.mjs`: Hindi, plain wording with no greetings or religious phrases; tilt cues say "चिन".

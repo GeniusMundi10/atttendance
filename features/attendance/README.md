@@ -3,7 +3,7 @@
 
 Apply `migrations/001_punches.sql` to the application database. Call `findCommittedPunchRetry` inside the shared transaction before checking or consuming a challenge. It locks the request ID until commit. For a new request, verify evidence, check employee and site eligibility, consume the challenge, then call `recordPunch` in that same transaction. Commit before returning its receipt to the kiosk.
 
-`recordPunch` serializes requests for each employee, requires IN then OUT within each IST day, and inserts the receipt, audit and outbox row together. The returned `recordedAt` is the database clock instant. Only the owning HTTP layer authorizes `getPunchReceipt` and `listPunchReceipts` callers.
+`recordPunch` serializes requests for each employee, requires IN then OUT within each IST day (unless the caller passes `anyOrder`, as kiosk 0.2.0 and later do), and inserts the receipt, audit and outbox row together. The returned `recordedAt` is the database clock instant. Only the owning HTTP layer authorizes `getPunchReceipt` and `listPunchReceipts` callers.
 
 Test command (with `pg` and `embedded-postgres` installed):
 

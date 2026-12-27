@@ -66,10 +66,13 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 
 | To change | Open |
 | --- | --- |
-| Punch rules (order, check-out guard) | `features/attendance/attendance.ts`, `contracts/kiosk.md`, `tests/kiosk.test.ts` |
+| Punch rules (any order for kiosk 0.2.0 and later; IN then OUT and the 2-minute check-out guard for older kiosks and field punches) | `features/attendance/attendance.ts` (`anyOrder`), `platform/kiosk.ts`, `platform/api.ts`, `contracts/kiosk.md`, `tests/kiosk.test.ts` |
+| A day's hours (first check-in to last check-out, corrections applied; a check-out punched before the first check-in is ignored) | `features/corrections/corrections.ts` (`effectiveDays`), `platform/kiosk.ts` (`firstInAt` for the kiosk), `features/reports/report.ts`, `apps/web/app/Home.tsx`, `apps/web/app/history/DayRow.tsx`, `features/corrections/corrections.test.ts`, `tests/kiosk.test.ts` |
+| Automatic check-in (5 AM to noon IST, once a day per person) | `apps/android/app/src/main/java/com/elt/attendance/kiosk/PunchWindow.kt`, `apps/android/app/src/main/java/com/elt/attendance/kiosk/PunchSummary.kt` (`CheckedInToday`), `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` (`autoPunch`) |
 | Face matching and punch evidence | `features/biometrics/server.ts`, `features/biometrics/protocol.ts`, `apps/android/app/src/main/java/com/elt/attendance/kiosk/Capture.kt` |
 | Face registration | `features/biometrics/self-service.ts`, `contracts/face-enrollment.md` |
-| Kiosk screens and messages | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` |
+| Kiosk screens and messages (the receipt pill and its wording) | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` (`showReceipt`), `apps/android/app/src/main/java/com/elt/attendance/kiosk/PunchSummary.kt`, `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskUi.kt` |
+| Kiosk release and signing | `apps/android/app/build.gradle.kts`, `apps/android/README.md` |
 | Sign-in, roles, companies | `features/access/access.ts`, `apps/web/app/AppShell.tsx` |
 | Employee records, reporting manager, default manager | `features/access/migrations/011_default_manager.sql`, `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `features/access/employees.test.ts` |
 | Home screen, sticky top bar (cropped logo `brand.barLogo`, HR Flow wordmark, first name and initials linking to Profile; no menu), bottom tabs Home · History · Leave · Corrections · Profile. HR and Admin get `AdminHome mine` as Home: their own day on top of every Admin tool | `apps/web/app/page.tsx`, `apps/web/app/Home.tsx`, `apps/web/app/admin/AdminHome.tsx`, `apps/web/app/brand.ts`, `apps/web/app/AppShell.tsx` (`me` in `useAuth()` is the one read of `/api/me/face-enrollment`), `apps/web/app/styles.css` |
@@ -105,6 +108,8 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 
 - Empty sections are not shown at all (no heading, no "Nothing here" line); when only past items exist, just the History link stays. Screens someone opens on purpose (History, an Admin request tile, Override) still say they are empty.
 - HR Flow 1.0 (3 Dec 2026) has no location code or permission, so work from home check-in cannot work in it; 1.1 adds both. 1.1 is signed with a new key (`apps/mobile/README.md`), so 1.0 must be uninstalled first.
+- Kiosk 0.1.3 was installed with a debug key. A phone still on it accepts 0.2.0 only when the APK carries the key rotation (`apps/android/README.md`, Build). Never uninstall the kiosk app to get past a signature error: that deletes its registered device key.
+- Kiosk order rules follow the `X-Kiosk-Punch-Order` header, so deploy the server before the kiosk app and keep the old rule while any 0.1.3 kiosk is in use.
 - `attendance.eltcorporate.com` has no DNS record yet; the phone app is built for `atttendance-wine.vercel.app` until it does.
 
 Each of these has cost time. Add a line when something new does; delete a line once a test or check catches it.
@@ -135,7 +140,8 @@ Each of these has cost time. Add a line when something new does; delete a line o
 
 ## Rules that must not break
 
-- A check-out within 120 s of check-in is refused, on the database clock. IN/OUT order resets each IST day.
+- Kiosk 0.2.0 and later may punch IN or OUT in any order. For older kiosks and field punches, IN then OUT is required, the order resets each IST day, and a check-out within 120 s of check-in is refused on the database clock.
+- Hours run from the day's first check-in to its last check-out; breaks are not removed.
 - A punch face match needs at least 0.50 and a 0.10 lead over the runner-up. Registration calls a face a duplicate at 0.65. Server and kiosk values change together.
 - Punch times are the server's. The kiosk shows success only after reading a committed receipt.
 - Each employee has one encrypted face template. Only an HR reset retires it. Registration never creates a punch.
@@ -249,7 +255,7 @@ The Android kiosk.
 
 - Screens: `KioskActivity.kt` · `KioskUi.kt`
 - Camera and face: `Capture.kt` · `FaceEngine.kt`
-- Punch: `PunchWindow.kt` · `PendingPunch.kt` · `Transport.kt`
+- Punch: `PunchWindow.kt` · `PunchSummary.kt` · `PendingPunch.kt` · `Transport.kt`
 - Setup and registration: `LocalDeviceSetup.kt` · `SetupPolicy.kt` · `EnrollmentPolicy.kt` · `EnrollmentRecovery.kt`
 - Voice: `KioskVoicePlayer.kt` · `PunchVoice.kt` · `VoiceGuidance.kt`
 

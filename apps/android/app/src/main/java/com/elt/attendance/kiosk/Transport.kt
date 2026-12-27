@@ -92,7 +92,12 @@ internal class PlayProof {
 
 internal data class Challenge(val challengeId: String, val nonce: String, val expiresAt: Instant)
 internal data class Template(val employeeId: String, val templateId: String, val feature: FloatArray, val displayName: String)
-internal data class Receipt(val action: Action, val recordedAt: Instant)
+/** [firstInAt] is the day's first check-in: explicit null when there is none, Missing from a server older than kiosk 0.2.0. */
+internal data class Receipt(
+    val action: Action,
+    val recordedAt: Instant,
+    val firstInAt: LastRecordedAt = LastRecordedAt.Missing,
+)
 internal data class EnrollmentNotice(val version: String, val text: String)
 internal data class EnrollmentClaim(
     val claimRequestId: String,
@@ -175,7 +180,8 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
         require(action.name == submitted.getString("action") &&
             receipt.getString("employeeId") == submitted.getJSONObject("evidence").getString("employeeId") &&
             uuidPattern.matches(receipt.getString("punchId")))
-        return Receipt(action, Instant.parse(receipt.getString("recordedAt")))
+        return Receipt(action, Instant.parse(receipt.getString("recordedAt")), PunchVoice.decodeLastRecordedAt(
+            receipt.has("firstInAt"), receipt.opt("firstInAt").takeUnless { it === JSONObject.NULL }))
     }
 
     fun enroll(employeeId: String, setupCode: String, embedding: JSONArray, frames: JSONArray) {
@@ -283,6 +289,8 @@ internal class KioskApi(private val config: KioskConfig, private val signer: Dev
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Cache-Control", "no-store")
             if (proof != null) connection.setRequestProperty("X-Kiosk-Proof", proof)
+            // Asks the server to accept check-in and check-out in any order; kiosks before 0.2.0 do not send it.
+            if (endpoint == "punches") connection.setRequestProperty("X-Kiosk-Punch-Order", "any")
             val bytes = body.toByteArray(Charsets.UTF_8)
             connection.setFixedLengthStreamingMode(bytes.size)
             connection.outputStream.use { it.write(bytes) }

@@ -135,7 +135,7 @@ async function dispatch(request:Request, parts:string[]) {
       }
       case 'enrollment-status': return json(await transaction(tx=>getFaceEnrollmentSessionStatus(tx,data,proof)))
       case 'enrollment-cancel': return json(await transaction(tx=>cancelFaceEnrollment(tx,data,proof)))
-      case 'punches': return json(await transaction(tx=>submitPunch(tx,data)))
+      case 'punches': return json(await transaction(tx=>submitPunch(tx,data,request.headers.get('x-kiosk-punch-order')==='any')))
     }
   }
   // One request for the whole readable team, so Admin never fans out into a request per employee.

@@ -88,11 +88,11 @@ To pause notification delivery, run `SELECT cron.unschedule('elt-whatsapp-outbox
 - `https://attendance.eltcorporate.com` shows the sign-in screen; `/api/employees` without a token returns 401.
 - A new account shows **Pending approval**; Admin → New accounts → Approve gives it an `ELT000xx` ID.
 - Home → **Get my code** → enter it on the kiosk → face captured → Home shows **Face registered**.
-- Look at the kiosk before noon: it checks in by itself and shows **✓ Punched in**; Home shows **Checked in at …** within 5 seconds; a WhatsApp message arrives if a number is set.
+- Look at the kiosk between 5 AM and noon: it checks in by itself and shows a dark box with the name and **Checked in**; Home shows **Checked in at …** within 5 seconds; a WhatsApp message arrives if a number is set.
 - A second person trying to register an already-registered face sees **"Hey <name>, you are already registered"**.
 - Pull the kiosk's network, punch, restore it: the punch syncs automatically.
 - Submit simultaneous punches on staging and retry the same signed request after a dropped response. Verify one receipt per original request and record cold and warm latency and database connection counts.
-- Check in, attempt OUT within two minutes and verify the wait notice, then check out after the guard expires. Listen to the Hindi prompts on the mounted kiosk.
+- Check in, then check out twice: each check-out is accepted and shows the hours since the first check-in. (Kiosks before 0.2.0 refuse a check-out within two minutes and a second check-out.) Listen to the Hindi prompts on the mounted kiosk.
 - Verify the WhatsApp endpoint rejects a POST with no bearer secret. Exercise a delivery outage with staging credentials, confirm the punch commits, then restore delivery and verify the queue drains. A provider acceptance followed by a database commit failure can result in a duplicate notification.
 
 ## Before real employees use it
@@ -100,7 +100,7 @@ To pause notification delivery, run `SELECT cron.unschedule('elt-whatsapp-outbox
 - Run the physical acceptance in `README.md` on the mounted kiosk (lighting, photo/screen spoof attempts, latency) and calibrate the match thresholds; the duplicate-face check uses the same 0.50 score as a punch.
 - Get the WhatsApp message template approved by Meta.
 - New sign-ups are assigned to the first active site by name. Add a site picker to the approval step before a second site goes live.
-- The automatic IN-before-noon rule (check-out is always a tap) is one company-wide setting in `apps/android/.../PunchWindow.kt`.
+- The automatic check-in window, 5 AM to noon (check-out is always a tap) is one company-wide setting in `apps/android/.../PunchWindow.kt`.
 - The full `npm run check` passed, including feature, integration, portal checks and the production build. Run it again for each release candidate; Vercel, Supabase, Play Console, Meta configuration, and hosted acceptance still require the operator steps above.
 
 ## Growbro.ai

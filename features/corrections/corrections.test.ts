@@ -128,6 +128,18 @@ test('corrections reserve three IST dates and preserve an auditable effective vi
       assert.equal(day?.in?.source, 'APPROVED_CORRECTION');
       assert.equal(day?.in?.recordedAt, '2026-11-10T04:00:00.000Z');
       assert.equal(day?.out?.source, 'APPROVED_CORRECTION');
+      // Only a check-out punched after the effective check-in counts; an earlier one is ignored.
+      await client.query('SAVEPOINT early_out');
+      await client.query(`UPDATE correction_days SET proposed_out_at=NULL WHERE employee_id=$1 AND work_date='2026-11-10'`, [ids.employee]);
+      for (const [at, out] of [['2026-11-10T03:30:00.000Z', undefined], ['2026-11-10T12:00:00.000Z', '2026-11-10T12:00:00.000Z']] as const) {
+        await client.query(`INSERT INTO attendance_punches
+          (punch_id,request_id,device_id,challenge_id,proof_digest,employee_id,site_id,action,recorded_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,'OUT',$8)`,
+        [randomUUID(), randomUUID(), randomUUID(), randomUUID(), 'a'.repeat(64), ids.employee, randomUUID(), at]);
+        const found = (await listEffectiveDays(client, ids.employee)).find(item => item.date === '2026-11-10');
+        assert.equal(found?.out?.recordedAt, out);
+      }
+      await client.query('ROLLBACK TO SAVEPOINT early_out');
       const raw = await client.query('SELECT recorded_at FROM attendance_punches WHERE punch_id=$1', [punchId]);
       assert.equal(raw.rows[0]!.recorded_at.toISOString(), '2026-11-10T05:00:00.000Z');
     });

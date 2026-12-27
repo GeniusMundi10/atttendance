@@ -31,6 +31,9 @@ internal object Palette {
     val greenGuide = Color.rgb(52, 211, 110)
     /** Punch scan in progress: calm "working" colour, so people don't read it as an error and re-adjust. */
     val scanYellow = Color.rgb(255, 204, 0)
+    /** Receipt pill over the camera, like the "Camera ready" pill but solid. */
+    val pill = Color.rgb(36, 35, 34)
+    val pillMuted = Color.rgb(211, 207, 202)
     val peachTop = Color.rgb(252, 214, 199)
     val peachBottom = Color.rgb(255, 247, 243)
 }

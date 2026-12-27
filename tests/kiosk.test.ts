@@ -7,6 +7,7 @@ import { startDatabase } from './database.ts'
 import { api } from '../platform/api.ts'
 import { database } from '../platform/db.ts'
 import { migrate } from '../scripts/migrate.ts'
+import { listEffectiveDays } from '../features/corrections/corrections.ts'
 import { enrollmentPayload, hash, punchPayload, signedIntegrityPayload, signedRequest } from '../features/biometrics/protocol.ts'
 import { claimFaceEnrollment, completeFaceEnrollment, issueFaceEnrollmentCode, listFaceEnrollmentQueue } from '../features/biometrics/server.ts'
 import type { Enrollment, Frame, Punch } from '../features/biometrics/protocol.ts'
@@ -174,6 +175,30 @@ test('signed kiosk punch is committed once and readable only within the employee
     if (savedFlag===undefined) delete process.env.KIOSK_REQUIRE_FACE_RECHECK; else process.env.KIOSK_REQUIRE_FACE_RECHECK=savedFlag
   }
   assert.equal((await ok(await rawPost('punches',await makePunch('IN',{embedding:own})))).employeeId,ids.employee)
+
+  // Kiosk 0.2.0 sends x-kiosk-punch-order: any. OUT works first, repeats and back-to-back; older kiosks keep the order rule.
+  const free={'x-kiosk-punch-order':'any'}, asOther={embedding:theirs,templateId:otherTemplate,employeeId:ids.other}
+  await pool.query('DELETE FROM attendance_outbox');await pool.query('DELETE FROM attendance_audit')
+  await pool.query('DELETE FROM attendance_punches WHERE employee_id=$1',[ids.other])
+  assert.equal((await rawPost('punches',await makePunch('OUT',asOther))).status,409)
+  const outOnly=await ok(await rawPost('punches',await makePunch('OUT',asOther),free))
+  assert.deepEqual([outOnly.action,outOnly.firstInAt],['OUT',null])
+  const in1=await ok(await rawPost('punches',await makePunch('IN',asOther),free))
+  assert.equal(in1.firstInAt,in1.recordedAt)
+  // The OUT before the first IN is ignored, so the day still waits for its check-out.
+  const early=(await listEffectiveDays(pool,ids.other))[0]!
+  assert.deepEqual([early.in!.recordedAt,early.out],[in1.recordedAt,null])
+  const in2=await ok(await rawPost('punches',await makePunch('IN',asOther),free))
+  assert.equal(in2.firstInAt,in1.recordedAt)
+  const lastOut=await makePunch('OUT',asOther)
+  const out1=await ok(await rawPost('punches',lastOut,free))
+  assert.equal(out1.firstInAt,in1.recordedAt)
+  assert.deepEqual(await ok(await rawPost('punches',lastOut,free)),out1)
+  // A receipt for an older kiosk has exactly the fields it always had.
+  assert.deepEqual(Object.keys(await ok(await rawPost('punches',lastOut))).sort(),['action','employeeId','punchId','recordedAt'])
+  const out2=await ok(await rawPost('punches',await makePunch('OUT',asOther),free))
+  const day=(await listEffectiveDays(pool,ids.other))[0]!
+  assert.deepEqual([day.in!.recordedAt,day.out!.recordedAt],[in1.recordedAt,out2.recordedAt])
 
   // Self-service enrollment across companies: a GROWBRO employee at the shared ELT site registers through the kiosk,
   // and the face joins the same site roster. A code issued before a company change is refused at claim.

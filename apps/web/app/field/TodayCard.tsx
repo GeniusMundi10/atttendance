@@ -28,7 +28,7 @@ export function TodayCard({ kind, portion = 'FULL', punches, approvedBy, check }
     <div className={'card field-today ' + state}>
       <div className="field-today-top"><span className="field-chip">{KINDS_TEXT[kind]}{half && ` · ${PORTION_TEXT[half]}`}</span><span className="muted">{dayLabel.format(now)}</span></div>
       <p className="field-time">{clock.format(now)}</p>
-      <p className="field-state" role="status">{state === 'on' ? `On duty · ${worked}` : state === 'done' ? `Checked out · ${worked} worked` : 'Not checked in yet'}</p>
+      <p className="field-state" role="status">{state === 'on' ? `On duty · ${worked}` : state === 'done' ? `Checked out${worked && ` · ${worked} worked`}` : 'Not checked in yet'}</p>
       {state === 'idle' && approvedBy && <p className="field-ok"><Icon name="check" size={15} />Approved by {approvedBy}</p>}
       {half && <p className="field-note muted" style={{ margin: '0 0 12px' }}>Half day: for the {half === 'FIRST_HALF' ? 'second' : 'first'} half, check in at the kiosk as usual.</p>}
       <div className="field-times">

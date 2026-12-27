@@ -136,8 +136,11 @@ export async function findCommittedPunchRetry(
   return receiptFromRow(row);
 }
 
-/** The caller owns BEGIN/COMMIT and must perform eligibility and challenge checks in this transaction. */
-export async function recordPunch(client: AttendanceTransaction, input: RecordPunchInput): Promise<PunchReceipt> {
+/**
+ * The caller owns BEGIN/COMMIT and must perform eligibility and challenge checks in this transaction.
+ * `anyOrder` (kiosk 0.2.0 and later) accepts IN or OUT at any time; hours are the day's first IN to last OUT either way.
+ */
+export async function recordPunch(client: AttendanceTransaction, input: RecordPunchInput, { anyOrder = false } = {}): Promise<PunchReceipt> {
   validateOrigin(input);
   requireUuid(input.employeeId);
   requireUuid(input.siteId);
@@ -167,9 +170,9 @@ export async function recordPunch(client: AttendanceTransaction, input: RecordPu
   // ponytail: calendar-day reset; a shift crossing IST midnight needs the shift's own day boundary.
   const last = latest.rows[0]?.today ? latest.rows[0] : undefined;
   const expectedAction: PunchAction = last?.action === 'IN' ? 'OUT' : 'IN';
-  if (input.action !== expectedAction) throw new AttendanceActionOrderError(expectedAction, last ? String(last.recorded_at) : null);
+  if (!anyOrder && input.action !== expectedAction) throw new AttendanceActionOrderError(expectedAction, last ? String(last.recorded_at) : null);
   // Guard against false check-outs: same clock as recorded_at's default, so device time cannot shift it.
-  if (input.action === 'OUT') {
+  if (!anyOrder && input.action === 'OUT') {
     const age = Number(latest.rows[0]!.age_seconds);
     if (age < MIN_SECONDS_BEFORE_OUT) {
       throw new AttendanceOutTooSoonError(String(latest.rows[0]!.recorded_at), Math.ceil(MIN_SECONDS_BEFORE_OUT - age));
