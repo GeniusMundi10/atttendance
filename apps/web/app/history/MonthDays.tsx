@@ -92,7 +92,7 @@ function Sheet({ day: { d, shape, trail, waiting, fix }, where, onClose }: {
   useEffect(() => { ref.current?.showModal() }, [])
   const [first, last] = shape.gap, short = fix?.main?.href.includes('type=SHORT')
   const why = shape.why || (short ? first && last ? 'One short leave can cover the bigger gap.' : 'Use short leave to cover the missing time.' : fix?.main ? 'Short leave cannot cover this. Half day leave can.' : '')
-  return <dialog ref={ref} className="hd-sheet" aria-labelledby="hd-title" onClose={onClose} onClick={e => { if (e.target === ref.current) ref.current.close() }}>
+  return <dialog ref={ref} className="sheet hd-sheet" aria-labelledby="hd-title" onClose={onClose} onClick={e => { if (e.target === ref.current) ref.current.close() }}>
     <div>
       <p className="hd-when">{long.format(at(d.date))}<button type="button" aria-label="Close" onClick={() => ref.current?.close()}><Icon name="plus" size={20} /></button></p>
       <h2 id="hd-title">{shape.label}</h2>
