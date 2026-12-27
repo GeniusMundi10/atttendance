@@ -342,6 +342,7 @@ tr:last-child td{border-bottom:0}
 .cx-day label{display:grid;gap:4px;min-width:0}
 .cx-day.more{padding-top:14px;border-top:1px solid var(--line)}
 .cx-day .form-error{grid-column:1/-1;margin:0;font-size:12.5px}
+.cx-failed{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .cx-del{display:grid;place-items:center;width:36px;height:36px;margin:-8px -8px -8px 0;min-height:0;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
 @media(hover:hover){.cx-del:hover:not(:disabled){background:none;color:var(--danger-ink)}}
 .cx-add.cx-add{justify-self:start;margin:-8px 0;padding:0 4px}

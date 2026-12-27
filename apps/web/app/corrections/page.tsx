@@ -14,9 +14,12 @@ import type { EffectiveDay } from '../../../../features/corrections/corrections.
 type Day = {dayId:string,date:string,
   reason:string,status:'PENDING'|'APPROVED'|'REJECTED',overrideReason:string|null,decidedAt:string|null,decidedBy:string|null,
   original:{action:'IN'|'OUT',at:string}[],corrected:{action:'IN'|'OUT',at:string}[]}
-/** `was`: the times on record for that date (null until they are read), so only what was changed is sent. */
-type Draft = {date:string,proposedIn:string,proposedOut:string,was:{in:string,out:string}|null}
-const empty = ():Draft => ({date:'',proposedIn:'',proposedOut:'',was:null})
+type Times = {in:string,out:string}
+/** `was`: the times on record for that date (null until they are read), so only what was changed is sent. `failed`: they could not be read.
+ * `id` ties a slow answer to its own row: rows can be removed, or the person changed, while it is on its way. */
+type Draft = {id:number,date:string,proposedIn:string,proposedOut:string,was:Times|null,failed:boolean,given?:Times}
+let nextId=0
+const empty = ():Draft => ({id:nextId++,date:'',proposedIn:'',proposedOut:'',was:null,failed:false})
 const hhmm=(iso?:string|null)=>iso?new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}).format(new Date(iso)):''
 const istMonth=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date()).slice(0,7)
 const monthText=(m:string)=>new Intl.DateTimeFormat('en-IN',{month:'long',timeZone:'UTC'}).format(new Date(m+'-01T00:00:00Z'))
@@ -76,24 +79,27 @@ function Corrections() {
   useLive(['correction'],()=>setReload(n=>n+1))
   useEffect(()=>{setOwned([]);setPast(false)},[token])
   /** The date of one row: read what is on record and show it in In and Out. */
-  async function choose(index:number,date:string,given?:{in:string,out:string}) {
-    const put=(change:(d:Draft)=>Draft)=>setDrafts(current=>current.map((d,i)=>i===index&&d.date===date?change(d):d))
-    setDrafts(current=>current.map((d,i)=>i===index?{...empty(),date}:d))
+  async function choose(id:number,date:string,given?:Times) {
+    const put=(change:(d:Draft)=>Draft)=>setDrafts(current=>current.map(d=>d.id===id&&d.date===date?change(d):d))
+    setDrafts(current=>current.map(d=>d.id===id?{...empty(),id,date,given}:d))
     setMessage('')
     if (!date||!token) return
-    const day=await call<{day:EffectiveDay}>(`/api/corrections/day?date=${date}`+(forId?'&employeeId='+encodeURIComponent(forId):''),token).then(r=>r.day,()=>null)
+    let day:EffectiveDay
+    try { day=(await call<{day:EffectiveDay}>(`/api/corrections/day?date=${date}`+(forId?'&employeeId='+encodeURIComponent(forId):''),token)).day }
+    // In and Out stay locked: an unread day must never look like a day without punches.
+    catch (error) {if (error instanceof Error&&error.message==='mfa_required') requireMfa(); return put(d=>({...d,failed:true}))}
     const was={in:hhmm(day?.in?.recordedAt),out:hhmm(day?.out?.recordedAt)}
     put(d=>({...d,was,proposedIn:was.in||given?.in||'',proposedOut:was.out||given?.out||''}))
   }
   useEffect(()=>{
     if (!fill||forId||!token||!me?.employeeId) return
     reasonRef.current?.focus()
-    const id=me.employeeId
+    const id=me.employeeId, row=drafts[0]!.id
     void call<{days:{startTime:string|null,requiredMinutes:number|null}[]}>(`/api/schedule/days/${encodeURIComponent(id)}?from=${fill}&to=${fill}`,token).then(({days})=>{
       const d=days[0]; if (!d?.startTime) return undefined
       const start=d.startTime.slice(0,5), m=Number(start.slice(0,2))*60+Number(start.slice(3))+(d.requiredMinutes??0)
       return {in:start,out:String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
-    }).catch(()=>undefined).then(shift=>choose(0,fill,shift))
+    }).catch(()=>undefined).then(shift=>choose(row,fill,shift))
     // Once per link: a renewed token must not wipe what was typed since.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[fill,!token,me?.employeeId])
@@ -114,7 +120,7 @@ function Corrections() {
       toast(forId?`Correction approved for ${forName}.`:'Correction request submitted.')
     } catch(error) {if (error instanceof Error&&error.message==='mfa_required') requireMfa(); else setMessage(explain(error))} finally {setBusy(false)}
   }
-  const edit=(index:number,field:keyof Draft,value:string)=>setDrafts(current=>current.map((item,i)=>i===index?{...item,[field]:value}:item))
+  const edit=(id:number,field:'proposedIn'|'proposedOut',value:string)=>setDrafts(current=>current.map(item=>item.id===id?{...item,[field]:value}:item))
   // Own monthly limit: pending and approved dates count, and so do the ones being filled in here. None when acting for someone.
   const used=(m:string)=>new Set(owned.filter(d=>d.status!=='REJECTED'&&d.date.startsWith(m)).map(d=>d.date)).size
   const monthOf=(d:Draft)=>(d.date||istMonth()).slice(0,7), here=(m:string)=>drafts.filter(d=>monthOf(d)===m).length
@@ -129,12 +135,13 @@ function Corrections() {
         onPick={id=>{setWho(id);setDrafts([empty()]);setMessage('')}}/>}
       {forId&&<p className="muted small">Approved straight away. Your name and reason are recorded.</p>}
       <div className="cx-days">
-        {drafts.map((day,index)=><div className={'cx-day'+(index?' more':'')} key={index}>
+        {drafts.map((day,index)=><div className={'cx-day'+(index?' more':'')} key={day.id}>
           <div className="cx-top"><div className="cx-head"><span id={`cx-d${index}`}>{drafts.length>1?`Date ${index+1}`:'Date'}</span>
-            {drafts.length>1&&<button type="button" className="cx-del" aria-label={`Remove date ${index+1}`} onClick={()=>setDrafts(current=>current.filter((_,i)=>i!==index))}><Icon name="trash" size={16}/></button>}</div>
-            <input type="date" required aria-labelledby={`cx-d${index}`} value={day.date} onChange={event=>void choose(index,event.target.value)}/></div>
-          {day.date&&<><label><span>In</span><input type="time" aria-label={`In time ${index+1}`} disabled={!day.was} value={day.proposedIn} onChange={event=>edit(index,'proposedIn',event.target.value)}/></label>
-          <label><span>Out</span><input type="time" aria-label={`Out time ${index+1}`} disabled={!day.was} value={day.proposedOut} onChange={event=>edit(index,'proposedOut',event.target.value)}/></label></>}
+            {drafts.length>1&&<button type="button" className="cx-del" aria-label={`Remove date ${index+1}`} onClick={()=>setDrafts(current=>current.filter(d=>d.id!==day.id))}><Icon name="trash" size={16}/></button>}</div>
+            <input type="date" required aria-labelledby={`cx-d${index}`} value={day.date} onChange={event=>void choose(day.id,event.target.value)}/></div>
+          {day.date&&<><label><span>In</span><input type="time" aria-label={`In time ${index+1}`} disabled={!day.was} value={day.proposedIn} onChange={event=>edit(day.id,'proposedIn',event.target.value)}/></label>
+          <label><span>Out</span><input type="time" aria-label={`Out time ${index+1}`} disabled={!day.was} value={day.proposedOut} onChange={event=>edit(day.id,'proposedOut',event.target.value)}/></label></>}
+          {day.failed&&<p className="form-error cx-failed" role="status">Couldn’t load this day’s times. <button type="button" className="hide" onClick={()=>void choose(day.id,day.date,day.given)}><Icon name="refresh" size={14}/> Try again</button></p>}
           {issue(day)&&<p className="form-error" role="status">{issue(day)}</p>}
         </div>)}
       </div>
