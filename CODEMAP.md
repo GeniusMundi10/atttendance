@@ -24,6 +24,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 - **Corrections:** `GET /api/corrections/requests?scope=` `mine` returns the person's days of every status (the profile and the screen count them against the monthly limit; the screen lists the pending ones, and the decided ones behind History) and `review` pending only (decided on Home, under Fixes, not on the Corrections screen); `decided`, `review&decided=1` and `person&employeeId=` (ADMIN/HR, or `actsFor`) return decided ones, each with original and corrected punches, `decidedBy` (name) and `decidedAt`. Choosing a date reads `GET /api/corrections/day?date=&employeeId=` and shows the times on record; only changed times are sent. Whoever `actsFor` allows, posting `forEmployeeId` + `reason`, files an already approved correction, past the monthly limit.
 - **History → a form already filled:** the History tab (`apps/web/app/history/MonthDays.tsx` inside `Report mine`) draws each day as a bar: a full bar is a full day, pink is time missing. `features/reports/day-shape.ts` holds the words, the bar and the fix (`dayShape`, `dayFix`; tested in `tests/day-shape.test.ts` through `buildMonth`). Tapping a day opens a sheet with one button: missed punch → `/corrections?date=&in=&out=` (the page fills that day, takes a missing time from the shift via `GET /api/schedule/days/<id>`, focuses Reason); absent → `/leave?date=`; half day → `/leave?date=&type=PAID&portion=` (the half guessed from check-in: after noon = first half); late or left early → `/leave?date=&type=SHORT&start=&end=` for the bigger gap, or half-day leave when the gap is over 2 h or the month's 8 h are used up. "Times are wrong?" always goes to Corrections. No fix today, on a day with something waiting for approval, on an approved work from home day, or (leave) before the 1st of last month. `DayRow` `regularize` still does the same on the old day rows.
 - **Request History:** every Admin request panel has a History button (`apps/web/app/admin/RequestHistory.tsx`: one list of the last 90 days with who decided, when and why; `historyLoader` picks the read per panel: leave, corrections, WFH/Field, password). Face reset and Accounts keep no decided list, so their History says it comes later. Pending panels show pending items only.
+- **Cliq status:** each person connects their own Zoho Cliq once (`apps/web/app/CliqConnect.tsx`, a full-screen ask until they do) → after a kiosk punch `runCliqPass` (`features/cliq/cliq.ts`) sets their Cliq status, retried every minute by `/api/internal/push`. Off until the `CLIQ_*` settings exist.
 - **Notifications:** database triggers write `notifications` rows for every request, decision, override and manager change (`features/notifications/`) → Firebase push to the Android app when `FCM_SERVICE_ACCOUNT` is set: straight after the write (`apps/web/app/api/pushSoon.ts`), with a retry every minute (`/api/internal/push`). There is no list inside the app; `apps/web/app/push.ts` signs the phone up.
 - **Live reload:** a database trigger sends `{kind}` → `useLive` (same file) re-reads that section through the normal API.
 
@@ -49,6 +50,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 | `reports` | `features/reports/http.ts` |
 | `schedule` | `features/schedule/http.ts` |
 | `internal/whatsapp`, `internal/push` | `platform/whatsapp-http.ts`, through `apps/web/app/api/internal/` |
+| `cliq` | `features/cliq/http.ts` |
 | `notifications` | `features/notifications/http.ts` |
 
 ## Commands
@@ -90,6 +92,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Work from home and field work (per-day modes: `portion` on each day; Admin applying for someone: `forEmployeeId` + `reason`) | `features/attendance/migrations/`, `features/attendance/field.ts`, `features/attendance/http.ts`, `apps/web/app/field/page.tsx`, `apps/web/app/field/TodayCard.tsx`, `apps/web/app/field/FieldCard.tsx`, `apps/web/app/field/DayPicker.tsx`, `apps/web/app/field/requests.tsx`, `apps/web/app/field/marks.tsx`, `apps/web/app/history/DayRow.tsx`, `apps/web/app/field/usePunch.ts`, `apps/web/app/admin/FieldQueue.tsx`, `apps/web/app/admin/FieldSettings.tsx`, `apps/web/app/admin/FieldPunches.tsx`, `apps/mobile/android/app/src/main/java/com/elt/attendance/portal/EltLocationPlugin.java`, `features/attendance/field.test.ts`, `tests/portal-api.test.ts` |
 | Reporting manager role, their own team | `features/access/access.ts`, `features/access/team.ts`, `features/access/employees.ts`, `apps/web/app/admin/AdminHome.tsx`, `apps/web/app/admin/TeamMembers.tsx`, `apps/web/app/admin/employee/page.tsx`, `apps/web/app/profile/useTeam.ts`, `apps/web/app/team/page.tsx` (sends old links Home), `features/access/access.test.ts`, `features/access/employees.test.ts`, `features/notifications/notifications.test.ts` |
 | Push notifications (words, who gets them, sending, signing a phone up, icon) | `features/notifications/text.ts`, `features/notifications/migrations/`, `features/notifications/notifications.ts`, `features/notifications/push.ts`, `features/notifications/http.ts`, `apps/web/app/push.ts`, `apps/web/app/api/pushSoon.ts`, `apps/web/app/api/internal/push/route.ts`, `apps/mobile/android/app/src/main/AndroidManifest.xml`, `scripts/schedule-push.sql`, `features/notifications/notifications.test.ts` |
+| Cliq status and connecting to it | `features/cliq/README.md`, `features/cliq/cliq.ts`, `features/cliq/http.ts`, `features/cliq/migrations/`, `features/cliq/cliq.test.ts`, `apps/web/app/CliqConnect.tsx`, `apps/web/app/cliq.css`, `apps/web/app/api/pushSoon.ts`, `apps/web/app/api/internal/push/route.ts` |
 | WhatsApp messages | `platform/whatsapp.ts`, `scripts/schedule-whatsapp.sql`, `tests/whatsapp.test.ts` |
 | Live screen updates | `features/live/migrations/`, `apps/web/app/AppShell.tsx`, `features/live/live.test.ts` |
 | Admin home (Requests strip with a History button on every panel, Password panel, today's strip, Present split into Office / Work from home) | `apps/web/app/admin/AdminHome.tsx` (also served at `/admin` by `apps/web/app/admin/page.tsx`), `apps/web/app/admin/RequestHistory.tsx`, `apps/web/app/admin/ResetQueue.tsx`, `apps/web/app/admin/digest.ts`, `apps/web/app/admin/PresentBreakdown.tsx`, `apps/web/app/field/marks.tsx`, `tests/digest.test.ts` |
@@ -103,6 +106,8 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 
 ## Traps
 
+- `apps/web/app/layout.tsx` imports `apps/web/app/styles.css` before `AppShell`: the other way round, any stylesheet the shell pulls in (such as the folded cards) loads first and loses to the shared rules on every page.
+- Every punch has a `device_id`, phone ones too (a fixed id): a kiosk punch is one with no row in `attendance_field_punches`.
 - **Opening fast:** `apps/web/app/AppShell.tsx` draws the app from the last confirmed account in `localStorage` (`apps/web/app/lastAccount.ts`, cleared on sign-out, never a kiosk code) while `/api/signup` checks again; it never grants anything, the server checks every request. The font is `next/font` in `apps/web/app/layout.tsx`, so a build needs internet.
 - `access_reviews` runs once per person in every list: keep it plpgsql (`features/access/migrations/012_fast_reviews.sql`). Production is PostgreSQL 17, where nested `LANGUAGE sql` functions are planned again on every call (58 people: 58 ms, now 8); the test database is newer and hides this.
 - The On Duty canvas (`apps/web/app/DutyStreams.tsx`) draws its slow parts into a cached layer and letters from an atlas; drawing it all every frame kept phones 70 to 100% busy.
@@ -204,6 +209,12 @@ Paid, unpaid, half-day, short (to the minute, up to 2 h) and optional-holiday le
 ### features/live
 
 Data-free Realtime signals so open screens reload. SQL only: `migrations/`.
+
+### features/cliq
+
+A person's Zoho Cliq connection and the status each kiosk punch sets.
+
+`cliq.ts` · `http.ts`
 
 ### features/notifications
 

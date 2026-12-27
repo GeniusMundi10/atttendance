@@ -11,6 +11,7 @@ import type { Profile } from '../../../../features/access/profile.ts'
 import Documents from './Documents'
 import { Fold } from '../admin/Fold'
 import { toast } from '../Toast'
+import { CliqRow } from '../CliqConnect'
 import { useTeam } from './useTeam'
 import './profile.css'
 
@@ -141,6 +142,7 @@ export default function ProfilePage() {
               <button disabled={busy || !faceReason.trim()}>{busy ? 'Sending…' : 'Ask HR to reset my face'}</button>
             </form>}
       </Fold>
+      <CliqRow />
     </>}
     {/* Always here: when the profile cannot load, signing in again is often the way out. */}
     <button type="button" className="secondary full sign-out" onClick={signOut}><Icon name="logout" size={18} />Sign out</button>

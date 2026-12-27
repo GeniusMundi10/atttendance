@@ -24,6 +24,7 @@ import { OnboardingRow } from './OnboardingRow'
 import { PeopleList } from './PeopleList'
 import { AddToTeam } from './TeamMembers'
 import { PersonPicker } from '../PersonPicker'
+import { CliqPeople } from '../CliqConnect'
 import { PolicyEditor } from './PolicyEditor'
 import { PresentBreakdown } from './PresentBreakdown'
 import { useOnRefresh } from '../PullToRefresh'
@@ -343,7 +344,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     </Section>}
     {operator && <><Section title="Onboarding" icon="userplus" group="people" sub="People still joining"><OnboardingRow /></Section>
     <PolicyEditor />
-    <DocumentsReview /></>}
+    <DocumentsReview />
+    <CliqPeople /></>}
   </section>)
 
   if (view === 'history') return page(<section className="admin">
