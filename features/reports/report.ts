@@ -4,6 +4,7 @@ import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, resolve
 import type { Actor, QueryClient } from '../access/access.ts'
 import { listEffectiveDaysByEmployee, type EffectiveDay } from '../corrections/corrections.ts'
 import { scheduleDays, type ScheduleDay } from '../schedule/schedule.ts'
+import { monthMarks, type MonthMarks } from './day-shape.ts'
 import { HttpError } from '../../platform/http.ts'
 
 /** Occasions a month that carry no deduction, and the absent fraction for each one after that (policy). */
@@ -12,11 +13,15 @@ export const FREE_OCCASIONS = 3, DEDUCTION_PER_OCCASION = 0.25
 export const PAY_DAYS = 30
 
 export type DayStatus = 'PRESENT' | 'SHORT_HOURS' | 'HALF_DAY' | 'ABSENT' | 'MISSED_PUNCH' | 'PAID_LEAVE' | 'UNPAID_LEAVE'
-  | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
+  | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'MIXED_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
 export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null, shortStart: string | null }
+/** Leave on a day, as the screen draws it: what kind, which half, and for short leave how long and from when. `pending` leave never counts yet. */
+export type DayLeave = { type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], hours: number | null, start: string | null, pending: boolean }
 export type ReportDay = {
   date: string, status: DayStatus, holidayName: string | null, in: string | null, out: string | null,
   workedMinutes: number | null, late: boolean, shortHours: boolean, shortLeaveHours: number, absentDays: number
+  /** The person's own shift that day: start (HH:MM) and full-day minutes. */
+  shiftStart: string | null, requiredMinutes: number | null, leaves: DayLeave[]
 }
 export type ReportTotals = {
   calendarDays: number, workingDays: number, present: number, shortHoursDays: number, halfDays: number, absent: number,
@@ -29,17 +34,22 @@ export type CorrectionTrail = {
   proposedIn: string | null, proposedOut: string | null, reason: string, filedAt: string,
   decidedBy: string | null, decisionNote: string | null, decidedAt: string | null
 }
+/** One person on the team list: totals, corrections and the month as a strip instead of every day. */
+export type TeamMonth = Omit<MonthReport, 'days'> & MonthMarks
 export type MonthReport = { employeeId: string, employeeCode: string, displayName: string, month: string, days: ReportDay[], totals: ReportTotals, corrections: CorrectionTrail[] }
 
+const dayLeave = (l: ApprovedLeave, pending: boolean): DayLeave => ({ type: l.leaveType, portion: l.portion, hours: l.shortHours, start: l.shortStart, pending })
 const istMinutes = (iso: string) => Math.floor(((Date.parse(iso) + 330 * 60000) % 86400000) / 60000)
 const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
 
 /**
  * Pure policy rules for one employee's month. On a working day before today (today counts once both punches exist):
- * - optional holiday or full paid leave: not absent; full unpaid leave: 1 absent day (leave without pay);
+ * - optional holiday or full paid leave: not absent; full unpaid leave: 1 absent day (leave without pay). Two half days are a full one;
+ *   one paid and one unpaid half: 0.5 absent;
  * - half-day leave covers half; the other half needs 4.5 h of work, otherwise that half is absent;
  * - both punches: 4.5 h or more is present, and under 9 h is also a short-hours occasion; under 4.5 h is a half day;
  * - one punch only: missed punch, absent until a correction is approved; no punch: absent;
+ * - a day with a half counted absent is never late as well (owner's decision, 27 Dec 2026);
  * - late when check-in is after shift start + grace; short leave hours always add to worked time, and move the late cut-off only when the
  *   leave starts at or before shift start (or has no start time: older requests).
  * Holidays and weekly offs are never absent. Restricted holidays are working days unless an optional holiday is approved.
@@ -47,13 +57,16 @@ const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
 export function buildMonth(month: string, today: string, schedule: ScheduleDay[], effective: EffectiveDay[],
   leave: ApprovedLeave[], graceByShift: Map<string, number>, joinedOn: string | null = null): { days: ReportDay[], totals: ReportTotals } {
   const byDate = new Map(effective.map(d => [d.date, d]))
-  const leaveByDate = new Map(leave.map(l => [l.workDate, l]))
+  const leaveByDate = new Map<string, ApprovedLeave[]>()
+  for (const l of leave) leaveByDate.set(l.workDate, [...leaveByDate.get(l.workDate) ?? [], l])
   const days = schedule.map((s): ReportDay => {
-    const e = byDate.get(s.date), l = leaveByDate.get(s.date)
+    const e = byDate.get(s.date), onDate = leaveByDate.get(s.date) ?? []
+    const l = onDate.length > 1 ? { ...onDate[0]!, portion: 'FULL' as const } : onDate[0]
     const inAt = e?.in?.recordedAt ?? null, outAt = e?.out?.recordedAt ?? null
     const day: ReportDay = { date: s.date, status: 'PRESENT', holidayName: s.holidayName ?? s.restrictedHoliday, in: inAt, out: outAt,
       workedMinutes: inAt && outAt ? Math.max(0, Math.round((Date.parse(outAt) - Date.parse(inAt)) / 60000)) : null,
-      late: false, shortHours: false, shortLeaveHours: l?.leaveType === 'SHORT' ? l.shortHours ?? 0 : 0, absentDays: 0 }
+      late: false, shortHours: false, shortLeaveHours: l?.leaveType === 'SHORT' ? l.shortHours ?? 0 : 0, absentDays: 0,
+      shiftStart: s.startTime, requiredMinutes: s.requiredMinutes, leaves: onDate.map(x => dayLeave(x, false)) }
     // Before the joining date nothing counts: not absent, not payable.
     if (joinedOn && s.date < joinedOn) return { ...day, status: 'NOT_JOINED' }
     if (s.kind === 'HOLIDAY') return { ...day, status: 'HOLIDAY' }
@@ -61,6 +74,7 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     if (s.kind !== 'WORKING' || !s.startTime || !s.requiredMinutes || !s.halfDayMinutes) return { ...day, status: 'NOT_SCHEDULED' }
     // Approved full-day leave shows even ahead of time.
     if (l?.leaveType === 'OPTIONAL') return { ...day, status: 'OPTIONAL_HOLIDAY' }
+    if (onDate.length > 1 && onDate[0]!.leaveType !== onDate[1]!.leaveType) return { ...day, status: 'MIXED_LEAVE', absentDays: 0.5 }
     if (l && l.leaveType !== 'SHORT' && l.portion === 'FULL') return { ...day, status: l.leaveType === 'PAID' ? 'PAID_LEAVE' : 'UNPAID_LEAVE', absentDays: l.leaveType === 'PAID' ? 0 : 1 }
     if (s.date > today) return { ...day, status: 'UPCOMING' }
     if (s.date === today && !(inAt && outAt)) return { ...day, status: 'TODAY' }
@@ -73,10 +87,10 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     if (half) {
       const leavePart = half.leaveType === 'UNPAID' ? 0.5 : 0
       const workedHalf = worked !== null && worked >= s.halfDayMinutes
-      return { ...day, status: half.leaveType === 'PAID' ? 'HALF_PAID_LEAVE' : 'HALF_UNPAID_LEAVE', absentDays: leavePart + (workedHalf ? 0 : 0.5) }
+      return { ...day, late: day.late && workedHalf, status: half.leaveType === 'PAID' ? 'HALF_PAID_LEAVE' : 'HALF_UNPAID_LEAVE', absentDays: leavePart + (workedHalf ? 0 : 0.5) }
     }
     if (worked === null) return { ...day, status: inAt || outAt ? 'MISSED_PUNCH' : 'ABSENT', absentDays: 1 }
-    if (worked < s.halfDayMinutes) return { ...day, status: 'HALF_DAY', absentDays: 0.5 }
+    if (worked < s.halfDayMinutes) return { ...day, status: 'HALF_DAY', late: false, absentDays: 0.5 }
     if (worked < s.requiredMinutes) return { ...day, status: 'SHORT_HOURS', shortHours: true }
     return day
   })
@@ -92,8 +106,8 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
   return { days, totals: {
     calendarDays, workingDays: days.filter(d => !['HOLIDAY', 'WEEKLY_OFF', 'NOT_SCHEDULED', 'NOT_JOINED'].includes(d.status)).length,
     present: count('PRESENT', 'SHORT_HOURS'), shortHoursDays: shortCount, halfDays: count('HALF_DAY'), absent: count('ABSENT'),
-    missedPunches: count('MISSED_PUNCH'), paidLeave: count('PAID_LEAVE') + count('HALF_PAID_LEAVE') / 2,
-    unpaidLeave: count('UNPAID_LEAVE') + count('HALF_UNPAID_LEAVE') / 2, optionalHolidays: count('OPTIONAL_HOLIDAY'),
+    missedPunches: count('MISSED_PUNCH'), paidLeave: count('PAID_LEAVE') + count('HALF_PAID_LEAVE', 'MIXED_LEAVE') / 2,
+    unpaidLeave: count('UNPAID_LEAVE') + count('HALF_UNPAID_LEAVE', 'MIXED_LEAVE') / 2, optionalHolidays: count('OPTIONAL_HOLIDAY'),
     holidays: count('HOLIDAY'), weeklyOffs: count('WEEKLY_OFF'), lateCount, lateDeduction, shortHoursDeduction, totalAbsentDays,
     // Weekly offs and holidays are paid.
     payableDays: Math.max(0, calendarDays - totalAbsentDays),
@@ -112,9 +126,9 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
   const grace = new Map((await client.query<{ id: string, grace_minutes: number }>('SELECT id, grace_minutes FROM schedule_shifts')).rows.map(r => [r.id, Number(r.grace_minutes)]))
   const ids = people.map(p => p.id)
   const effective = await listEffectiveDaysByEmployee(client, ids, { from, to })
-  const leave = (await client.query<{ employee_id: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
-    `SELECT employee_id, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours::float8 AS short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
-      WHERE status = 'APPROVED' AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
+  const leave = (await client.query<{ employee_id: string, status: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
+    `SELECT employee_id, status, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours::float8 AS short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
+      WHERE status IN ('APPROVED','PENDING') AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
   const iso = (v: unknown) => v ? new Date(v as string).toISOString() : null
   const trail = (await client.query(
     `SELECT d.employee_id, to_char(d.work_date,'YYYY-MM-DD') AS work_date, d.status, d.proposed_in_at, d.proposed_out_at, r.reason, r.created_at,
@@ -127,8 +141,10 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
       WHERE d.employee_id = ANY($1::uuid[]) AND d.work_date BETWEEN $2::date AND $3::date ORDER BY d.work_date, r.created_at`, [ids, from, to])).rows
   const out: MonthReport[] = []
   for (const p of people) {
-    const mine = leave.filter(l => l.employee_id === p.id).map(l => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
-    const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], mine, grace, p.joinedOn)
+    const leaveOf = (status: string) => leave.filter(l => l.employee_id === p.id && l.status === status).map((l): ApprovedLeave => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
+    const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], leaveOf('APPROVED'), grace, p.joinedOn)
+    // Leave still waiting is only shown: it is added after the month is counted.
+    for (const l of leaveOf('PENDING')) built.days.find(d => d.date === l.workDate)?.leaves.push(dayLeave(l, true))
     const corrections: CorrectionTrail[] = trail.filter(t => t.employee_id === p.id).map(t => ({
       date: String(t.work_date), status: t.status as CorrectionTrail['status'], originalIn: iso(t.original_in), originalOut: iso(t.original_out),
       proposedIn: iso(t.proposed_in_at), proposedOut: iso(t.proposed_out_at), reason: String(t.reason), filedAt: iso(t.created_at)!,
@@ -153,11 +169,12 @@ export async function readMonthReport(client: QueryClient, actor: Actor, input: 
   return report
 }
 
-/** Everyone the caller may read (HR/Admin: all active staff; managers: their reports), totals only, for the team table and export. */
-export async function readTeamMonth(client: QueryClient, actor: Actor, input: { month: unknown }): Promise<Omit<MonthReport, 'days'>[]> {
+/** Everyone the caller may read (HR/Admin: all active staff; managers: their reports), totals and the month strip, for the team list and export. */
+export async function readTeamMonth(client: QueryClient, actor: Actor, input: { month: unknown }): Promise<TeamMonth[]> {
   const month = monthOf(input.month)
   const me = await resolveAuthenticatedSubject(client, actor)
   if (me.employeeId !== actor.employeeId) throw new AccessDeniedError()
+  const now = new Date(Date.now() + 330 * 60000) // Indian time
   const readable = (await listReadableEmployees(client, actor, { limit: TEAM_LIMIT })).map(r => r.employeeId)
-  return (await monthReports(client, await people(client, readable), month)).map(({ days: _days, ...rest }) => rest)
+  return (await monthReports(client, await people(client, readable), month)).map(({ days, ...rest }) => ({ ...rest, ...monthMarks(days, now.toISOString().slice(0, 10), now.getUTCHours() * 60 + now.getUTCMinutes()) }))
 }

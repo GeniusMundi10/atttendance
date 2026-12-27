@@ -1,6 +1,6 @@
 // PURPOSE: Let HR/admin create shifts, assign employees, and maintain site holiday calendars with audit.
 import { randomUUID } from 'node:crypto'
-import { AccessDeniedError, authorizeAdmin, type Actor, type QueryClient } from '../access/access.ts'
+import { AccessDeniedError, authorizeAdminFor, type Actor, type QueryClient } from '../access/access.ts'
 import { isoDate, operator, ScheduleError, STANDARD_SHIFT_ID, verifiedActor } from './schedule.ts'
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 function id(value:unknown):string { if (typeof value!=='string' || !UUID.test(value)) throw new ScheduleError('invalid_id'); return value }
@@ -122,10 +122,10 @@ async function companyEmployee(client:QueryClient,adminId:string,employeeId:stri
   const found=await client.query('SELECT 1 FROM access_employees WHERE id=$1 AND company=access_company_of($2)',[employeeId,adminId])
   if (!found.rows.length) throw new ScheduleError('employee_not_found',404)
 }
-/** Admin only. */
+/** An Admin, or the person's reporting manager. */
 export async function readEmployeeTiming(client:QueryClient,actor:Actor,employeeIdInput:unknown):Promise<EmployeeTiming> {
-  const admin=await authorizeAdmin(client,actor)
   const employeeId=id(employeeIdInput)
+  const admin=await authorizeAdminFor(client,actor,employeeId)
   await companyEmployee(client,admin.employeeId,employeeId)
   return employeeTiming(client,employeeId)
 }
@@ -145,12 +145,12 @@ async function employeeTiming(client:QueryClient,employeeId:string):Promise<Empl
     current:now && now.startTime && now.endTime?{startTime:now.startTime,endTime:now.endTime,effectiveFrom:now.effectiveFrom}:null,entries}
 }
 /**
- * Admin only. Gives one person their own start and end time from a date (past dates re-work earlier reports, so the screen says so),
+ * An Admin, or the person's reporting manager. Gives one person their own start and end time from a date (past dates re-work earlier reports, so the screen says so),
  * or, with both times null, returns them to their shift's timings from that date. Saving a date again replaces that date's row.
  */
 export async function setEmployeeTiming(client:QueryClient,actor:Actor,input:{employeeId:unknown,startTime:unknown,endTime:unknown,effectiveFrom:unknown}):Promise<EmployeeTiming> {
-  const admin=await authorizeAdmin(client,actor)
-  const employeeId=id(input.employeeId), effectiveFrom=isoDate(input.effectiveFrom)
+  const employeeId=id(input.employeeId)
+  const admin=await authorizeAdminFor(client,actor,employeeId), effectiveFrom=isoDate(input.effectiveFrom)
   await companyEmployee(client,admin.employeeId,employeeId)
   const clear=input.startTime===null && input.endTime===null
   const clock=(value:unknown)=>{ if (typeof value!=='string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new ScheduleError('invalid_timing'); return value }

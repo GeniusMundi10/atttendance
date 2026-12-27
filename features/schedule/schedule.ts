@@ -1,5 +1,5 @@
 // PURPOSE: Publish each employee's effective shift and day type for leave and attendance calculations.
-import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, resolveAuthenticatedSubject, TEAM_LIMIT, type Actor, type QueryClient } from '../access/access.ts'
+import { AccessDeniedError, authorizeReceiptRead, listReadableEmployees, listScope, resolveAuthenticatedSubject, TEAM_LIMIT, type Actor, type QueryClient } from '../access/access.ts'
 export class ScheduleError extends Error {
   code:string
   status:number
@@ -97,9 +97,9 @@ export async function operator(client:QueryClient,actor:Actor):Promise<string> {
 }
 /** Admin-digest view of one date. Grace stays server-side: it is not part of Shift or ScheduleDay. */
 export type TeamDay = { kind:DayKind, startTime:string|null, graceMinutes:number, onLeave?:boolean }
-/** Operator only. Same day rules as scheduleDays, in one query for every employee listReadableEmployees returns (max 100). */
+/** HR, Admins and reporting managers. Same day rules as scheduleDays, in one query for every employee listReadableEmployees returns (a manager's: their own people). */
 export async function teamToday(client:QueryClient,actor:Actor,date:string):Promise<Record<string,TeamDay>> {
-  await operator(client,actor)
+  await listScope(client,actor)
   isoDate(date)
   const ids=(await listReadableEmployees(client,actor,{limit:TEAM_LIMIT})).map(e=>e.employeeId)
   const result=await client.query<{id:string,shift_id:string|null,start_time:string|null,grace:number|null,weekly_off:boolean|null,classification:string|null,on_leave:boolean}>(

@@ -209,9 +209,9 @@ export function DutyStreams() {
     resize()
     const observer = new ResizeObserver(() => { resize(); draw(performance.now() / 1000) })
     observer.observe(canvas)
-    // Runs only while the card is on screen.
+    // Runs only while the card is on screen. A fast scroll reports several changes at once: the last one is where it is now.
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const seen = new IntersectionObserver(([entry]) => { cancelAnimationFrame(raf); if (entry!.isIntersecting && !still) { prev = 0; raf = requestAnimationFrame(loop) } })
+    const seen = new IntersectionObserver(entries => { cancelAnimationFrame(raf); if (entries.at(-1)!.isIntersecting && !still) { prev = 0; raf = requestAnimationFrame(loop) } })
     if (still) draw(2.5) // one still frame
     seen.observe(canvas)
     return () => { cancelAnimationFrame(raf); observer.disconnect(); seen.disconnect() }

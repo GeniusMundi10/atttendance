@@ -10,12 +10,15 @@ import {
   approveSignup,
   authorizeFaceRegistrationReset,
   authorizeHrOperator,
+  authorizeAdminFor,
   authorizeReceiptRead,
+  listScope,
   checkKioskEligibility,
   listActiveSiteAssignments,
   listAdminCandidates,
   listReadableEmployees,
   listSignupRequests,
+  demoteAdmin,
   promoteAdmin,
   requestSignup,
   resolveAuthenticatedSubject,
@@ -85,12 +88,12 @@ test('ADMIN may use aal1 for operator actions, but an HR actor cannot claim ADMI
   await assert.rejects(authorizeHrOperator(client, admin), AccessMfaRequiredError);
 });
 
-test('face reset authorization rejects non-HR actors', async () => {
+test('face reset authorization rejects actors who are neither HR nor the reporting manager', async () => {
   const actorId = randomUUID();
   const client = {
     async query(sql: string) {
       if (sql.includes('access_subject_links')) return { rows: [{ employee_id: actorId, operator_role: null }] };
-      if (sql.includes('access_operator_roles role')) return { rows: [] };
+      if (sql.includes('access_operator_roles role') || sql.includes('access_manager_of')) return { rows: [] };
       throw new Error('Unexpected access query');
     },
   } as unknown as QueryClient;
@@ -112,7 +115,7 @@ test('access decisions use active mapping and database reader scope', {
     await client.query(`SET search_path TO "${schema}"`);
     const migration = await readFile(fileURLToPath(new URL('./migrations/001_access.sql', import.meta.url)), 'utf8');
     await client.query(migration);
-    for (const file of ['002_employee_code.sql', '003_signup_requests.sql', '009_company.sql']) {
+    for (const file of ['002_employee_code.sql', '003_signup_requests.sql', '006_employee_admin.sql', '009_company.sql', '011_default_manager.sql']) {
       await client.query(await readFile(fileURLToPath(new URL('./migrations/' + file, import.meta.url)), 'utf8'));
     }
 
@@ -148,7 +151,26 @@ test('access decisions use active mapping and database reader scope', {
     const hrActor = await resolveAuthenticatedSubject(client, { authProvider: provider, authSubject: hr, aal: 'aal2' });
     const adminActor = await resolveAuthenticatedSubject(client, { authProvider: provider, authSubject: admin, aal: 'aal1' });
     await authorizeFaceRegistrationReset(client, { actor: hrActor, employeeId: employee });
-    await assert.rejects(authorizeFaceRegistrationReset(client, { actor: managerActor, employeeId: employee }), AccessDeniedError);
+    // A reporting manager is an Admin for their own people only: never themselves, someone else's person, or an outsider.
+    await authorizeFaceRegistrationReset(client, { actor: managerActor, employeeId: employee });
+    assert.equal((await authorizeAdminFor(client, managerActor, employee)).employeeId, manager);
+    assert.equal(await listScope(client, managerActor), manager);
+    assert.equal(await listScope(client, adminActor), null);
+    for (const [actor, target] of [[managerActor, manager], [managerActor, outsider], [managerActor, admin], [outsiderActor, employee], [employeeActor, employee], [employeeActor, manager]] as const) {
+      await assert.rejects(authorizeFaceRegistrationReset(client, { actor, employeeId: target }), AccessDeniedError);
+      await assert.rejects(authorizeAdminFor(client, actor, target), AccessDeniedError);
+    }
+    for (const actor of [outsiderActor, employeeActor]) await assert.rejects(listScope(client, actor), AccessDeniedError);
+    for (const actor of [managerActor]) {
+      await assert.rejects(listAdminCandidates(client, actor), AccessDeniedError);
+      await assert.rejects(promoteAdmin(client, actor, employee), AccessDeniedError);
+      await assert.rejects(listSignupRequests(client, actor), AccessDeniedError);
+    }
+    // The company's default manager reads everyone without a manager, and nobody else's people.
+    await client.query("UPDATE access_companies SET default_manager_id = $1 WHERE code = 'ELT'", [outsider]);
+    assert.deepEqual((await listReadableEmployees(client, outsiderActor)).map(e => e.employeeId).sort(), [outsider, manager, hr, admin].sort());
+    await assert.rejects(authorizeReceiptRead(client, { actor: outsiderActor, employeeId: employee }), AccessDeniedError);
+    await client.query("UPDATE access_companies SET default_manager_id = NULL WHERE code = 'ELT'");
     await assert.rejects(authorizeFaceRegistrationReset(client, { actor: { ...hrActor, aal: 'aal1' }, employeeId: employee }), AccessMfaRequiredError);
     await authorizeReceiptRead(client, { actor: employeeActor, employeeId: employee });
     await authorizeReceiptRead(client, { actor: managerActor, employeeId: employee });
@@ -159,6 +181,7 @@ test('access decisions use active mapping and database reader scope', {
     assert.deepEqual((await listReadableEmployees(client, managerActor)).map(e => e.employeeId).sort(), [employee, manager].sort());
     assert.equal((await listReadableEmployees(client, hrActor)).length, 5);
     await assert.rejects(resolveAuthenticatedSubject(client, { authProvider: 'wrong', authSubject: employee }), AccessDeniedError);
+    assert.equal((await requestSignup(client, { authProvider: provider, authSubject: manager, email: 'm@example.invalid' }, 'M')).manager, true);
 
     // Password sign-up: pending until HR approves, then a linked employee with a generated ELT code.
     const newcomer = { authProvider: provider, authSubject: 'newcomer', email: 'new@example.invalid' };
@@ -172,14 +195,14 @@ test('access decisions use active mapping and database reader scope', {
     assert.match(approved.employeeCode, /^ELT\d{5}$/);
     assert.deepEqual(await approveSignup(client, hrActor, signup!.requestId), approved);
     assert.equal((await resolveAuthenticatedSubject(client, newcomer)).employeeId, approved.employeeId);
-    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: false, role: null, company: 'ELT' });
-    assert.deepEqual(await requestSignup(client, { authProvider: provider, authSubject: hr, email: 'hr@example.invalid' }, 'HR'), { state: 'approved', operator: true, role: 'HR', company: 'ELT' });
+    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: false, role: null, manager: false, company: 'ELT' });
+    assert.deepEqual(await requestSignup(client, { authProvider: provider, authSubject: hr, email: 'hr@example.invalid' }, 'HR'), { state: 'approved', operator: true, role: 'HR', manager: false, company: 'ELT' });
     assert.deepEqual(await listSignupRequests(client, hrActor), []);
 
     // Only an existing admin may grant ADMIN to a different active, linked account.
     const candidates = await listAdminCandidates(client, adminActor);
     assert.equal(candidates.find(candidate => candidate.employeeId === approved.employeeId)?.email, newcomer.email);
-    assert.equal(candidates.some(candidate => candidate.employeeId === admin), false);
+    assert.deepEqual(candidates.filter(candidate => candidate.role === 'ADMIN').map(c => [c.employeeId, c.you]), [[admin, true]]);
     await assert.rejects(listAdminCandidates(client, hrActor), AccessDeniedError);
     await assert.rejects(promoteAdmin(client, hrActor, approved.employeeId), AccessDeniedError);
     await assert.rejects(promoteAdmin(client, employeeActor, approved.employeeId), AccessDeniedError);
@@ -189,7 +212,15 @@ test('access decisions use active mapping and database reader scope', {
       { employeeId: approved.employeeId, employeeCode: approved.employeeCode, role: 'ADMIN', alreadyAdmin: false });
     assert.equal((await promoteAdmin(client, adminActor, approved.employeeId)).alreadyAdmin, true);
     assert.equal((await resolveAuthenticatedSubject(client, newcomer)).operatorRole, 'ADMIN');
-    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: true, role: 'ADMIN', company: 'ELT' });
+    assert.deepEqual(await requestSignup(client, newcomer, 'Ignored'), { state: 'approved', operator: true, role: 'ADMIN', manager: false, company: 'ELT' });
+    // Taking it back: an admin only, never from oneself, and only from someone who is one.
+    const secondAdmin = await resolveAuthenticatedSubject(client, newcomer);
+    await assert.rejects(demoteAdmin(client, hrActor, approved.employeeId), AccessDeniedError);
+    await assert.rejects(demoteAdmin(client, adminActor, admin), AccessDeniedError);
+    await assert.rejects(demoteAdmin(client, adminActor, employee), AccessDeniedError);
+    await demoteAdmin(client, adminActor, approved.employeeId);
+    await assert.rejects(demoteAdmin(client, secondAdmin, admin), AccessDeniedError);
+    assert.equal((await resolveAuthenticatedSubject(client, newcomer)).operatorRole, null);
 
     await client.query('UPDATE access_employee_sites SET active = false WHERE employee_id = $1 AND site_id = $2', [employee, site]);
     await assert.rejects(checkKioskEligibility(client, { employeeId: employee, siteId: site }), AccessDeniedError);

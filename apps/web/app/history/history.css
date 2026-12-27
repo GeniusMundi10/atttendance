@@ -1,0 +1,76 @@
+/* PURPOSE: History and the Monthly report: dark month summary, the fix card, days by week as bars, and the bottom sheet for one day. */
+.hd{--work:var(--green);--paid:var(--lv-paid);--unpaid:color-mix(in srgb,var(--lv-unpaid) 42%,var(--surface));--miss:#ffdcd1;margin-top:8px}
+.hd p{margin:0}
+.hd-top{padding:16px;border-radius:20px;background:var(--ink);color:var(--surface);--work:#3cc796;--paid:#8fa3ff;--unpaid:#9a928b;--miss:#ff8a6b}
+.hd-top b{margin-right:4px;font-size:40px;font-weight:600;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.hd-month{display:flex;gap:2px;height:44px;margin:14px 0 12px}
+.hd-month>span{display:flex;flex:1;flex-direction:column-reverse;gap:1px;align-items:center;min-width:0}
+.hd-month i{flex:0 1 auto;width:100%;max-width:9px;border-radius:3px}
+.hd-month .none{height:3px;opacity:.25;background:currentColor}
+.hd-month .dot{height:7px;max-width:7px;border-radius:50%}
+.hd .work{background:var(--work)}
+.hd .paid{background:var(--paid)}
+.hd .unpaid{background:var(--unpaid)}
+.hd .dot{background:var(--miss)}
+.hd-key{display:flex;gap:16px;font-size:13px}
+.hd-key span{display:flex;align-items:center;gap:6px}
+.hd-key i{width:8px;height:8px;border-radius:50%}
+.hd-fix{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;margin:8px 0 0;padding:0 14px;border:0;border-radius:14px;background:var(--orange-soft);color:var(--accent-ink);font-size:14px;font-weight:600}
+.hd-fix span{display:inline-flex;align-items:center;gap:4px}
+@media(hover:hover){.hd-fix:hover:not(:disabled){background:var(--hover)}}
+.hd-week{margin-top:4px}
+.hd-week summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 4px;font-size:14px;font-weight:600;cursor:pointer;list-style:none}
+.hd-week summary::-webkit-details-marker{display:none}
+.hd-week summary span{flex:1}
+.hd-week summary small{color:var(--accent-ink);font-size:12px}
+.hd-week summary svg{color:var(--muted);transition:transform .15s}
+.hd-week[open] summary svg{transform:rotate(90deg)}
+.hd-week[open] summary small{display:none}
+.hd-list{list-style:none;margin:0;padding:0 14px;border-radius:18px;background:var(--surface)}
+.hd-fix+.hd-list{margin-top:8px}
+.hd-list li+li{border-top:1px solid var(--line)}
+.hd-off{padding:9px 0 9px 44px;color:var(--muted);font-size:12.5px}
+.hd-day{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;width:100%;min-height:0;margin:0;padding:12px 0;border:0;border-radius:0;background:none;color:var(--ink);font-size:13.5px;font-weight:400;line-height:1.35;text-align:left}
+@media(hover:hover){.hd-day:hover:not(:disabled){background:none}}
+.hd-date{display:grid;align-content:start;justify-items:center}
+.hd-date b{font-size:20px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.hd-date small{margin-top:2px;color:var(--muted);font-size:11.5px}
+.hd-main{display:grid;min-width:0}
+.hd-line{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.hd-line>b{font-weight:600}
+.hd-line>span:last-child{margin-left:auto;white-space:nowrap}
+.hd-line svg{flex:none;color:var(--muted)}
+.hd-line.small{justify-content:space-between;color:var(--muted);font-size:12px}
+.hd-line>:empty{display:none}
+.hd-line em{color:var(--lv-paid);font-style:normal;font-weight:600}
+.hd .bad{color:var(--danger-ink)}
+/* The bar: its own colour is the time missing; the parts are what is covered. */
+.hd-bar{position:relative;display:block;height:12px;margin:6px 0 5px;border-radius:6px;background:var(--miss);overflow:hidden}
+.hd-bar.plain{background:var(--line)}
+.hd-bar i{position:absolute;inset-block:0;border-radius:3px;box-shadow:0 0 0 1px var(--surface)}
+.hd-bar .wait{border:1.5px dashed var(--lv-paid);background:color-mix(in srgb,var(--lv-paid) 10%,var(--surface))}
+.hd .hd-pay{display:flex;justify-content:space-between;gap:12px;margin:12px 4px 0;color:var(--muted);font-size:13px}
+.hd-pay b{color:var(--ink);font-weight:600}
+.hd-pay+.hd-pay{margin-top:4px}
+/* One day, from the bottom edge. */
+.hd-sheet{width:100%;max-width:480px;max-height:88dvh;margin:auto auto 0;padding:0;border:0;border-radius:24px 24px 0 0;background:var(--surface);color:var(--ink);overflow:auto}
+.hd-sheet[open]{animation:hd-up .22s ease-out}
+.hd-sheet::backdrop{background:rgba(0,0,0,.4)}
+@keyframes hd-up{from{transform:translateY(100%)}}
+@media(prefers-reduced-motion:reduce){.hd-sheet[open]{animation:none}}
+.hd-sheet>div{padding:12px 18px calc(20px + env(safe-area-inset-bottom))}
+.hd-sheet p{color:var(--muted);font-size:14px}
+.hd-sheet h2{margin:0 0 4px;font-size:22px}
+.hd-sheet .hd-when{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.hd-when button{display:grid;place-items:center;width:44px;height:44px;min-height:0;margin:0 -12px 0 0;padding:0;border:0;background:none;color:var(--muted)}
+.hd-when svg{transform:rotate(45deg)}
+.hd-sheet .hd-halves{display:grid;grid-template-columns:1fr 1fr;margin-top:16px;font-size:12px}
+.hd-sheet .hd-bar{height:36px;border-radius:12px}
+.hd-sheet .hd-bar::after{content:"";position:absolute;inset-block:0;left:calc(50% - 1px);width:2px;background:var(--surface)}
+.hd-sheet dl{display:flex;justify-content:space-between;margin:10px 0 0}
+.hd-sheet dt{color:var(--muted);font-size:12px}
+.hd-sheet dd{margin:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.hd-sheet .hd-note{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--ink);font-size:13px}
+.hd-note small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.hd-go{display:grid;place-items:center;min-height:46px;margin-top:18px;padding:0 14px;border-radius:14px;background:var(--accent-deep);color:#fff;font-size:14.5px;text-align:center}
+.hd-times{display:grid;place-items:center;min-height:44px;margin-top:4px;color:var(--accent-ink);font-size:13.5px}

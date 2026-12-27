@@ -124,7 +124,7 @@ export type OnboardingStatus = { employeeId: string, displayName: string, starte
 | POST `:employeeId/complete` | `{}` | `OnboardingStatus`; `409 steps_incomplete` until steps 1–5 are done (Admin) |
 
 ## 6. Work from home and field work: `features/attendance` + `apps/mobile`
-Process: Management approves by email → an ADMIN switches the option on and allocates day credits → the employee applies for one or more days (today included) → the reporting manager approves day by day, from My team (`access_reviews`: else the company default manager, else HR/Admins; never their own) → on an approved day the employee checks in and out from the phone with location.
+Process: Management approves by email → an ADMIN, or the person's reporting manager, switches the option on and allocates day credits → the employee applies for one or more days (today included) → the reporting manager approves day by day, from the Admin tools on Home (`access_reviews`: else the company default manager, else HR/Admins; never their own) → on an approved day the employee checks in and out from the phone with location.
 
 Migration `004_wfh.sql`:
 - `access_employees.wfh_enabled`, `field_enabled` (default false).
@@ -193,7 +193,7 @@ Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Andro
 | `apps/web/app/admin/PolicyEditor.tsx` | `PolicyEditor()` |
 
 ## 8. Employee management: `features/access`
-Operators (HR with MFA, or ADMIN) manage employees. Making someone admin stays Admin-only (existing `promoteAdmin`). Every change below writes one `access_employee_audit` row.
+Operators (HR with MFA, or ADMIN) manage employees. Making someone admin, or removing an admin, stays Admin-only (`promoteAdmin`, `demoteAdmin`: `POST /api/admin/employees/:id/promote` · `/demote`; never yourself). `GET /api/profile/acting` returns `{me, people}`: the people the reader may apply for or correct (Admin: company; reporting manager: their team). Every change below writes one `access_employee_audit` row.
 
 Migration `006_employee_admin.sql`:
 - `access_employees.work_type text NOT NULL DEFAULT 'OFFICE' CHECK (work_type IN ('OFFICE','FIELD','WFH'))`.
@@ -224,7 +224,7 @@ Deactivated = `access_employees.active = false`. Existing checks already refuse 
 
 Routes in `profileApi`'s module, new prefix `employees-admin` (`/api/employees-admin/`): GET `` (query `q,status,department,offset`) → `{employees,total}`; GET `:id` → `EmployeeDetail`; POST `:id` → update; POST `:id/email` `{email}`; POST `:id/active` `{active, reason}`.
 
-`EmployeeDetail.managerId` and `updateEmployee({managerId})` set the one active reporting manager (same company, not self, null clears; `400 invalid_manager`; audit `employee.manager`). Only that manager sees and decides the person's leave and corrections (`access_reviews`, migration `011_default_manager.sql`); with none set it is the company's `access_companies.default_manager_id` (returned as `EmployeeDetail.defaultManager`), and with neither, or for the default manager's own requests, that company's HR and Admins. `workType` is retired: stored and accepted, but it no longer allows any punch.
+`EmployeeDetail.managerId` and `updateEmployee({managerId})` set the one active reporting manager (same company, not self, null clears; `400 invalid_manager`; audit `employee.manager`). A reporting manager may list and read their own people here (`birthDate` null, `history` empty) and nothing else; they change their team through `GET /api/profile/team/choices` and `POST /api/profile/team/:employeeId {managerId}`: hand over their own person, or take on someone without a manager. `EmployeeDetail.reports` lists the active people this person is the manager of, the default manager's included. Only that manager sees and decides the person's leave and corrections (`access_reviews`, migration `011_default_manager.sql`); with none set it is the company's `access_companies.default_manager_id` (returned as `EmployeeDetail.defaultManager` and `defaultManagerId`), and with neither, or for the default manager's own requests, that company's HR and Admins. `workType` is retired: stored and accepted, but it no longer allows any punch.
 
 ## 9. Live updates: `features/live`
 

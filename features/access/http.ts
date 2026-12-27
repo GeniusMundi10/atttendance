@@ -2,13 +2,13 @@
 import { portalIdentity } from '../../platform/auth.ts'
 import { transaction } from '../../platform/db.ts'
 import { body, HttpError, json, uuid } from '../../platform/http.ts'
-import { resolveAuthenticatedSubject } from './access.ts'
+import { listActing, resolveAuthenticatedSubject } from './access.ts'
 import type { Actor, QueryClient } from './access.ts'
-import { changeEmployeeEmail, listEmployees, readEmployee, setEmployeeActive, updateEmployee } from './employees.ts'
+import { changeEmployeeEmail, listEmployees, moveTeamMember, readEmployee, setEmployeeActive, teamChoices, updateEmployee } from './employees.ts'
 import { issueReset, listResets, rejectReset, requestReset } from './reset.ts'
 import { confirmPhoto, listDirectory, readProfile, startPhotoUpload, updateEmployeeProfile } from './profile.ts'
 import { readTeam } from './team.ts'
-/** Routes: GET me (employees change only their photo; HR sets birth date, department and role), POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET team (own role, manager and people), GET|POST :employeeId. */
+/** Routes: GET me (employees change only their photo; HR sets birth date, department and role), POST me/photo/upload-url, POST me/photo/confirm, GET directory, GET team (own role, manager and people), GET team/choices and POST team/:employeeId {managerId} (a manager changes their own team), GET acting (oneself and the people one may act for), GET|POST :employeeId. */
 export async function profileApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request)
   const get = request.method === 'GET', post = request.method === 'POST'
@@ -22,6 +22,13 @@ export async function profileApi(request: Request, parts: string[]): Promise<Res
     return run(async (tx, a) => ({ people: await listDirectory(tx, a) }))
   } else if (parts.length === 1 && get && parts[0] === 'team') {
     return run((tx, a) => readTeam(tx, a))
+  } else if (parts.length === 2 && get && parts[0] === 'team' && parts[1] === 'choices') {
+    return run((tx, a) => teamChoices(tx, a))
+  } else if (parts.length === 2 && post && parts[0] === 'team') {
+    const id = uuid(parts[1]), data = await body(request)
+    return run((tx, a) => moveTeamMember(tx, a, id, data.managerId))
+  } else if (parts.length === 1 && get && parts[0] === 'acting') {
+    return run((tx, a) => listActing(tx, a))
   } else if (parts.length === 1 && get) {
     const id = uuid(parts[0])
     return run((tx, a) => readProfile(tx, a, id))
@@ -32,7 +39,7 @@ export async function profileApi(request: Request, parts: string[]): Promise<Res
   throw new HttpError(404, 'unknown_endpoint')
 }
 
-/** Routes: GET ""(q,status,department,offset), GET|POST :id, POST :id/email, POST :id/active. Operators only. */
+/** Routes: GET ""(q,status,department,offset), GET|POST :id, POST :id/email, POST :id/active. Operators; a reporting manager may only list and read their own people. */
 export async function employeesAdminApi(request: Request, parts: string[]): Promise<Response> {
   const subject = await portalIdentity(request)
   const get = request.method === 'GET', post = request.method === 'POST'

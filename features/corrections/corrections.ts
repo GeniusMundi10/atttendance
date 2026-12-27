@@ -1,6 +1,6 @@
 // PURPOSE: Reserve correction dates, authorize per-date decisions, and derive effective attendance without rewriting punches.
 import { randomUUID } from 'node:crypto';
-import { assertSameCompany, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts';
+import { actsFor, assertSameCompany, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts';
 
 export class CorrectionError extends Error {
   readonly status: number;
@@ -90,15 +90,14 @@ async function checkedActor(client: QueryClient, actor: Actor): Promise<Actor> {
 
 export async function createCorrectionRequest(client: QueryClient, actor: Actor, raw: Record<string, unknown>): Promise<CorrectionDay[]> {
   const actingAs = await checkedActor(client, actor);
-  // An ADMIN may file for someone in their company: created approved, no monthly limit (contracts.md "Acting for someone").
+  // An ADMIN or the reporting manager may file for someone they act for: created approved, no monthly limit (contracts.md "Acting for someone").
   const onBehalf = raw.forEmployeeId !== undefined && raw.forEmployeeId !== null;
   if (onBehalf) {
-    if (actingAs.operatorRole !== 'ADMIN') throw new CorrectionError(403, 'admin_only');
     if (typeof raw.forEmployeeId !== 'string' || !UUID.test(raw.forEmployeeId)) throw new CorrectionError(400, 'invalid_employee_id');
-    if (typeof raw.reason !== 'string' || raw.reason.trim().length < 1) throw new CorrectionError(400, 'reason_required');
     if (raw.forEmployeeId === actingAs.employeeId) throw new CorrectionError(403, 'self_decision_forbidden');
-    await assertSameCompany(client, actor, raw.forEmployeeId);
+    if (!await actsFor(client, actingAs.employeeId, raw.forEmployeeId)) throw new CorrectionError(403, 'admin_only');
   }
+  if (typeof raw.reason !== 'string' || raw.reason.trim().length < 1) throw new CorrectionError(400, 'reason_required');
   const employee = onBehalf ? { ...actingAs, employeeId: raw.forEmployeeId as string } : actingAs;
   const reason = text(raw.reason, 'invalid_reason');
   if (!Array.isArray(raw.days) || raw.days.length < 1 || raw.days.length > 31) throw new CorrectionError(400, 'invalid_dates');
@@ -148,7 +147,7 @@ export async function createCorrectionRequest(client: QueryClient, actor: Actor,
 
 /**
  * mine: my days, every status (the profile counts approved ones against the limit). review: pending only. decided: my own decided days. review_decided: decided days a reviewer can see.
- * person: every status for `employeeId`, ADMIN/HR of the same company only.
+ * person: every status for `employeeId`, ADMIN/HR of the same company or their reporting manager.
  */
 export type CorrectionScope = 'mine' | 'decided' | 'review' | 'review_decided' | 'person';
 export async function listCorrectionDays(client: QueryClient, actor: Actor, scope: CorrectionScope, employeeId?: string): Promise<CorrectionDay[]> {
@@ -162,9 +161,11 @@ export async function listCorrectionDays(client: QueryClient, actor: Actor, scop
   else if (scope === 'review') condition = reviewable("='PENDING'");
   else if (scope === 'review_decided') condition = reviewable("<>'PENDING'");
   else if (scope === 'person') {
-    if (!viewer.operatorRole) throw new CorrectionError(403, 'access_denied');
     if (typeof employeeId !== 'string' || !UUID.test(employeeId)) throw new CorrectionError(400, 'invalid_employee_id');
-    await assertSameCompany(client, actor, employeeId);
+    if (!await actsFor(client, viewer.employeeId, employeeId)) {
+      if (!viewer.operatorRole) throw new CorrectionError(403, 'access_denied');
+      await assertSameCompany(client, actor, employeeId);
+    }
     params.push(employeeId);
     condition = 'd.employee_id=$2 AND $1::uuid IS NOT NULL';
   } else throw new CorrectionError(400, 'invalid_scope');
@@ -201,12 +202,11 @@ export async function decideCorrectionDay(client: QueryClient, actor: Actor, day
 }
 
 /**
- * An ADMIN settles one date of someone in their company, whatever was decided before and whoever the manager is: approve or reject it,
+ * An ADMIN or the reporting manager settles one date of someone they act for, whatever was decided before: approve or reject it,
  * or approve it with other times. Punches stay as recorded. The times and status replaced are kept in the person's change history.
  */
 export async function overrideCorrectionDay(client: QueryClient, actor: Actor, dayId: string, raw: Record<string, unknown>): Promise<CorrectionDay> {
   const admin = await checkedActor(client, actor);
-  if (admin.operatorRole !== 'ADMIN') throw new CorrectionError(403, 'admin_only');
   if (!UUID.test(dayId)) throw new CorrectionError(400, 'invalid_day_id');
   if (raw.decision !== 'APPROVE' && raw.decision !== 'REJECT') throw new CorrectionError(400, 'invalid_decision');
   const reason = text(raw.reason, 'reason_required');
@@ -214,7 +214,7 @@ export async function overrideCorrectionDay(client: QueryClient, actor: Actor, d
   if (!initial.rows[0]) throw new CorrectionError(404, 'correction_day_not_found');
   const owner = String(initial.rows[0].employee_id), date = String(initial.rows[0].work_date).slice(0, 10);
   if (owner === admin.employeeId) throw new CorrectionError(403, 'self_decision_forbidden');
-  await assertSameCompany(client, actor, owner);
+  if (!await actsFor(client, admin.employeeId, owner)) throw new CorrectionError(403, 'admin_only');
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('correction:month:' || $1 || ':' || $2, 0))", [owner, `${date.slice(0, 7)}-01`]);
   const was = (await client.query('SELECT revision,status,proposed_in_at,proposed_out_at FROM correction_days WHERE day_id=$1 FOR UPDATE', [dayId])).rows[0]!;
   if (was.revision !== raw.expectedRevision) throw new CorrectionError(409, 'stale_correction_revision');
@@ -236,6 +236,15 @@ export async function overrideCorrectionDay(client: QueryClient, actor: Actor, d
   await client.query('INSERT INTO access_employee_audit(employee_id,actor_employee_id,action,detail) VALUES ($1,$2,$3,$4::jsonb)',
     [owner, admin.employeeId, 'override.correction', JSON.stringify({ date, from: was.status, to, fromIn: oldIn, fromOut: oldOut, toIn: newIn, toOut: newOut, reason })]);
   return fromRow((await client.query(`${daySelect} WHERE d.day_id=$1`, [dayId])).rows[0]!);
+}
+
+/** What stands for one date (punches with approved corrections), for oneself or someone the actor acts for: fills the correction form. */
+export async function readCorrectionDay(client: QueryClient, actor: Actor, date: unknown, employeeId?: string): Promise<EffectiveDay> {
+  const viewer = await checkedActor(client, actor), id = employeeId ?? viewer.employeeId;
+  if (!validDate(date)) throw new CorrectionError(400, 'invalid_dates');
+  if (!UUID.test(id)) throw new CorrectionError(400, 'invalid_employee_id');
+  if (id !== viewer.employeeId && !await actsFor(client, viewer.employeeId, id)) throw new CorrectionError(403, 'access_denied');
+  return (await listEffectiveDaysByEmployee(client, [id], { from: date, to: date })).get(id)![0] ?? { date, in: null, out: null };
 }
 
 export async function listEffectiveDays(client: QueryClient, employeeId: string): Promise<EffectiveDay[]> {

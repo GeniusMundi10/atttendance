@@ -15,5 +15,11 @@ export function dayText(date: string): string {
 /** A moment as Indian time of day: "10:17 pm". */
 export const timeText = (iso: string) => clock.format(new Date(iso))
 
+/** Hours as people say them: "2 h", "45 min", "1 h 20 min". */
+export function hoursText(hours: number): string {
+  const total = Math.round(hours * 60), h = Math.floor(total / 60), m = total % 60
+  return [h || !m ? `${h} h` : '', m ? `${m} min` : ''].filter(Boolean).join(' ')
+}
+
 /** "Mon, 14 Dec – Fri, 18 Dec", or one day when both ends match. */
 export const dayRange = (from: string, to: string) => from === to ? dayText(from) : `${dayText(from)} – ${dayText(to)}`

@@ -63,12 +63,14 @@ test('WFH and field work: credits, approval, punches, flags and review', {
     await assert.rejects(setFieldEnabled(db, empA, emp, { kind: 'WFH', enabled: true }), AccessDeniedError)
     await assert.rejects(allocateCredits(db, adminA, emp, give(2)), status(403, 'not_enabled'))
     await setFieldEnabled(db, adminA, emp, { kind: 'WFH', enabled: true })
-    await assert.rejects(allocateCredits(db, bossA, emp, give(2)), AccessDeniedError)
+    await assert.rejects(allocateCredits(db, bossA, other, give(2)), AccessDeniedError) // not their person
+    await assert.rejects(allocateCredits(db, bossA, boss, give(2)), AccessDeniedError) // never their own
+    await assert.rejects(setFieldEnabled(db, bossA, other, { kind: 'WFH', enabled: true }), AccessDeniedError)
     await assert.rejects(allocateCredits(db, adminA, emp, give(2, { reference: ' ' })), status(400, 'reference_required'))
     await assert.rejects(allocateCredits(db, adminA, emp, give(1.5)), status(400, 'invalid_amount'))
     await assert.rejects(allocateCredits(db, adminA, emp, give(-1)), status(409, 'balance_below_zero'))
     await assert.rejects(applyFieldRequest(db, empA, ask(d1)), status(409, 'no_credits'))
-    await allocateCredits(db, adminA, emp, give(2))
+    await allocateCredits(db, bossA, emp, give(2)) // their reporting manager, like an Admin
     assert.deepEqual((await fieldMe(db, empA)).options, [{ kind: 'WFH', balance: 2 }])
 
     // Today onwards, working days, with a reason, only for an enabled option, not on a day of leave

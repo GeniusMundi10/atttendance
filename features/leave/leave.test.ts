@@ -24,7 +24,7 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     const scheduleSql=await readFile(fileURLToPath(new URL('../schedule/migrations/001_schedule.sql',import.meta.url)),'utf8')
     const leaveTypeSql=await readFile(fileURLToPath(new URL('./migrations/002_leave_type.sql',import.meta.url)),'utf8')
     await a.query(accessSql);await a.query(leaveSql);await a.query(leaveTypeSql);await a.query(scheduleSql)
-    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
+    for (const f of ['../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','./migrations/007_short_leave_minutes.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql']) await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const next=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10)
     const employee=randomUUID(),manager=randomUUID(),stranger=randomUUID(),hr=randomUUID(),admin=randomUUID()
@@ -150,17 +150,18 @@ test('monthly paid day is reserved once and only scoped actors decide it',{
     await tx(a,()=>decidePaidLeave(a,adminActor,{id:half.id,decision:'APPROVE',reason:'Approved'}))
     assert.deepEqual(await getLeaveBalance(a,me),{month:today.slice(0,7),credit:1,available:0,reserved:0.5,used:0.5,shortHoursLeft:8,optionalHolidayLeft:1,optionalHolidayFrom:null})
     await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:1,shortStart:'10:00',portion:'FIRST_HALF'}),code('invalid_portion'))
-    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:3.5,shortStart:'10:00'}),code('invalid_short_hours'))
-    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:1.25,shortStart:'10:00'}),code('invalid_short_hours'))
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:2+1/60,shortStart:'10:00'}),code('invalid_short_hours'))
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:0.51,shortStart:'10:00'}),code('invalid_short_hours'))
     await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:0,shortStart:'10:00'}),code('invalid_short_hours'))
-    // Five and a half of the month's eight hours are already taken.
+    // 6 h 50 min of the month's eight hours are already taken: 70 minutes are left, to the minute.
     await a.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)',[policy,monthStart])
-    for (const h of [2,2,1.5]) await a.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours)
+    for (const h of [2,2,1.5,80/60]) await a.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours)
       VALUES ($1,$2,$3,$3,'APPROVED','x','SHORT',$4)`,[randomUUID(),policy,monthStart,h])
-    assert.equal((await getLeaveBalance(a,me)).shortHoursLeft,2.5)
-    await apply({workDate:d3,leaveType:'SHORT',shortHours:2.5,shortStart:'10:00'})
+    assert.equal((await getLeaveBalance(a,me)).shortHoursLeft,70/60)
+    await assert.rejects(apply({workDate:d3,leaveType:'SHORT',shortHours:71/60,shortStart:'10:00'}),code('short_leave_limit'))
+    await apply({workDate:d3,leaveType:'SHORT',shortHours:70/60,shortStart:'10:00'})
     assert.equal((await getLeaveBalance(a,me)).shortHoursLeft,0)
-    await assert.rejects(apply({workDate:d4,leaveType:'SHORT',shortHours:0.5,shortStart:'10:00'}),code('short_leave_limit'))
+    await assert.rejects(apply({workDate:d4,leaveType:'SHORT',shortHours:1/60,shortStart:'10:00'}),code('short_leave_limit'))
     await apply({workDate:d4,leaveType:'UNPAID'})
     // Optional holiday: restricted dates only, three months after joining, once a year.
     await assert.rejects(apply({workDate:d5,leaveType:'OPTIONAL'}),code('not_restricted_holiday'))
@@ -197,7 +198,7 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await a.query(`CREATE SCHEMA "${schema}"`)
     await a.query(`SET search_path TO "${schema}"`)
     for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
-      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
+      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','./migrations/007_short_leave_minutes.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
       await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const today=(await a.query("SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d")).rows[0].d as string
     const add=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
@@ -268,6 +269,8 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await assert.rejects(sapply({shortStart:'09:00'}),code('short_outside_shift'))
     await assert.rejects(sapply({shortStart:'17:00'}),code('short_outside_shift'))
     await sapply({shortStart:'16:30'})
+    await assert.rejects(sapply({shortHours:0.5,shortStart:'10:00'}),code('date_already_requested'))  // one a day
+    await assert.rejects(tx(()=>applyForPaidLeave(a,sm.actor,{workDate:shortDay,note:'x',leaveType:'PAID',portion:'FIRST_HALF'})),code('date_already_requested'))
     assert.equal((await listLeaveRequests(a,sm.actor)).find(r=>r.leaveType==='SHORT')?.shortStart,'16:30')
 
     // Attachments, with Storage stubbed.
@@ -309,7 +312,7 @@ test('ranges, short-leave start, batch decisions and attachments',{
     const firstDay=workday(lastFirst)
     await tx(()=>applyForPaidLeave(a,pa.actor,{workDate:firstDay,note:'Forgot',leaveType:'PAID'}))
 
-    // Acting for someone: ADMIN only, same company, reason required, approved and logged, window and optional wait skipped.
+    // Acting for someone: ADMIN (or the reporting manager, below), same company, reason required, approved and logged, window and optional wait skipped.
     const adm=await person('Adm'), tgt=await person('Target'), hrp=await person('Hr')
     await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[adm.id])
     await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'HR')",[hrp.id])
@@ -343,6 +346,15 @@ test('ranges, short-leave start, batch decisions and attachments',{
     await a.query('UPDATE access_employees SET joined_on=$2 WHERE id=$1',[tgt.id,today])
     await assert.rejects(tx(()=>applyForPaidLeave(a,tgt.actor,{workDate:fest,note:'Mine',leaveType:'OPTIONAL'})),code('optional_holiday_not_yet'))
     assert.equal((await forTgt(admA,{workDate:fest,leaveType:'OPTIONAL'})).days[0],fest)
+    // A reporting manager acts for their own people only, never for themselves.
+    const byMgr=(id:string,workDate=old)=>tx(()=>applyForPaidLeave(a,mgr.actor,{workDate,leaveType:'PAID',forEmployeeId:id,reason:'Called me'}))
+    const forEmp=await byMgr(emp.id)
+    assert.equal((await listLeaveRequests(a,mgr.actor,emp.id)).find(r=>r.id===forEmp.id)?.status,'APPROVED')
+    assert.match((await attachmentUploadUrl(a,mgr.actor,forEmp.id)).uploadUrl,/^https:/)
+    assert.equal((await getLeaveBalance(a,mgr.actor,emp.id)).credit,1)
+    await assert.rejects(byMgr(tgt.id),code('admin_only'))
+    await assert.rejects(byMgr(mgr.id),code('self_decision_forbidden'))
+    await assert.rejects(listLeaveRequests(a,mgr.actor,tgt.id),code('admin_only'))
     // The Admin who filed may attach a document to the approved request; another Admin and HR may not.
     const adm2=await person('Adm2'); await a.query("INSERT INTO access_operator_roles(employee_id,role) VALUES ($1,'ADMIN')",[adm2.id])
     const adm2A=await resolveAuthenticatedSubject(a,{authProvider:'issuer',authSubject:adm2.id,aal:'aal1'})
@@ -365,7 +377,7 @@ test('ranges, short-leave start, batch decisions and attachments',{
   }
 })
 
-test('picked days, roll back while pending, and the default manager',{
+test('picked days, halves of one day, cancelling, and the default manager',{
   skip: !process.env.LEAVE_TEST_DATABASE_URL && 'Set LEAVE_TEST_DATABASE_URL for PostgreSQL test',
 },async ()=>{
   const pg=await import('pg')
@@ -377,7 +389,7 @@ test('picked days, roll back while pending, and the default manager',{
     await a.query(`CREATE SCHEMA "${schema}"`)
     for (const c of clients) await c.query(`SET search_path TO "${schema}"`)
     for (const f of ['../access/migrations/001_access.sql','../access/migrations/002_employee_code.sql','../access/migrations/003_signup_requests.sql','./migrations/001_paid_leave.sql','./migrations/002_leave_type.sql','../schedule/migrations/001_schedule.sql',
-      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
+      '../access/migrations/008_joined_on.sql','../access/migrations/009_company.sql','../access/migrations/011_default_manager.sql','./migrations/003_policy.sql','./migrations/004_leave_more.sql','./migrations/005_short_leave_halves.sql','./migrations/006_cancelled.sql','./migrations/007_short_leave_minutes.sql','../schedule/migrations/005_policy_day.sql','../schedule/migrations/006_employee_timings.sql'])
       await a.query(await readFile(fileURLToPath(new URL(f,import.meta.url)),'utf8'))
     const person=async(name:string,role?:'ADMIN')=>{
       const id=randomUUID()
@@ -401,6 +413,13 @@ test('picked days, roll back while pending, and the default manager',{
     const [d1,d2,d3,d4]=free as [string,string,string,string]
     assert.equal(calendar.paidLeft[next],1)
     assert.ok(calendar.days.some(d=>d.state==='off'))
+    // A holiday comes with its name, for the apply form.
+    const site=randomUUID(), holiday=randomUUID()
+    await a.query('INSERT INTO access_sites(id,name) VALUES ($1,$2)',[site,'Holiday site'])
+    await a.query(`INSERT INTO schedule_holidays(id,site_id,shift_id,holiday_date,name,classification)
+      SELECT $1,$2,id,$3,'Founders Day','HOLIDAY' FROM schedule_shifts WHERE id='6f1d0c1e-5a52-4f0e-9a39-0a1b8f3c2d01'`,[holiday,site,d1])
+    assert.deepEqual((await leaveCalendar(a,emp.actor)).days.find(d=>d.date===d1),{date:d1,state:'holiday',name:'Founders Day'})
+    await a.query('UPDATE schedule_holidays SET removed_at=now() WHERE id=$1',[holiday])
     const day=(date:string,leaveType:string,portion='FULL')=>({date,leaveType,portion})
     const pick=(days:unknown)=>tx(()=>applyForPaidLeave(a,emp.actor,{days,note:'Trip'}))
     await assert.rejects(pick([]),code('invalid_days'))
@@ -433,24 +452,57 @@ test('picked days, roll back while pending, and the default manager',{
     const own=await tx(()=>applyForPaidLeave(a,boss.actor,{days:[day(d1,'PAID')],note:'Mine'}))
     assert.ok((await listLeaveRequests(a,admin.actor)).some(r=>r.id===own.id&&r.canDecide))
 
-    // Roll back: own and pending only; the whole request goes, the paid day comes back and the dates are free again.
+    // Cancel while pending: own only; the whole request goes, the paid day comes back and the dates are free again.
     await assert.rejects(tx(()=>cancelLeave(a,admin.actor,made.id)),AccessDeniedError)
     await tx(()=>cancelLeave(a,emp.actor,made.id))
     assert.ok((await mine()).every(r=>r.status==='CANCELLED'&&!r.canDecide&&!r.canOverride))
     assert.equal(await left(),1)
     await assert.rejects(tx(()=>cancelLeave(a,emp.actor,made.id)),code('request_cancelled'))
     await assert.rejects(tx(()=>decidePaidLeave(a,boss.actor,{id:made.id,decision:'APPROVE',reason:'Late'})),code('request_cancelled'))
-    // Stale screen: approved in the meantime, so the roll back is refused and nothing changes.
+    // Approved leave still ahead can be cancelled too: the paid day comes back and the step is logged from APPROVED.
     const again=await pick([day(d1,'PAID')])
     await tx(()=>decidePaidLeave(a,boss.actor,{id:again.id,decision:'APPROVE',reason:'ok'}))
-    await assert.rejects(tx(()=>cancelLeave(a,emp.actor,again.id)),code('already_decided'))
-    assert.equal((await listLeaveRequests(a,emp.actor)).find(r=>r.id===again.id)?.status,'APPROVED')
-    // Both at once: exactly one wins, and the balance matches the winner.
-    const race=await pick([day(d2,'UNPAID')])
+    assert.equal(await left(),0)
+    await tx(()=>cancelLeave(a,emp.actor,again.id))
+    assert.equal(await left(),1)
+    assert.deepEqual((await a.query("SELECT from_status FROM leave_decisions WHERE request_id=$1 AND to_status='CANCELLED'",[again.id])).rows,[{from_status:'APPROVED'}])
+    // Some days of an approved request, one of them past: only named days go, past ones never, and what goes leaves the batch.
+    const reqs=async(ids:string)=>(await listLeaveRequests(a,emp.actor)).filter(r=>r.batchId===ids).map(r=>r.workDate+' '+r.status).sort()
+    const past=calendar.days.filter(d=>d.date<calendar.days.at(-1)!.date&&d.state==='open')[0]!.date  // the start of last month
+    const trip=await tx(()=>applyForPaidLeave(a,boss.actor,{days:[day(past,'PAID'),day(d1,'PAID'),day(d3,'UNPAID'),day(d4,'UNPAID')],forEmployeeId:emp.id,reason:'Phone'}))
+    await assert.rejects(tx(()=>cancelLeave(a,emp.actor,trip.id,[])),code('invalid_days'))
+    await assert.rejects(tx(()=>cancelLeave(a,emp.actor,trip.id,[d2])),code('invalid_days'))
+    await assert.rejects(tx(()=>cancelLeave(a,emp.actor,trip.id,[past,d1])),code('leave_already_taken'))
+    assert.equal(await left(),0)
+    await tx(()=>cancelLeave(a,emp.actor,trip.id,[d1,d3]))
+    assert.equal(await left(),1)
+    assert.deepEqual(await reqs(trip.batchId!),[past+' APPROVED',d4+' APPROVED'])
+    const gone=(await listLeaveRequests(a,emp.actor)).filter(r=>r.status==='CANCELLED'&&[d1,d3].includes(r.workDate)&&r.batchId!==made.batchId&&r.batchId)
+    assert.equal(new Set(gone.map(r=>r.batchId)).size,1)
+    await tx(()=>cancelLeave(a,emp.actor,trip.id))  // without names: every day still ahead
+    assert.deepEqual(await reqs(trip.batchId!),[past+' APPROVED'])
+    await assert.rejects(tx(()=>cancelLeave(a,emp.actor,trip.id)),code('leave_already_taken'))
+    // First half, then the second half of the same day; a third request or a full day does not fit.
+    const half=(leaveType:string,portion:string)=>pick([day(d1,leaveType,portion)])
+    const first=await half('PAID','FIRST_HALF')
+    assert.deepEqual((await leaveCalendar(a,emp.actor)).days.find(d=>d.date===d1),{date:d1,state:'open',taken:'FIRST_HALF'})
+    await assert.rejects(half('PAID','FIRST_HALF'),code('date_already_requested'))
+    await assert.rejects(half('PAID','FULL'),code('date_already_requested'))
+    await assert.rejects(tx(()=>applyForPaidLeave(a,emp.actor,{workDate:d1,note:'x',leaveType:'SHORT',shortHours:1,shortStart:'10:00'})),code('date_already_requested'))
+    const second=await half('PAID','SECOND_HALF')
+    assert.deepEqual((await leaveCalendar(a,emp.actor)).days.find(d=>d.date===d1),{date:d1,state:'requested'})
+    // Rejected, asked again, then revived: refused, as that half is taken.
+    await tx(()=>decidePaidLeave(a,boss.actor,{id:second.id,decision:'REJECT',reason:'no'}))
+    const retry=await half('PAID','SECOND_HALF')
+    await assert.rejects(tx(()=>decidePaidLeave(a,boss.actor,{id:second.id,decision:'APPROVE',reason:'yes'})),code('date_already_requested'))
+    for (const r of [first,retry]) await tx(()=>cancelLeave(a,emp.actor,r.id))
+    // Both at once: whoever comes second either works on the new status (cancelling approved leave is allowed) or is refused; the paid day follows.
+    const race=await pick([day(d2,'PAID')])
     const raced=await Promise.allSettled([
       tx(()=>cancelLeave(a,emp.actor,race.id)),
       tx(()=>decidePaidLeave(b,boss.actor,{id:race.id,decision:'APPROVE',reason:'ok'}),b)])
-    assert.equal(raced.filter(r=>r.status==='fulfilled').length,1)
+    const ended=(await listLeaveRequests(a,emp.actor)).find(r=>r.id===race.id)!.status
+    assert.deepEqual([ended,await left()],raced[0]!.status==='fulfilled'?['CANCELLED',1]:['APPROVED',0])
     assert.ok(raced.every(r=>r.status==='fulfilled'||(r.reason instanceof LeaveError&&r.reason.status===409)))
   } finally {
     await Promise.all(clients.map(c=>c.query('ROLLBACK').catch(()=>{})))

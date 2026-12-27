@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: Searchable, paged list of employees for Admin; each row opens that person's page.
+// PURPOSE: Searchable, paged list of employees for Admin (a reporting manager's own people); each row opens that person's page.
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Icon, api, cached, useAuth } from '../AppShell'
@@ -15,7 +15,7 @@ const STATUSES = [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 
 export function PeopleList() {
-  const { token } = useAuth()
+  const { token, manager } = useAuth()
   const { marks, halves } = useFieldMarks(today)
   const [input, setInput] = useState('')
   const [q, setQ] = useState('')
@@ -44,14 +44,14 @@ export function PeopleList() {
   }
 
   return <div className="card">
-    <h2>People</h2>
+    {!manager && <h2>People</h2>}
     <div className="pl-controls">
       <div className="pl-top"><label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search name, code, email or number" aria-label="Search people" value={input} onChange={e => setInput(e.target.value)} /></label>
         <button type="button" className={'pl-filter' + (status !== 'active' || department ? ' on' : '')} aria-label="Filters" aria-expanded={filters} onClick={() => setFilters(f => !f)}><Icon name="filter" size={18} /></button></div>
       {filters && <>
-      <div className="segmented" role="group" aria-label="Status">
+      {!manager && <div className="segmented" role="group" aria-label="Status">
         {STATUSES.map(([key, label]) => <button key={key} type="button" aria-pressed={status === key} className={status === key ? 'on' : undefined} onClick={() => setStatus(key)}>{label}</button>)}
-      </div>
+      </div>}
       <select aria-label="Department" value={department} onChange={e => setDepartment(e.target.value)}>
         <option value="">All departments</option>
         {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}

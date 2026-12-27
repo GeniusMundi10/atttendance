@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, useAuth } from '../AppShell'
 import { duration } from '../Home'
-import { dayText } from '../dates'
+import { dayText, hoursText } from '../dates'
 import { Avatar } from '../Avatar'
 import { DayRow, worked, type EffectiveDay, type Receipt } from '../history/DayRow'
 import { FieldIcon, markText, monthEnd, useFieldMarks } from '../field/marks'
@@ -40,7 +40,7 @@ const sumReports = (list: MonthReport[]): MonthReport => list.length === 1 ? lis
 }
 const PORTION: Record<string, string> = { FULL: 'Full day', FIRST_HALF: '1st half', SECOND_HALF: '2nd half' }
 const TYPE: Record<string, string> = { PAID: 'Paid', UNPAID: 'Unpaid', OPTIONAL: 'Optional holiday', SHORT: 'Short' }
-const STATUS: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Rolled back' }
+const STATUS: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Cancelled' }
 
 function Person({ id, month, days, punches, kinds, halves }: { id: string, month: string, days: EffectiveDay[], punches: Receipt[], kinds: Record<string, 'WFH' | 'FIELD'> | undefined, halves: Record<string, 'FIRST_HALF' | 'SECOND_HALF'> | undefined }) {
   const { token } = useAuth()
@@ -59,7 +59,7 @@ function Person({ id, month, days, punches, kinds, halves }: { id: string, month
   const short = (report?.days ?? []).reduce((n, d) => n + d.shortLeaveHours, 0)
   const wfh = Object.keys(kinds ?? {}).filter(d => d.startsWith(month)).reduce((n, d) => n + (halves?.[d] ? 0.5 : 1), 0)
   const cells: [string, string][] = t ? [['Present', num(t.present)], ['Late', num(t.lateCount)], ['Paid', num(t.paidLeave)], ['Unpaid', num(t.unpaidLeave)],
-    ['Optional', num(t.optionalHolidays)], ['Short', num(short) + ' h'], ['WFH', num(wfh)], ['Payable', num(t.payableDays)]] : []
+    ['Optional', num(t.optionalHolidays)], ['Short', hoursText(short)], ['WFH', num(wfh)], ['Payable', num(t.payableDays)]] : []
   const n = (count: number, one: string) => `${count} ${count === 1 ? one : one + 's'}`
   return <>
     {!t ? <p className="muted">Loading…</p> : <div className="rec-totals">{cells.map(([label, value]) => <div key={label}><b>{value}</b><span>{label}</span></div>)}</div>}
@@ -69,7 +69,7 @@ function Person({ id, month, days, punches, kinds, halves }: { id: string, month
     </Fold>}
     {!!leave?.length && <Fold title="Leave" sub={n(leave.length, 'request')}>
       <ul className="rec-list">{leave.map(r => <li key={r.id}>
-        <b>{dayText(r.workDate)}</b><span>{TYPE[r.leaveType] ?? r.leaveType} · {r.leaveType === 'SHORT' ? `${r.shortHours} h` : PORTION[r.portion] ?? r.portion}</span>
+        <b>{dayText(r.workDate)}</b><span>{TYPE[r.leaveType] ?? r.leaveType} · {r.leaveType === 'SHORT' ? hoursText(r.shortHours ?? 0) : PORTION[r.portion] ?? r.portion}</span>
         <small className="muted">{[STATUS[r.status] ?? r.status, r.decidedBy && 'by ' + r.decidedBy, r.decisionReason].filter(Boolean).join(' · ')}</small>
       </li>)}</ul>
     </Fold>}

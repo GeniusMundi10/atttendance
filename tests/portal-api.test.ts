@@ -109,16 +109,18 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   assert.deepEqual([monday.startTime, monday.requiredMinutes, monday.halfDayMinutes], ['11:00', 360, 180])
   assert.equal((await call(admin, 'schedule/today?date=2026-12-14')).team[employee].startTime, '11:00')
 
-  // Leave on someone's behalf, over HTTP: forEmployeeId and reason reach the server; only an Admin may use them.
+  // Leave on someone's behalf, over HTTP: forEmployeeId and reason reach the server; an Admin or the person's manager may use them.
   let past = '', back = 100
   do past = new Date(Date.now() + 330 * 60000 - back++ * 86400000).toISOString().slice(0, 10)
   while ([0, 6].includes(new Date(past + 'T00:00:00Z').getUTCDay()))
   const asLeave = { workDate: past, leaveType: 'PAID', forEmployeeId: employee, reason: 'Told by phone' }
   const refused = (as: string, path: string, body?: unknown) => call(as, path, body).then(() => 'ok', (e: Error) => e.message)
-  assert.match(await refused(manager, 'leave/requests', asLeave), /403 admin_only/)
+  assert.match(await refused(employee, 'leave/requests', { ...asLeave, forEmployeeId: manager }), /403 admin_only/)
   assert.match(await refused(admin, 'leave/requests', { ...asLeave, reason: '' }), /400 reason_required/)
   assert.match(await refused(employee, `leave/requests?employeeId=${employee}`), /403 admin_only/)
-  await call(admin, 'leave/requests', asLeave)
+  await call(manager, 'leave/requests', asLeave)
+  const acting = async (as: string) => (await call(as, 'profile/acting')).people.map((p: any) => p.employeeId).sort()
+  assert.deepEqual([await acting(admin), await acting(manager), await acting(employee)], [[manager, employee].sort(), [employee], []])
   const [made] = (await call(admin, `leave/requests?employeeId=${employee}`)).requests
   assert.deepEqual([made.workDate, made.status, made.decidedBy, made.decisionReason], [past, 'APPROVED', 'Person', 'Told by phone'])
   assert.equal((await call(admin, `leave/balance?employeeId=${employee}`)).balance.credit, 1)
@@ -131,6 +133,9 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   const queued = async (as: string) => (await call(as, 'leave/requests')).requests.filter((r: any) => r.batchId === several.batchId).length
   assert.deepEqual([await queued(manager), await queued(admin)], [2, 0])
   assert.match(await refused(manager, `leave/requests/${several.id}/cancel`, {}), /403 access_denied/)
+  // `dates` reaches the server: one day goes first, then the rest.
+  await call(employee, `leave/requests/${several.id}/cancel`, { dates: [p2] })
+  assert.equal(await queued(manager), 1)
   await call(employee, `leave/requests/${several.id}/cancel`, {})
   assert.match(await refused(employee, `leave/requests/${several.id}/cancel`, {}), /409 request_cancelled/)
   // Corrections: an Admin filing for someone passes forEmployeeId and reason through the route; it lands approved and shows in the person scope.
@@ -138,4 +143,16 @@ test('manager, credits, request and approval through the HTTP routes', async t =
     days: [{ date: '2026-12-14', proposedIn: '2026-12-14T04:00:00Z' }] })).days[0]
   assert.deepEqual([filed.status, filed.employeeId, filed.overrideReason], ['APPROVED', employee, 'Kiosk was down'])
   assert.deepEqual((await call(admin, `corrections/requests?scope=person&employeeId=${employee}`)).days.map((d: any) => d.dayId), [filed.dayId])
+  // The day's times for the form: own, or of someone one acts for.
+  for (const [as, q] of [[employee, ''], [manager, '&employeeId=' + employee]] as const) {
+    const { day } = await call(as, 'corrections/day?date=2026-12-14' + q)
+    assert.deepEqual([day.in.recordedAt, day.out], ['2026-12-14T04:00:00.000Z', null])
+  }
+  assert.match(await refused(employee, 'corrections/day?date=2026-12-14&employeeId=' + manager), /403 access_denied/)
+  // Admin access: given and taken away, both in the person's history; never one's own.
+  await call(admin, `admin/employees/${manager}/promote`, {})
+  assert.match(await refused(manager, `admin/employees/${manager}/demote`, {}), /403 access_denied/)
+  await call(admin, `admin/employees/${manager}/demote`, {})
+  assert.match(await refused(manager, 'admin/candidates'), /403 access_denied/)
+  assert.deepEqual((await call(admin, 'employees-admin/' + manager)).history.map((h: any) => h.action).filter((a: string) => a.startsWith('admin.')), ['admin.revoke', 'admin.grant'])
 })

@@ -11,7 +11,7 @@ import type { Profile } from '../../../../features/access/profile.ts'
 import Documents from './Documents'
 import { Fold } from '../admin/Fold'
 import { toast } from '../Toast'
-import { useTeam } from '../team/TeamCard'
+import { useTeam } from './useTeam'
 import './profile.css'
 
 type Leave = { employeeId: string, workDate: string, leaveType: 'PAID' | 'UNPAID', status: string }
@@ -141,8 +141,8 @@ export default function ProfilePage() {
               <button disabled={busy || !faceReason.trim()}>{busy ? 'Sending…' : 'Ask HR to reset my face'}</button>
             </form>}
       </Fold>
-
-      <button type="button" className="secondary full sign-out" onClick={signOut}><Icon name="logout" size={18} />Sign out</button>
     </>}
+    {/* Always here: when the profile cannot load, signing in again is often the way out. */}
+    <button type="button" className="secondary full sign-out" onClick={signOut}><Icon name="logout" size={18} />Sign out</button>
   </section>
 }

@@ -1,5 +1,5 @@
 'use client'
-// PURPOSE: /admin/employee?id=: one person's details, status, onboarding, documents, face reset and change history for HR/Admin.
+// PURPOSE: /admin/employee?id=: one person's details, team, status, onboarding, documents, face reset and change history for HR/Admin; a reporting manager gets the parts they may use for their own people.
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -12,6 +12,8 @@ import { ShiftTimings } from '../ShiftTimings'
 import { Fold } from '../Fold'
 import { ROLE } from '../PeopleList'
 import { Override } from '../Override'
+import { HandOver, TeamMembers } from '../TeamMembers'
+import '../../profile/profile.css'
 import '../../field/field.css'
 import { WORK_LABELS, type EmployeeDetail } from '../people-types'
 import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
@@ -87,12 +89,14 @@ function sentence(h: EmployeeDetail['history'][number]) {
     what = `overrode ${kind} for ${dayText(String(d.date))}: ${d.from === d.to ? retimed ? 'changed the times' : `changed ${word(d.fromType)} to ${word(d.toType)}` : `${word(d.from)} to ${word(d.to)}`} (${String(d.reason ?? '')})`
   }
   else if (h.action === 'employee.reactivate') what = 'reactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
+  else if (h.action === 'admin.grant' || h.action === 'admin.revoke') what = h.action === 'admin.grant' ? 'gave admin access' : 'removed admin access'
   else what = h.action
   return `${who} ${what} · ${when.format(new Date(h.at))}`
 }
 
 function Employee() {
-  const { token, operator, operatorRole, me } = useAuth()
+  const { token, operator, operatorRole, manager, me } = useAuth()
+  const lead = operatorRole === 'ADMIN' || manager // decides for this person; the server checks whose manager
   const params = useSearchParams()
   const id = params.get('id') ?? ''
   const [emp, setEmp] = useState<EmployeeDetail | null>(null)
@@ -120,13 +124,13 @@ function Employee() {
     setForm({ displayName: e.displayName, email: e.email ?? '', whatsappNumber: e.whatsappNumber ?? '', department: e.department ?? '', jobTitle: e.jobTitle ?? '', managerId: e.managerId ?? '', birthDate: e.birthDate ?? '', joinedOn: e.joinedOn ?? '' })
   }, [])
   useEffect(() => {
-    if (!operator || !id) return
+    if ((!operator && !manager) || !id) return
     const c = new AbortController()
     Promise.all([
       api<EmployeeDetail>('/api/employees-admin/' + encodeURIComponent(id), token, { signal: c.signal }),
-      api<{ people: OnboardingStatus[] }>('/api/onboarding/people', token, { signal: c.signal }).catch(() => ({ people: [] as OnboardingStatus[] })),
+      manager ? { people: [] } : api<{ people: OnboardingStatus[] }>('/api/onboarding/people', token, { signal: c.signal }).catch(() => ({ people: [] as OnboardingStatus[] })),
       // The directory only feeds the reporting-manager list, so the page still opens without it (for example when photo storage is down).
-      api<{ people: DirectoryEntry[] | null }>('/api/profile/directory', token, { signal: c.signal }).catch(e => {
+      manager ? { people: [] } : api<{ people: DirectoryEntry[] | null }>('/api/profile/directory', token, { signal: c.signal }).catch(e => {
         if (e instanceof ApiError && (e.code === 'access_denied' || e.code === 'forbidden')) throw e
         return { people: null }
       }),
@@ -137,7 +141,7 @@ function Employee() {
         else setLoadError('Could not load this person. Pull down to try again.')
       })
     return () => c.abort()
-  }, [token, operator, id, n, fill])
+  }, [token, operator, manager, id, n, fill])
   useEffect(() => {
     if (wantsReset && emp && resetRef.current) { resetRef.current.open = true; resetRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
   }, [wantsReset, emp?.employeeId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -189,7 +193,7 @@ function Employee() {
   const mark = fieldToday.marks[id]?.[today], half = fieldToday.halves[id]?.[today]
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }))
 
-  if (!operator || denied) return <section><h1>Employee</h1><p className="muted">You don't have access to this page.</p></section>
+  if ((!operator && !manager) || denied) return <section><h1>Employee</h1><p className="muted">You don't have access to this page.</p></section>
   return <section className="admin">
     <Link href="/" className="back"><Icon name="chevron" size={16} />Home</Link>
     {!id ? <p className="muted">No one selected.</p> : loadError ? <p className="form-error" role="alert">{loadError}</p> : !emp ? <p className="muted">Loading…</p> : <>
@@ -206,10 +210,16 @@ function Employee() {
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
 
-      {operatorRole === 'ADMIN' && me?.employeeId !== id && <Override key={'override-' + id} employeeId={id} name={emp.displayName} onChanged={() => setN(v => v + 1)} />}
+      {lead && me?.employeeId !== id && <Override key={'override-' + id} employeeId={id} name={emp.displayName} onChanged={() => setN(v => v + 1)} />}
 
-      <Fold title="Details" icon="user" group="person" sub={[form.department && DEPARTMENT_LABELS[form.department as keyof typeof DEPARTMENT_LABELS], form.jobTitle].filter(Boolean).join(' · ') || form.email || 'Name, contact, role and manager'}>
-      <form className="emp-form" onSubmit={save}>
+      <Fold title="Details" icon="user" group="person" sub={[form.department && DEPARTMENT_LABELS[form.department as keyof typeof DEPARTMENT_LABELS], form.jobTitle].filter(Boolean).join(' · ') || form.email || (manager ? 'Contact and role' : 'Name, contact, role and manager')}>
+      {manager ? <><dl className="profile-facts">
+        <dt>Email</dt><dd>{emp.email ?? 'Not set'}</dd>
+        <dt>WhatsApp</dt><dd>{emp.whatsappNumber ?? 'Not set'}</dd>
+        <dt>Department</dt><dd>{emp.department ? DEPARTMENT_LABELS[emp.department] : 'Not set'}</dd>
+        <dt>Role</dt><dd>{emp.jobTitle ?? 'Not set'}</dd>
+        <dt>Joined</dt><dd>{emp.joinedOn ? dayText(emp.joinedOn) : 'Not set'}</dd>
+      </dl><HandOver emp={emp} /></> : <form className="emp-form" onSubmit={save}>
         <label>Full name<input required maxLength={120} value={form.displayName} onChange={set('displayName')} /></label>
         <label>Email (sign-in)<input type="email" value={form.email} onChange={set('email')} /></label>
         <label>WhatsApp number<input type="tel" placeholder="+91 98765 43210" value={form.whatsappNumber} onChange={set('whatsappNumber')} /></label>
@@ -227,13 +237,14 @@ function Employee() {
         <BirthDate value={form.birthDate} onChange={v => setForm(f => ({ ...f, birthDate: v }))} />
         <label>Joining date<input type="date" value={form.joinedOn} onChange={set('joinedOn')} /></label>
         <div><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
-      </form>
+      </form>}
       </Fold>
 
-      {operatorRole === 'ADMIN' && emp.active && <ShiftTimings key={'timings-' + id} employeeId={id} />}
-      {operatorRole === 'ADMIN' && emp.active && <FieldSettings key={'field-' + id} employeeId={id} />}
+      {operator && emp.active && <TeamMembers key={'team-' + id} emp={emp} people={people} onChanged={() => setN(v => v + 1)} />}
+      {lead && emp.active && <ShiftTimings key={'timings-' + id} employeeId={id} />}
+      {lead && emp.active && <FieldSettings key={'field-' + id} employeeId={id} />}
 
-      <Fold title="Status" icon="lock" group="person" sub={emp.active ? 'Active' : 'Inactive'}>
+      {operator && <><Fold title="Status" icon="lock" group="person" sub={emp.active ? 'Active' : 'Inactive'}>
         {emp.active ? !deactivating ? <button type="button" className="secondary" onClick={() => setDeactivating(true)}>Deactivate</button> : <form className="emp-form" onSubmit={ev => { ev.preventDefault(); if (statusReason.trim()) setStatusConfirm(true) }}>
           <label>Reason (kept for audit)<textarea rows={2} required maxLength={500} value={statusReason} onChange={e => { setStatusReason(e.target.value); setStatusConfirm(false) }} /></label>
           <div className="controls"><button type="submit" className="secondary" disabled={!statusReason.trim() || busy}>Review</button><button type="button" className="secondary" onClick={() => { setDeactivating(false); setStatusConfirm(false) }}>Cancel</button></div>
@@ -253,7 +264,7 @@ function Employee() {
           <button type="button" className="secondary" disabled={busy} onClick={() => void onboard('stop')}>Stop</button></div>
       </Fold>
 
-      <Fold title="Documents" icon="file" group="person" sub="ID, bank and joining papers"><Documents key={id} employeeId={id} operator /></Fold>
+      <Fold title="Documents" icon="file" group="person" sub="ID, bank and joining papers"><Documents key={id} employeeId={id} operator /></Fold></>}
 
       <Fold title="Face registration" icon="face" group="person" sub={emp.faceRegistered ? 'Registered' : 'Not registered'} foldRef={resetRef}>
         <form className="wide-form" onSubmit={(ev: FormEvent) => { ev.preventDefault(); if (resetReason.trim()) setResetConfirm(true) }}>

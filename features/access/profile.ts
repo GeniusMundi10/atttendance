@@ -101,21 +101,20 @@ export async function confirmPhoto(client: QueryClient, actor: Actor): Promise<P
 }
 
 export async function listDirectory(client: QueryClient, actor: Actor): Promise<DirectoryEntry[]> {
-  const me = await self(client, actor)
+  await self(client, actor)
   const people = await listReadableEmployees(client, actor, { limit: TEAM_LIMIT })
   if (!people.length) return []
   const rows = (await client.query<Omit<Row, 'birth_date'> & { birthday: string | null }>(
     `SELECT id, employee_code, display_name, department, job_title, to_char(birth_date,'MM-DD') AS birthday, photo_path
        FROM access_employees WHERE id = ANY($1::uuid[])`, [people.map(p => p.employeeId)])).rows
-  const operator = me.operatorRole === 'HR' || me.operatorRole === 'ADMIN'
-  const visible = (r: { id: string, photo_path: string | null }) => (operator || r.id === me.employeeId) ? r.photo_path : null
-  const paths = rows.map(visible).filter((p): p is string => p !== null)
+  // Only oneself, one's own team, or (HR, Admin) the company is ever listed here, so every photo may be shown.
+  const paths = rows.map(r => r.photo_path).filter((p): p is string => p !== null)
   const links = paths.length ? await signDownloads('profile-photos', paths, 3600) : new Map<string, string>()
   const byId = new Map(rows.map(r => [r.id, r]))
   return people.flatMap(p => {
     const r = byId.get(p.employeeId)
     if (!r) return []
-    const path = visible(r)
+    const path = r.photo_path
     return [{ employeeId: r.id, employeeCode: r.employee_code, displayName: r.display_name, department: r.department,
       jobTitle: r.job_title, birthday: r.birthday, photoUrl: path ? links.get(path) ?? null : null }]
   })

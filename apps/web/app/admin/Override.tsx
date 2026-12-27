@@ -1,14 +1,16 @@
 'use client'
-// PURPOSE: Admin only, on a person's page: one section to change any leave, correction or work from home / field day that was already
-// asked for (even decided or past ones), or to apply for the person. Every change needs a reason and lands in their History.
+// PURPOSE: Change any leave, correction or work from home / field day someone already asked for (even decided or past ones). ChangeList is the list
+// on its own (Leave and Corrections show it for the person being acted for); Override is the Admin section on the person page, which also
+// links to applying for them. Every change needs a reason and lands in the person's History.
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ApiError, Icon, api, useAuth, useLive } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import { toast } from '../Toast'
-import { dayText, timeText } from '../dates'
+import { dayText, hoursText, timeText } from '../dates'
 import { KINDS_TEXT, PORTION_CHIP } from '../field/requests'
 import { Fold } from './Fold'
+import './people.css'
 import type { LeaveRequest } from '../../../../features/leave/leave.ts'
 import type { CorrectionDay } from '../../../../features/corrections/corrections.ts'
 import type { FieldRequest, Kind, Portion } from '../../../../features/attendance/field.ts'
@@ -36,7 +38,7 @@ const ERRORS: Record<string, string> = {
   already_decided: 'It already has that status. The list shows the latest.',
   request_cancelled: 'They cancelled this request themselves. Apply for them instead.',
   stale_correction_revision: 'This date just changed. The list shows the latest.',
-  admin_only: 'Only an Admin can do this.', access_denied: 'Only an Admin can do this.',
+  admin_only: 'Only an Admin or their reporting manager can do this.', access_denied: 'Only an Admin or their reporting manager can do this.',
 }
 const PAGE = 8
 const hhmm = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : ''
@@ -46,7 +48,7 @@ async function load(area: Area, id: string, token: string, signal: AbortSignal):
   if (area === 'leave') return (await api<{ requests: LeaveRequest[] }>('/api/leave/requests?employeeId=' + who, token, { signal })).requests
     .filter(r => r.status !== 'CANCELLED').map((r): Item => ({
       key: r.id, date: r.workDate, status: r.status as Status, note: r.note, path: `/api/leave/requests/${r.id}/override`, body: {},
-      what: TYPE[r.leaveType] + (r.leaveType === 'SHORT' ? ` · ${r.shortHours} h` : r.leaveType === 'OPTIONAL' ? '' : ' · ' + PORTION_CHIP[r.portion]),
+      what: TYPE[r.leaveType] + (r.leaveType === 'SHORT' ? ` · ${hoursText(r.shortHours ?? 0)}` : r.leaveType === 'OPTIONAL' ? '' : ' · ' + PORTION_CHIP[r.portion]),
       paid: r.leaveType === 'PAID' || r.leaveType === 'UNPAID' ? r.leaveType : undefined }))
   if (area === 'fix') return (await api<{ days: CorrectionDay[] }>('/api/corrections/requests?scope=person&employeeId=' + who, token, { signal })).days
     .map((d): Item => ({ key: d.dayId, date: d.date, status: d.status, note: d.reason, path: `/api/corrections/days/${d.dayId}/override`, body: { expectedRevision: d.revision },
@@ -85,10 +87,9 @@ function Change({ item, busy, onSend }: { item: Item, busy: boolean, onSend: (bo
   </div>
 }
 
-export function Override({ employeeId, name, onChanged }: { employeeId: string, name: string, onChanged: () => void }) {
+/** One person's days of one kind, newest first; tap a day to change it. Key it by person and area. `refresh` reloads when it changes. */
+export function ChangeList({ area, employeeId, refresh = 0, onChanged }: { area: Area, employeeId: string, refresh?: number, onChanged?: () => void }) {
   const { token } = useAuth()
-  const [mode, setMode] = useState<'change' | 'apply'>('change')
-  const [area, setArea] = useState<Area>('leave')
   const [items, setItems] = useState<Item[] | null>(null)
   const [open, setOpen] = useState('')
   const [shown, setShown] = useState(PAGE)
@@ -103,15 +104,30 @@ export function Override({ employeeId, name, onChanged }: { employeeId: string, 
     load(area, employeeId, token, c.signal).then(list => setItems(list.sort((a, b) => b.date.localeCompare(a.date))))
       .catch(() => { if (!c.signal.aborted) { setItems([]); setError('Could not load the list. Pull down to try again.') } })
     return () => c.abort()
-  }, [area, employeeId, token, n])
-  const pick = (next: Area) => { if (next === area) return; setArea(next); setItems(null); setOpen(''); setShown(PAGE); setError('') }
+  }, [area, employeeId, token, n, refresh])
   async function send(item: Item, body: object, done: string) {
     if (busy) return
     setBusy(true); setError('')
-    try { await api(item.path, token, { method: 'POST', body: JSON.stringify(body) }); toast(done); setOpen(''); onChanged() }
+    try { await api(item.path, token, { method: 'POST', body: JSON.stringify(body) }); toast(done); setOpen(''); onChanged?.() }
     catch (e) { setError((e instanceof ApiError && ERRORS[e.code]) || 'That did not go through. Try again.') }
     finally { setBusy(false); reload() }
   }
+  return <>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {items === null ? <p className="muted">Loading…</p> : !items.length ? !error && <p className="muted ov-empty">Nothing here yet.</p> : <ul className="ov-list">{items.slice(0, shown).map(item => <li key={item.key}>
+        <button type="button" className="ov-row" aria-expanded={open === item.key} onClick={() => { setOpen(o => o === item.key ? '' : item.key); setError('') }}>
+          <span className="who"><b>{dayText(item.date)}</b><small>{item.what}</small></span>
+          <span className={'status ' + item.status.toLowerCase()}>{STATUS[item.status]}</span><Icon name="chevron" size={14} />
+        </button>
+        {open === item.key && <Change item={item} busy={busy} onSend={(body, done) => void send(item, body, done)} />}
+      </li>)}</ul>}
+      {items && items.length > shown && <button type="button" className="hide" onClick={() => setShown(s => s + PAGE)}><Icon name="down" size={14} /> Show {Math.min(PAGE, items.length - shown)} more</button>}
+  </>
+}
+
+export function Override({ employeeId, name, onChanged }: { employeeId: string, name: string, onChanged: () => void }) {
+  const [mode, setMode] = useState<'change' | 'apply'>('change')
+  const [area, setArea] = useState<Area>('leave')
   const first = name.split(' ')[0]
 
   return <Fold title="Override" icon="settings" group="person" sub="Change a decision, or apply for them">
@@ -124,17 +140,9 @@ export function Override({ employeeId, name, onChanged }: { employeeId: string, 
       <span className="tile"><Icon name={a.icon} size={16} /></span><span className="who"><b>{a.long}</b></span><Icon name="chevron" size={14} /></Link></li>)}</ul>
     : <>
       <div className="segmented" role="radiogroup" aria-label="Kind of request">
-        {AREAS.map(a => <button key={a.key} type="button" role="radio" aria-checked={area === a.key} className={area === a.key ? 'on' : undefined} onClick={() => pick(a.key)}>{a.label}</button>)}
+        {AREAS.map(a => <button key={a.key} type="button" role="radio" aria-checked={area === a.key} className={area === a.key ? 'on' : undefined} onClick={() => setArea(a.key)}>{a.label}</button>)}
       </div>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {items === null ? <p className="muted">Loading…</p> : !items.length ? !error && <p className="muted ov-empty">Nothing here yet.</p> : <ul className="ov-list">{items.slice(0, shown).map(item => <li key={item.key}>
-        <button type="button" className="ov-row" aria-expanded={open === item.key} onClick={() => { setOpen(o => o === item.key ? '' : item.key); setError('') }}>
-          <span className="who"><b>{dayText(item.date)}</b><small>{item.what}</small></span>
-          <span className={'status ' + item.status.toLowerCase()}>{STATUS[item.status]}</span><Icon name="chevron" size={14} />
-        </button>
-        {open === item.key && <Change item={item} busy={busy} onSend={(body, done) => void send(item, body, done)} />}
-      </li>)}</ul>}
-      {items && items.length > shown && <button type="button" className="hide" onClick={() => setShown(s => s + PAGE)}><Icon name="down" size={14} /> Show {Math.min(PAGE, items.length - shown)} more</button>}
+      <ChangeList key={area} area={area} employeeId={employeeId} onChanged={onChanged} />
     </>}
   </Fold>
 }

@@ -1,7 +1,8 @@
-// PURPOSE: Let an employee roll back their own leave request while it is still pending.
+// PURPOSE: Let an employee cancel days of their own leave: pending ones, or approved ones from today on.
 import { leaveHttp } from '../../../../../../../../features/leave/http.ts'
+import { pushSoon } from '../../../../pushSoon.ts'
 export const runtime='nodejs'
 export const dynamic='force-dynamic'
 export async function POST(request:Request,context:{params:Promise<{id:string}>}) {
-  return leaveHttp(request,'cancel',(await context.params).id)
+  return pushSoon(await leaveHttp(request,'cancel',(await context.params).id))
 }

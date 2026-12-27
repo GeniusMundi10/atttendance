@@ -33,6 +33,16 @@ test('short leave moves the late cut-off only when it starts at or before shift 
   assert.equal(run(null, '11:30').late, false)      // older request without a time: old behaviour
 })
 
+test('a half absent day is not late as well', () => {
+  const run = (inT: string, outT: string, leave: ApprovedLeave[] = []) => { const r = buildMonth('2026-06', '2026-06-22', schedule().slice(0, 1), [punch('2026-06-01', inT, outT)], leave, new Map([[SHIFT, 10]])); return [r.days[0]!.status, r.totals.lateCount, r.totals.totalAbsentDays] }
+  assert.deepEqual(run('14:00', '18:20'), ['HALF_DAY', 0, 0.5])  // first half missed
+  assert.deepEqual(run('10:30', '14:00'), ['HALF_DAY', 0, 0.5])  // late in, second half missed
+  assert.deepEqual(run('10:30', '19:30'), ['PRESENT', 1, 0])     // late, nothing absent
+  const half: ApprovedLeave[] = [{ workDate: '2026-06-01', leaveType: 'PAID', portion: 'SECOND_HALF', shortHours: null, shortStart: null }]
+  assert.deepEqual(run('10:30', '13:00', half), ['HALF_PAID_LEAVE', 0, 0.5])
+  assert.deepEqual(run('10:30', '15:00', half), ['HALF_PAID_LEAVE', 1, 0])
+})
+
 test('late and worked hours follow the person\'s own timings, not 9:30', () => {
   // Jitesh works 11:00 to 17:00: a 6 h day, 3 h for a half day. Grace stays the shift's 10 minutes.
   const own = (): ScheduleDay[] => schedule().map(d => ({ ...d, startTime: '11:00', requiredMinutes: 360, halfDayMinutes: 180 }))
@@ -88,6 +98,17 @@ test('monthly report applies the attendance and leave policy', () => {
   assert.equal(totals.weeklyOffs, 4); assert.equal(totals.holidays, 1); assert.equal(totals.paidLeave, 0.5)
 })
 
+test('two half days on one date make a full day of leave; a cancelled day without punches is absent', () => {
+  const half = (leaveType: 'PAID' | 'UNPAID', portion: 'FIRST_HALF' | 'SECOND_HALF', d: string): ApprovedLeave => ({ workDate: '2026-06-' + d, leaveType, portion, shortHours: null, shortStart: null })
+  const leave = [half('PAID', 'FIRST_HALF', '01'), half('PAID', 'SECOND_HALF', '01'), half('UNPAID', 'SECOND_HALF', '02'), half('UNPAID', 'FIRST_HALF', '02'),
+    half('PAID', 'FIRST_HALF', '03'), half('UNPAID', 'SECOND_HALF', '03')]
+  const { days, totals } = buildMonth('2026-06', '2026-06-04', schedule(), [], leave, new Map())
+  assert.deepEqual(days.slice(0, 3).map(d => [d.status, d.absentDays]), [['PAID_LEAVE', 0], ['UNPAID_LEAVE', 1], ['MIXED_LEAVE', 0.5]])
+  assert.deepEqual([totals.paidLeave, totals.unpaidLeave, totals.totalAbsentDays], [1.5, 1.5, 1.5])
+  // Cancelled leave never reaches the report, so without punches the day is simply absent.
+  assert.deepEqual(buildMonth('2026-06', '2026-06-04', schedule(), [], [], new Map()).days.slice(0, 3).map(d => d.status), ['ABSENT', 'ABSENT', 'ABSENT'])
+})
+
 test('report queries: own month with punches, a correction and leave; team totals for HR only', {
   skip: !process.env.REPORTS_TEST_DATABASE_URL && 'Set REPORTS_TEST_DATABASE_URL for PostgreSQL test',
 }, async () => {
@@ -104,7 +125,7 @@ test('report queries: own month with punches, a correction and leave; team total
   try {
     await db.query(`CREATE SCHEMA "${schema}"`)
     await db.query(`SET search_path TO "${schema}"`)
-    for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/003_signup_requests', 'access/migrations/008_joined_on', 'access/migrations/009_company',
+    for (const f of ['access/migrations/001_access', 'access/migrations/002_employee_code', 'access/migrations/003_signup_requests', 'access/migrations/008_joined_on', 'access/migrations/009_company', 'access/migrations/011_default_manager',
       'attendance/migrations/001_punches', 'corrections/migrations/001_corrections', 'leave/migrations/001_paid_leave',
       'leave/migrations/002_leave_type', 'leave/migrations/003_policy', 'leave/migrations/004_leave_more', 'leave/migrations/005_short_leave_halves', 'schedule/migrations/001_schedule',
       'schedule/migrations/003_grace', 'schedule/migrations/005_policy_day', 'schedule/migrations/006_employee_timings']) await db.query(await read(`../${f}.sql`))

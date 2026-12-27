@@ -139,22 +139,20 @@ export async function authorizeReceiptRead(
              WHERE r.employee_id = $1 AND r.active AND r.role IN ('HR', 'ADMIN')
                AND target.company = access_company_of($1)
           )
-          OR EXISTS (
-            SELECT 1 FROM access_manager_reports m
-             WHERE m.manager_id = $1 AND m.report_id = target.id AND m.active
-          )
+          OR (target.company = access_company_of($1) AND access_manager_of(target.id) = $1)
         )`,
     [actor.employeeId, input.employeeId],
   );
   if (result.rows.length !== 1) throw new AccessDeniedError();
 }
 
-/** Verify a linked operator before a biometric reset; HR requires trusted AAL2. */
+/** Verify a linked operator (HR requires trusted AAL2), or the person's reporting manager, before a face approval or reset. */
 export async function authorizeFaceRegistrationReset(
   client: QueryClient,
   input: { actor: Actor; employeeId: string },
 ): Promise<void> {
   const actor = await resolveAuthenticatedSubject(client, input.actor);
+  if (actor.employeeId === input.actor.employeeId && !actor.operatorRole && await manages(client, actor.employeeId, input.employeeId)) return;
   if (actor.employeeId !== input.actor.employeeId || (actor.operatorRole !== 'ADMIN' && actor.aal !== 'aal2')) {
     throw new AccessDeniedError();
   }
@@ -192,15 +190,62 @@ export async function authorizeAdmin(client: QueryClient, actor: Actor): Promise
   return resolved;
 }
 
+/** SQL: the employee is a reporting manager, now: people report to them, or they are the company's default manager. */
+export const isManagerSql = (id: string) => `(EXISTS (SELECT 1 FROM access_manager_reports t JOIN access_employees p ON p.id = t.report_id AND p.active WHERE t.manager_id = ${id} AND t.active)
+  OR EXISTS (SELECT 1 FROM access_companies dc WHERE dc.default_manager_id = ${id}))`;
+/** A reporting manager is an Admin for their own active people only. `actorId` must come from a verified actor. */
+export async function manages(client: QueryClient, actorId: string, employeeId: string): Promise<boolean> {
+  return (await client.query(`SELECT 1 FROM access_employees e WHERE e.id::text = $2 AND e.active AND e.company = access_company_of($1) AND access_manager_of(e.id) = $1`,
+    [actorId, employeeId])).rows.length > 0;
+}
+/** An ADMIN (the caller still checks the company), or the reporting manager of this person. */
+export async function authorizeAdminFor(client: QueryClient, actor: Actor, employeeId: string): Promise<ResolvedActor> {
+  const me = await resolveAuthenticatedSubject(client, actor);
+  if (me.employeeId === actor.employeeId && me.operatorRole !== 'ADMIN' && await manages(client, me.employeeId, employeeId)) return me;
+  return authorizeAdmin(client, actor);
+}
+/** For lists: null for HR and Admins (the whole company), or the id of the manager whose people alone may be listed. Anyone else is refused. */
+export async function listScope(client: QueryClient, actor: Actor): Promise<string | null> {
+  const me = await resolveAuthenticatedSubject(client, actor);
+  if (me.employeeId === actor.employeeId && !me.operatorRole
+    && (await client.query(`SELECT 1 WHERE ${isManagerSql('$1::uuid')}`, [me.employeeId])).rows.length) return me.employeeId;
+  await authorizeHrOperator(client, actor);
+  return null;
+}
+
+/**
+ * Who may act for whom (leave and corrections on someone's behalf): an ADMIN for everyone in their company, a reporting manager
+ * (the company's default manager included) for their own people. Never for oneself, never across companies. $1 = actor, `e` = the person.
+ */
+const ACTS_FOR = `e.id <> $1 AND e.company = access_company_of($1) AND (access_manager_of(e.id) = $1
+  OR EXISTS (SELECT 1 FROM access_operator_roles r WHERE r.employee_id = $1 AND r.active AND r.role = 'ADMIN'))`;
+/** `actorId` must come from a verified actor. */
+export async function actsFor(client: QueryClient, actorId: string, employeeId: string): Promise<boolean> {
+  return (await client.query(`SELECT 1 FROM access_employees e WHERE e.id = $2 AND ${ACTS_FOR}`, [actorId, employeeId])).rows.length > 0;
+}
+
+export interface Person { employeeId: string; employeeCode: string; displayName: string }
+/** The signed-in person and the active people they may act for (empty for most). */
+export async function listActing(client: QueryClient, actor: Actor): Promise<{ me: Person; people: Person[] }> {
+  const { employeeId } = await resolveAuthenticatedSubject(client, actor);
+  const result = await client.query<{ id: string; employee_code: string; display_name: string }>(
+    `SELECT e.id, e.employee_code, e.display_name FROM access_employees e
+      WHERE e.id = $1 OR (e.active AND ${ACTS_FOR}) ORDER BY e.display_name, e.employee_code LIMIT ${TEAM_LIMIT + 1}`, [employeeId]);
+  const people = result.rows.map(row => ({ employeeId: row.id, employeeCode: row.employee_code, displayName: row.display_name }));
+  return { me: people.find(p => p.employeeId === employeeId)!, people: people.filter(p => p.employeeId !== employeeId) };
+}
+
 export interface AdminCandidate {
   employeeId: string;
   employeeCode: string;
   displayName: string;
   email: string | null;
   role: 'HR' | 'ADMIN' | null;
+  /** The signed-in admin's own row. */
+  you: boolean;
 }
 
-/** List active linked accounts that an admin can review for promotion. */
+/** The company's admins (yourself included) and the active linked accounts an admin can promote. */
 export async function listAdminCandidates(client: QueryClient, actor: Actor): Promise<AdminCandidate[]> {
   const admin = await authorizeAdmin(client, actor);
   const result = await client.query<{ employee_id: string; employee_code: string; display_name: string; email: string | null; role: 'HR' | 'ADMIN' | null }>(
@@ -209,13 +254,13 @@ export async function listAdminCandidates(client: QueryClient, actor: Actor): Pr
             r.role
        FROM access_employees e
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
-      WHERE e.active AND e.id <> $1 AND e.company = $2
-        AND EXISTS (SELECT 1 FROM access_subject_links l WHERE l.employee_id = e.id AND l.active)
+      WHERE e.active AND e.company = $1
+        AND (r.role = 'ADMIN' OR EXISTS (SELECT 1 FROM access_subject_links l WHERE l.employee_id = e.id AND l.active))
       ORDER BY e.display_name, e.employee_code LIMIT ${TEAM_LIMIT}`,
-    [admin.employeeId, admin.company],
+    [admin.company],
   );
   return result.rows.map(row => ({ employeeId: row.employee_id, employeeCode: row.employee_code,
-    displayName: row.display_name, email: row.email, role: row.role }));
+    displayName: row.display_name, email: row.email, role: row.role, you: row.employee_id === admin.employeeId }));
 }
 
 /** Promote another active linked account. Repeating the same grant is harmless. */
@@ -239,7 +284,25 @@ export async function promoteAdmin(client: QueryClient, actor: Actor, employeeId
      ON CONFLICT (employee_id) DO UPDATE SET role = 'ADMIN', active = true`,
     [employeeId],
   );
+  if (row.role !== 'ADMIN') await auditAdmin(client, admin, employeeId, 'admin.grant');
   return { employeeId, employeeCode: row.employee_code, role: 'ADMIN', alreadyAdmin: row.role === 'ADMIN' };
+}
+const auditAdmin = (client: QueryClient, admin: ResolvedActor, employeeId: string, action: 'admin.grant' | 'admin.revoke') =>
+  client.query("INSERT INTO access_employee_audit (employee_id, actor_employee_id, action, detail) VALUES ($1, $2, $3, '{}'::jsonb)", [employeeId, admin.employeeId, action]);
+
+/** Take admin access away from another admin of the company. Never from oneself, so one admin always remains. */
+export async function demoteAdmin(client: QueryClient, actor: Actor, employeeId: string): Promise<{ employeeId: string }> {
+  // One removal at a time: of two admins removing each other, the second is checked again after the first and refused.
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('access:admins', 0))");
+  const admin = await authorizeAdmin(client, actor);
+  if (employeeId === admin.employeeId) throw new AccessDeniedError();
+  const removed = await client.query(
+    `UPDATE access_operator_roles r SET active = false FROM access_employees e
+      WHERE e.id = r.employee_id AND r.employee_id = $1 AND r.role = 'ADMIN' AND r.active AND e.company = $2 RETURNING r.employee_id`,
+    [employeeId, admin.company]);
+  if (!removed.rows.length) throw new AccessDeniedError();
+  await auditAdmin(client, admin, employeeId, 'admin.revoke');
+  return { employeeId };
 }
 
 export interface ReadableEmployee {
@@ -276,10 +339,7 @@ export async function listReadableEmployees(
            WHERE r.employee_id = $1 AND r.active AND r.role IN ('HR', 'ADMIN')
              AND target.company = access_company_of($1)
         )
-        OR EXISTS (
-          SELECT 1 FROM access_manager_reports m
-           WHERE m.manager_id = $1 AND m.report_id = target.id AND m.active
-        )
+        OR (target.company = access_company_of($1) AND access_manager_of(target.id) = $1)
       )
       ORDER BY target.display_name, target.id
       LIMIT $2 OFFSET $3`,
@@ -301,19 +361,19 @@ export async function requestSignup(
   subject: VerifiedSubject & { email: string },
   displayName: unknown,
   company: unknown = 'ELT',
-): Promise<{ state: 'pending' | 'approved' | 'deactivated'; operator: boolean; role: 'HR' | 'ADMIN' | null; company: string }> {
+): Promise<{ state: 'pending' | 'approved' | 'deactivated'; operator: boolean; role: 'HR' | 'ADMIN' | null; manager?: boolean; company: string }> {
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject) || !/^[^@\s]+@[^@\s]+$/.test(subject.email)) {
     throw new AccessDeniedError();
   }
-  const linked = await client.query<{ role: 'HR' | 'ADMIN' | null; active: boolean; company: string }>(
-    `SELECT r.role, e.active, e.company FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
+  const linked = await client.query<{ role: 'HR' | 'ADMIN' | null; active: boolean; company: string; manager: boolean }>(
+    `SELECT r.role, e.active, e.company, ${isManagerSql('e.id')} AS manager FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
       WHERE l.auth_provider = $1 AND l.auth_subject = $2 AND l.active`,
     [subject.authProvider, subject.authSubject],
   );
   if (linked.rows.length && !linked.rows[0]!.active) return { state: 'deactivated', operator: false, role: null, company: linked.rows[0]!.company };
   // Portal role only controls the UI; every privileged action re-checks the database role on the server.
-  if (linked.rows.length) return { state: 'approved', operator: linked.rows[0]!.role !== null, role: linked.rows[0]!.role, company: linked.rows[0]!.company };
+  if (linked.rows.length) return { state: 'approved', operator: linked.rows[0]!.role !== null, role: linked.rows[0]!.role, manager: linked.rows[0]!.manager, company: linked.rows[0]!.company };
   const name = typeof displayName === 'string' ? displayName.trim() : '';
   if (name.length < 1 || name.length > 120) throw new RangeError('Invalid display name');
   const code = company ?? 'ELT';

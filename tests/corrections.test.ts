@@ -86,10 +86,11 @@ test('correction HTTP flow requires employee ownership and scoped, MFA protected
   const seen = (await (await request(ids.manager, '/api/corrections/requests?scope=review&decided=1')).json()).days;
   assert.deepEqual(seen.map((d: any) => d.status), ['APPROVED']);
   assert.equal((await (await request(gbHr, '/api/corrections/requests?scope=review&decided=1', 'GET', undefined, 'aal2')).json()).days.length, 0);
-  // Person scope: ADMIN/HR of the same company, every status; others and other companies refused.
+  // Person scope: ADMIN/HR of the same company and their reporting manager, every status; others and other companies refused.
   const person = `/api/corrections/requests?scope=person&employeeId=${ids.employee}`;
   assert.equal((await (await request(ids.hr, person, 'GET', undefined, 'aal2')).json()).days.length, 1);
-  assert.equal((await request(ids.manager, person)).status, 403);
+  assert.equal((await (await request(ids.manager, person)).json()).days.length, 1);
+  assert.equal((await request(ids.outsider, person)).status, 403);
   assert.equal((await request(ids.employee, person)).status, 403);
   assert.equal((await request(gbHr, person, 'GET', undefined, 'aal2')).status, 403);
   assert.equal((await request(ids.hr, '/api/corrections/requests?scope=person', 'GET', undefined, 'aal2')).status, 400);
@@ -112,6 +113,10 @@ test('correction HTTP flow requires employee ownership and scoped, MFA protected
   const filed = (await onBehalf.json()).days;
   assert.deepEqual(filed.map((d: any) => [d.status, d.decidedBy, d.overrideReason, d.employeeId]), Array(4).fill(['APPROVED', 'Asha Admin', 'Kiosk was down', ids.employee]));
   assert.equal((await request(admin, '/api/corrections/requests', 'POST', { ...extra('2026-11-16'), forEmployeeId: ids.employee, reason: 'Again' })).status, 409);
+  // Their reporting manager may too, past the limit; for nobody else.
+  assert.equal((await request(ids.manager, '/api/corrections/requests', 'POST', { ...extra('2026-11-20'), forEmployeeId: ids.employee, reason: 'Was here' })).status, 201);
+  assert.equal((await request(ids.manager, '/api/corrections/requests', 'POST', { ...extra('2026-11-20'), forEmployeeId: ids.outsider, reason: 'Was here' })).status, 403);
+  assert.equal((await (await request(ids.employee, '/api/corrections/requests', 'POST', { ...extra('2026-10-05'), reason: ' ' })).json()).error, 'reason_required');
   const hrQueue = await request(ids.hr, '/api/corrections/requests?scope=review', 'GET', undefined, 'aal2');
   assert.equal(hrQueue.status, 200);
   for (const table of ['correction_requests', 'correction_days']) {

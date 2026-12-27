@@ -2,9 +2,9 @@
 :root{color-scheme:light;--ink:#1a1917;--muted:#6b6660;--paper:#faf7f5;--peach:#fcd6c7;--surface:#fff;--line:#ece5df;
   --orange:#ff6330;--orange-light:#ff8c52;--orange-soft:#fdeee7;--green:#1e9650;--green-soft:#e2f5e9;--hover:#fdf0ea;--radius:16px;
   --shadow:0 1px 2px #26201608;
-  --accent-ink:#9a3c24;--accent-deep:#b33d12;--tint:#fff7f3;--tint2:#fffaf7;--edge:#f2d3c5;--edge2:#f8d3c3;--edge3:#f3c9b6;--danger-ink:#9a3c24;--wfh-first:#1C7ED6;--wfh-second:#2B8A3E;--lv-paid:#E8590C;--lv-unpaid:#3a3733}
+  --accent-ink:#9a3c24;--accent-deep:#b33d12;--tint:#fff7f3;--tint2:#fffaf7;--edge:#f2d3c5;--edge2:#f8d3c3;--edge3:#f3c9b6;--danger-ink:#9a3c24;--wfh-first:#1C7ED6;--wfh-second:#2B8A3E;--day-pick:#E8590C;--lv-paid:#3B5BDB;--lv-unpaid:#3a3733}
 [data-brand=growbro]{--orange:#10b981;--orange-light:#34d399;--orange-soft:#e6f4ea;--hover:#ecfdf5;--ink:#111827;--muted:#6b7280;--paper:#f7faf8;--peach:#bfe6d4;--line:#e5e7eb;
-  --accent-ink:#047857;--accent-deep:#065f46;--tint:#f0fdf4;--tint2:#f6fdf9;--edge:#cfeadb;--edge2:#cfeadb;--edge3:#cfeadb;--lv-paid:#047857}
+  --accent-ink:#047857;--accent-deep:#065f46;--tint:#f0fdf4;--tint2:#f6fdf9;--edge:#cfeadb;--edge2:#cfeadb;--edge3:#cfeadb;--day-pick:#047857}
 *{box-sizing:border-box}
 html{font-family:var(--font),system-ui,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.5;letter-spacing:-.02em}
@@ -58,6 +58,9 @@ label input,label select,label textarea{font-size:16px;font-weight:400}
 .shell{min-height:100vh}
 /* Solid strip behind the phone status bar so scrolled content never runs under the clock and icons. */
 .shell::before{content:'';position:fixed;z-index:20;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--paper)}
+/* A page's heading sits with its page, clear of the top bar. */
+.shell>main section>h1{margin:18px 0 12px;font-size:clamp(24px,6vw,40px)}
+.shell>main section>.back+h1{margin-top:0}
 .shell>main{width:100%;max-width:760px;margin:0 auto;padding:calc(8px + env(safe-area-inset-top)) 16px calc(112px + env(safe-area-inset-bottom))}
 /* Pull to refresh: a small ring drops from under the top bar; the page eases down with it. */
 html{overscroll-behavior-y:contain}
@@ -212,9 +215,7 @@ html{overscroll-behavior-y:contain}
 .leave-note.rejected{background:#fbe7e3;color:#6e2a18}
 .leave-note.rejected b{color:var(--danger-ink)}
 .leave-tools{display:flex;justify-content:flex-end}
-.segmented.four{grid-template-columns:repeat(4,1fr)}
 .segmented button:disabled{opacity:.4}
-.type-left{margin:6px 2px 0}
 :is(.leave-form,.field-apply) .segmented{margin:0}
 .attach{display:flex!important;align-items:center;gap:8px;min-height:44px;color:var(--orange);font-size:14px;font-weight:600;cursor:pointer}
 .attach input{position:absolute;width:1px;height:1px;opacity:0}
@@ -334,18 +335,16 @@ table{width:100%;border-collapse:collapse;text-align:left;background:var(--surfa
 th,td{padding:13px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700;background:var(--orange-soft)}
 tr:last-child td{border-bottom:0}
-.cx-form{display:grid;gap:12px}
 .cx-days{display:grid;gap:14px}
 .cx-day{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;align-items:end}
 .cx-top{grid-column:1/-1;display:grid;gap:4px}
-.cx-head{display:flex;align-items:center;justify-content:space-between;min-height:20px;font-size:12px;font-weight:600;color:#5e5a54}
-.cx-day label{display:grid;gap:4px;font-size:12px}
+.cx-head{display:flex;align-items:center;justify-content:space-between;min-height:20px;font-size:12.5px;font-weight:600;color:#5e5a54}
+.cx-day label{display:grid;gap:4px;min-width:0}
 .cx-day.more{padding-top:14px;border-top:1px solid var(--line)}
-.cx-day input{min-height:44px;padding:8px 10px;font-size:15px}
+.cx-day .form-error{grid-column:1/-1;margin:0;font-size:12.5px}
 .cx-del{display:grid;place-items:center;width:36px;height:36px;margin:-8px -8px -8px 0;min-height:0;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
 @media(hover:hover){.cx-del:hover:not(:disabled){background:none;color:var(--danger-ink)}}
-.cx-add{justify-self:start}
-.status-card{background:var(--surface);border-radius:var(--radius);padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+.cx-add.cx-add{justify-self:start;margin:-8px 0;padding:0 4px}
 .ref{font:12px/1.5 monospace;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:760px){
   table{display:block;overflow-x:auto}
@@ -443,7 +442,7 @@ tr:last-child td{border-bottom:0}
 :is(.digest,.rq-slim) .rq-head .tile{width:38px;height:38px;border-radius:10px}
 :is(.digest,.rq-slim) .rq-head .tile svg{width:18px;height:18px}
 :is(.digest,.rq-slim) .rq-meta .kind{padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-:is(.digest,.rq-slim) .rq-meta .kind.paid{background:var(--orange-soft);color:color-mix(in srgb,var(--lv-paid) 70%,#000);box-shadow:none}
+:is(.digest,.rq-slim) .rq-meta :is(.kind.paid,.kind.short){background:color-mix(in srgb,var(--lv-paid) 12%,var(--surface));color:color-mix(in srgb,var(--lv-paid) 70%,#000);box-shadow:none}
 :is(.digest,.rq-slim) .rq-meta .kind.unpaid{background:#efece9;color:var(--lv-unpaid);box-shadow:none}
 :is(.digest,.rq-slim) .leave-note{color:var(--ink)}
 :is(.digest,.rq-slim) .leave-note b{color:#5e5a54}
@@ -469,8 +468,6 @@ tr:last-child td{border-bottom:0}
 :is(.leave-form,.field-apply) .segmented{padding:3px;border-radius:10px}
 :is(.leave-form,.field-apply) .segmented button{min-height:34px;font-size:13px}
 :is(.leave-form,.field-apply) .segmented button{transition:background-color .15s,color .15s}
-.leave-form .segmented .on.paid{background:var(--lv-paid);color:#fff}
-.leave-form .segmented .on.unpaid{background:var(--lv-unpaid);color:#fff}
 :is(.leave-form,.field-apply) .cal{padding:2px 6px 6px;border-radius:12px}
 :is(.leave-form,.field-apply) .cal-head{font-size:13.5px}
 :is(.leave-form,.field-apply) .cal-grid b{padding:0 0 2px}
@@ -485,18 +482,96 @@ tr:last-child td{border-bottom:0}
 .lv-key span{display:flex;align-items:center;gap:6px}
 .lv-key i{width:9px;height:9px;border-radius:50%;background:var(--m)}
 .leave-form label{font-size:12.5px}
+.leave-form .attach{justify-self:start;margin:-8px 0;color:var(--muted);font-size:12.5px}
+/* Own requests: Cancel leave sits beside the reason, not on a row of its own. */
+.rq-slim.mine .rq-body{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+.rq-slim.mine .rq-body>*{flex:1 0 100%;min-width:0;box-sizing:border-box}
+.rq-slim.mine .rq-body>button{flex:none}
+.rq-slim.mine .rq-body>.leave-note{margin:0 0 4px}
+.rq-slim.mine .rq-body>.leave-note:has(+.undo:not(.asking)){flex:1 1 0;margin:0}
+.rq-slim.mine .undo:not(.asking){flex:none;margin:0 -5px 0 auto}
 .leave-form textarea{padding:8px 12px;font-size:14px}
 :is(.leave-form,.rq-slim) .form-error{margin:0 0 8px;font-size:12.5px}
-.leave-form>button:last-of-type{min-height:44px;padding:8px 18px;font-size:14px}
-.lv-sum{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px;font-size:12.5px;color:#5e5a54}
+.leave-form>button:last-of-type{min-height:42px;padding:6px 18px;font-size:14px}
 .lv-days{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px;padding:0;list-style:none}
 .lv-days li{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:11.5px;font-weight:600;color:var(--ink)}
-.lv-days i{width:6px;height:6px;border-radius:50%;background:var(--m)}
 .undo{display:flex;align-items:center;justify-content:flex-end;gap:2px;margin-top:4px;font-size:12.5px;color:#5e5a54}
 .undo span{margin-right:auto}
-.rq-body .undo button{min-height:44px;padding:0 12px;border:5px solid transparent;background-clip:padding-box;border-radius:11px;font-size:12.5px}
-.rq-body .undo button.secondary{box-shadow:inset 0 0 0 1px var(--line);color:#5e5a54}
+:is(.rq-body .undo,.admins .undo,.admins .action-list,.move-dialog .undo) button{min-height:44px;padding:0 12px;border:5px solid transparent;background-clip:padding-box;border-radius:11px;font-size:12.5px}
+:is(.rq-body .undo,.admins .undo,.admins .action-list,.move-dialog .undo) button.secondary{box-shadow:inset 0 0 0 1px var(--line);color:#5e5a54}
 .status.cancelled{background:#ece5df;color:var(--muted)}
+/* Cancelling leave: a question, one tick per day, then the two buttons. */
+.undo.asking{flex-wrap:wrap;gap:4px 8px;padding-top:8px;border-top:1px solid var(--line)}
+.undo.asking fieldset,.undo.asking p{flex:1 0 100%;margin:0;padding:0;border:0}
+.undo.asking legend{padding:0;font-weight:600}
+.undo.asking label{display:flex;align-items:center;gap:8px;min-height:34px;font-size:13.5px;color:var(--ink)}
+.undo.asking input{width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:var(--orange)}
+/* Leave form: two fields side by side, and a table with one row per day. */
+.lf-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.lf-two>label{min-width:0}
+.lf-dates{display:grid;gap:8px}
+/* A date row: one big box, and "End date" beside it. Tapping that slides the box to half and brings To in at the same size. */
+.lf-date,.lf-date .pair{display:flex;align-items:end;gap:8px}
+.lf-date .pair,.lf-date .pair>label{flex:1 1 0;min-width:0}
+.lf-date .end{flex:0 0 94px;min-width:0;overflow:hidden;transition:flex-basis .26s ease}
+.lf-date .end.open{flex-basis:calc(50% - 4px);overflow:visible}
+.lf-date .end>button{display:flex;align-items:center;gap:6px;width:100%;min-height:40px;margin:0;padding:0 4px;white-space:nowrap}
+.lf-date .end>label{animation:lf-in .26s ease}
+.lf-date .cx-del{flex:none;width:28px;height:40px;margin:0;overflow:hidden;animation:lf-bin .26s ease}
+.lf-date input{width:100%;min-width:0;padding-inline:10px}
+@keyframes lf-in{from{opacity:0;transform:translateX(24px)}}
+@keyframes lf-bin{from{width:0;opacity:0}}
+@media(prefers-reduced-motion:reduce){.lf-date *{transition:none;animation:none}}
+.lf-two input{width:100%;min-width:0;padding-inline:10px}
+.leave-form :is(select,input[type=date],input[type=time]){min-height:40px;padding-block:6px;font-size:14px}
+.leave-form>label>select{padding-inline-start:10px}
+.lf-days{display:table;table-layout:fixed;width:100%;border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;overflow:hidden;box-shadow:none;font-size:13px}
+.lf-days :is(th,td){min-width:0;height:36px;padding:0 4px;border:0;background:none;color:var(--ink);font-size:inherit;font-weight:400;letter-spacing:normal;text-align:left;text-transform:none;vertical-align:middle;white-space:nowrap}
+/* Every column starts on one line, under its heading; fixed widths. */
+.lf-days tr>:first-child{padding-left:14px}
+.lf-days thead th:nth-child(1){width:33%}
+.lf-days thead th:nth-child(2){width:27%}
+.lf-days thead th:nth-child(3){width:14%}
+.lf-days thead th{height:28px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11.5px}
+.lf-days td{color:var(--muted)}
+.lf-days .type{display:inline-flex;align-items:center;gap:6px;min-width:62px}
+/* A day off uses no leave: a striped, tinted row between thin lines. */
+.lf-days .off{background:repeating-linear-gradient(135deg,var(--line) 0 1.5px,var(--paper) 1.5px 7px)}
+.lf-days .off :is(th,td){height:32px;border-block:1px solid var(--line);color:var(--ink);font-size:12.5px;white-space:normal}
+.lf-days .off+.off :is(th,td){border-top:0}
+/* As wide as its longest word, so the small arrow sits right beside it. */
+.leave-form .lf-days select{appearance:none;width:66px;min-height:36px;padding:0 16px 0 0;border:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%236b6660' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 4px center/8px;font-size:13px}
+.lf-days tfoot td{padding:7px 14px;border-top:1px solid var(--line);font-size:12px;white-space:normal}
+.lf-days tfoot b{display:block;color:var(--ink);font-size:13px;font-weight:600}
+/* Person picker: the chosen person, opening a search and a list. */
+.pp{display:grid;gap:4px}
+.pp-label{font-size:12.5px;font-weight:600}
+.pp-current{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:40px;padding:6px 12px;font-size:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:400;text-align:left}
+.pp-panel{padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.pp-panel .search{min-height:40px;margin:0 0 4px;border-radius:10px}
+.pp-panel .search input{min-height:38px;padding-block:4px;font-size:14px}
+.pp-panel p{margin:4px 8px}
+.pp-panel ul{list-style:none;max-height:264px;margin:0;padding:0;overflow-y:auto}
+.pp-panel li button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:40px;padding:4px 8px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:14px;font-weight:400;text-align:left}
+.pp-panel li b{font-weight:500}
+.pp-panel li small{flex:none;color:var(--muted)}
+.pp-panel li button[aria-pressed=true]{background:var(--orange-soft)}
+@media(hover:hover){.pp-current:hover:not(:disabled){background:var(--surface);border-color:var(--orange)}.pp-panel li button:hover:not(:disabled){background:var(--hover);border-color:transparent}}
+/* Admins list: the question takes its own line under the name. */
+.action-list li.asking{flex-wrap:wrap}
+.action-list li>.undo.asking{display:flex;flex:1 0 100%;margin:0}
+/* Admins card: slim rows, small buttons. */
+.admins.admins{padding:12px}
+.admins h2{margin:0 0 8px;font-size:15px}
+.admins .action-list li{gap:4px 8px;min-height:44px;padding:3px 6px 3px 12px}
+.admins .action-list strong{font-size:14px}
+.admins .action-list .muted{font-size:12px}
+.admins .pp{margin-top:10px}
+.admins.team{padding:0}
+.team .action-list{max-height:312px;overflow-y:auto}
+.move-dialog{padding:16px}
+.move-dialog h2{margin:0 0 12px;font-size:16px}
+.move-dialog .undo{margin-top:8px}
 .place{border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
 .place-head{all:unset;display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:56px;padding:12px;cursor:pointer}
 .place-head:focus-visible{outline:3px solid var(--orange);outline-offset:-3px}
@@ -579,4 +654,3 @@ sup.wf{display:inline-block;margin-left:3px;padding:1px 5px;border-radius:6px;ba
 sup.wf.fd{background:#e6eefb;color:#25508f}
 
 /* Short leave: the phone's own clock for From / Until */
-.sl-times{display:grid;grid-template-columns:1fr 1fr;gap:10px}

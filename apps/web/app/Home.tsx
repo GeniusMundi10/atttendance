@@ -7,7 +7,6 @@ import { DutyStreams } from './DutyStreams'
 import { DayRow } from './history/DayRow'
 import { useOnRefresh } from './PullToRefresh'
 import { FieldCard, useFieldToday } from './field/FieldCard'
-import { TeamCard } from './team/TeamCard'
 import { OnboardingProgress } from './onboarding/OnboardingProgress'
 
 type Receipt = { punchId: string, action: 'IN' | 'OUT', recordedAt: string }
@@ -178,7 +177,6 @@ export function Home({ brief = false }: { brief?: boolean }) {
           : <><strong><span className="check" aria-hidden="true" />Checked out at {clock.format(new Date(last.recordedAt))}</strong><p>{firstIn ? `Total worked today: ${duration(Date.parse(last.recordedAt) - Date.parse(firstIn.recordedAt))}` : 'No check-in today'}</p></>}
       </div>
     </div>}
-    <TeamCard />
     <FieldCard />
 
     {faceStatus && !faceStatus.registered && <div className="card setup">

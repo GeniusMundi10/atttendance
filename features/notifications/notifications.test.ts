@@ -9,7 +9,7 @@ import { transaction } from '../../platform/db.ts'
 import { AccessDeniedError, resolveAuthenticatedSubject } from '../access/access.ts'
 import { listEmployees, updateEmployee } from '../access/employees.ts'
 import { readTeam } from '../access/team.ts'
-import { applyForPaidLeave, decidePaidLeave, overrideLeave } from '../leave/leave.ts'
+import { applyForPaidLeave, cancelLeave, decidePaidLeave, overrideLeave } from '../leave/leave.ts'
 import { createCorrectionRequest, decideCorrectionDay } from '../corrections/corrections.ts'
 import { allocateCredits, applyFieldRequest, decideFieldRequest, setFieldEnabled } from '../attendance/field.ts'
 import { isWorkingDay } from '../schedule/schedule.ts'
@@ -51,8 +51,9 @@ test('requests reach the right person, and everyone hears about it', async t => 
     assert.equal((await as(emp, readTeam)).manager, 'Manoj')
     assert.deepEqual((await as(admin, (db, a) => listEmployees(db, a, {}))).employees.map(e => [e.displayName, e.role]),
       [['Asha', 'ADMIN'], ['Esha', null], ['Head', 'MANAGER'], ['Manoj', 'MANAGER'], ['Neha', null]])
-    // A reporting manager is not an Admin.
-    await assert.rejects(as(boss, (db, a) => listEmployees(db, a, {})), AccessDeniedError)
+    // A reporting manager is an Admin for their own people only; the people themselves see no list.
+    assert.deepEqual((await as(boss, (db, a) => listEmployees(db, a, {}))).employees.map(e => e.displayName), ['Esha'])
+    await assert.rejects(as(emp, (db, a) => listEmployees(db, a, {})), AccessDeniedError)
   })
 
   await t.test('a manager decides for their people, never for themselves: their own goes to the default manager', async () => {
@@ -75,6 +76,22 @@ test('requests reach the right person, and everyone hears about it', async t => 
     await assert.rejects(as(boss, (db, a) => decideFieldRequest(db, a, home, { decision: 'APPROVE' })))
     await as(head, (db, a) => decideFieldRequest(db, a, home, { decision: 'APPROVE' }))
     assert.ok((await said(boss)).includes('Your work from home is approved'))
+  })
+
+  await t.test('approved leave cancelled by the employee: the manager is told, not the employee', async () => {
+    await clear()
+    const { id } = await leave(emp, days[2]!, days[3]!)
+    await as(boss, (db, a) => decidePaidLeave(db, a, { id, decision: 'APPROVE', reason: '' }))
+    await clear()
+    await as(emp, (db, a) => cancelLeave(db, a, id, [days[3]!]))
+    assert.deepEqual([await said(boss), await said(emp), await said(admin)], [['Esha cancelled their leave'], [], []])
+    assert.equal(noticeLink((await due(boss))[0]!), '/team')
+    // Still pending: nothing to tell, the request just leaves the queue.
+    const open = (await leave(emp, days[3]!)).id
+    await clear()
+    await as(emp, (db, a) => cancelLeave(db, a, open))
+    assert.deepEqual(await said(boss), [])
+    await as(emp, (db, a) => cancelLeave(db, a, id, [days[2]!]))
   })
 
   await t.test('changing the manager moves what waits, and tells only the new one', async () => {
