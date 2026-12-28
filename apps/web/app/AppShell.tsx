@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: One Supabase session for password sign-in, approval wait, HR second factor, and portal navigation.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
-import { ViewTransition, createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { brand, brandNames } from './brand'
@@ -244,6 +244,24 @@ const tabs = [
   { href: '/profile', label: 'Profile', icon: 'user' },
 ] as const
 
+/** The glass bar. The pill only ever animates `transform`, so the graphics chip moves it and it stays smooth while the next page loads: the outer
+ * span slides (styles.css), the inner one stretches a little on the way, more for a longer jump. */
+function TabBar({ path, active, onTap }: { path: string, active: number, onTap: (href: string) => void }) {
+  const drop = useRef<HTMLSpanElement>(null), from = useRef(active)
+  useEffect(() => {
+    const jump = Math.abs(active - from.current), visible = from.current >= 0 && active >= 0
+    from.current = active
+    if (!jump || !visible || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    drop.current?.animate([{ transform: 'none', easing: 'ease-in-out' }, { transform: `scale(${1.08 + jump * .05}, .9)`, offset: .4, easing: 'ease-in-out' }, { transform: 'none' }], 620)
+  }, [active])
+  return <nav className="tabs" aria-label="App sections">
+    {/* Hidden on pages outside the tab bar (e.g. Admin). */}
+    <span className="tab-pill" aria-hidden="true" style={{ opacity: active < 0 ? 0 : 1, transform: `translateX(${Math.max(active, 0) * 100}%)` }}><span ref={drop} /></span>
+    {/* Tab to tab reuses the history entry: Back then goes to Home, and Chrome does not stop to picture the old page mid-slide. */}
+    {tabs.map((tab, i) => <Link key={tab.href} href={tab.href} replace={i > 0 && tabs.findIndex(t => t.href === path) > 0} className={i === active ? 'on' : undefined} aria-current={path === tab.href ? 'page' : undefined} onClick={() => onTap(tab.href)}><Icon name={tab.icon} /><span>{tab.label}</span></Link>)}
+  </nav>
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname()
   if (path === '/reset-password') return <>{children}</>
@@ -271,6 +289,12 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   // The tab just tapped, so the pill moves immediately instead of waiting for the route to load.
   const [tapped, setTapped] = useState<string | null>(null)
   useEffect(() => setTapped(null), [path])
+  // Which side the next page glides in from: a tab further left, or leaving a sub-page for a tab, comes from the left.
+  const [route, setRoute] = useState({ path, back: false })
+  if (route.path !== path) {
+    const [was, now] = [route.path, path].map(p => tabs.findIndex(tab => tab.href === p)) as [number, number]
+    setRoute({ path, back: now >= 0 && (was < 0 || now < was) })
+  }
   useEffect(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
     if (!url || !key) { setSession(null); return }
@@ -338,6 +362,16 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
       })
     return () => controller.abort()
   }, [token, approved, meReload, meLive])
+  // Once the open screen has its own data, read what the other tabs need, so their first opening is instant too.
+  useEffect(() => {
+    if (!approved || !token) return
+    const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7)
+    const timer = setTimeout(() => {
+      if (document.visibilityState !== 'visible') return
+      for (const read of ['/api/reports/month?month=' + month, '/api/leave/balance', '/api/leave/requests', '/api/corrections/requests?scope=mine', '/api/profile/acting', '/api/profile/me', '/api/profile/team', '/api/documents/me']) api(read, token).catch(() => {})
+    }, 1500)
+    return () => clearTimeout(timer)
+  }, [approved, userId, meReload])
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') setMeReload(n => n + 1) }
     document.addEventListener('visibilitychange', onReturn)
@@ -368,19 +402,15 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
   const active = tabs.findIndex(tab => tab.href === (tapped ?? path))
   return <AuthContext.Provider value={value}>
     <div className="shell">
-      <nav className="tabs" aria-label="App sections" style={{ viewTransitionName: 'tabs' }}>
-        {/* One pill that slides under the active tab; hidden on pages outside the tab bar (e.g. Admin). */}
-        <span className="tab-pill" aria-hidden="true" style={{ opacity: active < 0 ? 0 : 1, transform: `translateX(${Math.max(active, 0) * 100}%)` }} />
-        {tabs.map((tab, i) => <Link key={tab.href} href={tab.href} className={i === active ? 'on' : undefined} aria-current={path === tab.href ? 'page' : undefined} onClick={() => setTapped(tab.href)}><Icon name={tab.icon} /><span>{tab.label}</span></Link>)}
-      </nav>
+      <TabBar path={path} active={active} onTap={setTapped} />
       <main>
         <PullHint />
-        <header className="topbar" style={{ viewTransitionName: 'topbar' }}>
+        <header className="topbar">
           <Link href="/" className="wordmark" aria-label={`HR Flow by ${brand.name} home`}><img src={brand.barLogo} alt="" height={40} /><span className="wordmark-text"><b>HR <span>Flow</span></b><small>By {brand.name}</small></span></Link>
           {me && <Link href="/profile" className="me-link" aria-label="Your profile"><span className="me-name">{me.displayName.split(' ')[0]}</span><span className="me-initials" aria-hidden="true">{initials}</span></Link>}
         </header>
-        {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
-        <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
+        {/* Each route glides in with plain CSS (styles.css, "Page changes"). A ViewTransition would freeze the whole screen while the tab pill slides. */}
+        <PullToRefresh onPull={() => setRecheck(n => n + 1)}><div key={path} className={'route-in' + (route.back ? ' back-in' : '')}>{children}</div></PullToRefresh>
       </main>
       <CliqAsk />
       <Toaster />

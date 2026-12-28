@@ -40,6 +40,25 @@ function useCliq() {
   return { state, reload: () => setN(v => v + 1), token }
 }
 
+const OVAL = 'M70 6A64 84 0 0 1 70 174A64 84 0 0 1 70 6'
+
+/** Someone in front of the camera, out of focus, for a person without a profile photo. */
+function Figure() {
+  return <svg viewBox="0 0 120 156" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <radialGradient id="cq-room" cx=".35" cy=".25" r="1"><stop offset="0" stopColor="#6d655e" /><stop offset="1" stopColor="#221f1d" /></radialGradient>
+      <radialGradient id="cq-skin" cx=".36" cy=".34" r=".75"><stop offset="0" stopColor="#dcb79c" /><stop offset=".55" stopColor="#a97c60" /><stop offset="1" stopColor="#4f362a" /></radialGradient>
+      <linearGradient id="cq-shirt"><stop offset="0" stopColor="#8b97a5" /><stop offset="1" stopColor="#36404b" /></linearGradient>
+      <filter id="cq-blur"><feGaussianBlur stdDeviation="2.4" /></filter>
+    </defs>
+    <rect width="120" height="156" fill="url(#cq-room)" />
+    <g filter="url(#cq-blur)">
+      <path d="M4 164C8 126 34 118 60 118s52 8 56 46z" fill="url(#cq-shirt)" /><path d="M47 94h26v24c-7 9-19 9-26 0z" fill="#7d5844" />
+      <ellipse cx="60" cy="72" rx="27" ry="35" fill="url(#cq-skin)" /><path d="M31 70C27 36 43 27 61 27s33 11 28 43c-3-15-9-22-15-24-13 4-26 3-33 1-6 4-9 12-10 23z" fill="#231b17" />
+    </g>
+  </svg>
+}
+
 export function CliqAsk() {
   const { state, token } = useCliq()
   const { me } = useAuth()
@@ -57,7 +76,6 @@ export function CliqAsk() {
   useEffect(() => { if (show) api<Profile>('/api/profile/me', token).then(p => setPhoto(p.photoUrl ?? null)).catch(() => {}) }, [show])
   if (!show) return null
   const initials = (me?.displayName ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('')
-  const face = photo ? <img src={photo} alt="" /> : initials
   async function go() {
     if (busy) return
     setBusy(true); setError('')
@@ -66,14 +84,20 @@ export function CliqAsk() {
   return <dialog ref={ref} className={'cq ' + font.className} aria-labelledby="cq-title" onClose={() => setClosedAt(Date.now())}>
     <div className="cq-in">
       <button type="button" className="cq-later" onClick={() => ref.current?.close()}>Not now</button>
-      {/* One working day on a loop: the kiosk's own face oval recognises the person and sends the status to Cliq. */}
+      {/* One working day on a loop: the kiosk camera recognises the person, then the status in Cliq changes. */}
       <div className="cq-day" aria-hidden="true">
-        <span className="cq-oval"><i /><svg viewBox="0 0 64 64"><path d="M21 23v5M43 23v5M32 24v12h-4M21 45c6 6 16 6 22 0" /></svg></span>
-        <span className="cq-swap"><span className="cq-in1">Check in <em>9:32 am</em></span><span className="cq-out1">Check out <em>6:34 pm</em></span></span>
-        <span className="cq-line"><i /><i className="out" /></span>
+        <span className="cq-cam">
+          <span className="cq-view">{photo ? <img src={photo} alt="" /> : <Figure />}</span>
+          <svg viewBox="0 0 140 180" fill="none">
+            <mask id="cq-ticks"><path d={OVAL} pathLength={76} stroke="#fff" strokeWidth={8} strokeDasharray=".28 .72" /></mask>
+            <g mask="url(#cq-ticks)" strokeWidth={8}><path d={OVAL} stroke="#4a4642" /><path className="cq-scan" d={OVAL} pathLength={100} /></g>
+          </svg>
+        </span>
+        <span className="cq-swap cq-when"><span className="cq-at-in">Checked in <em>9:32 am</em></span><span className="cq-at-out">Checked out <em>6:34 pm</em></span></span>
+        <span className="cq-line"><i /></span>
         <span className="cq-card">
-          <span className="cq-swap"><span className="cq-face cq-in2">{face}</span><span className="cq-face out cq-out2">{face}</span></span>
-          <span><small>Your Cliq status</small><span className="cq-swap left"><span className="cq-in2"><b />Present</span><span className="cq-out2 out"><b />Checked out</span></span></span>
+          <span className="cq-face"><span>{photo ? <img src={photo} alt="" /> : initials}</span><b /></span>
+          <span><strong>{me?.displayName}</strong><span className="cq-swap left"><span className="cq-present">Present</span><span className="cq-left">Checked out</span></span></span>
         </span>
       </div>
       <h2 id="cq-title">Your Cliq status, always right</h2>
