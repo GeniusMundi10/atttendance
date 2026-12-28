@@ -65,7 +65,7 @@ export function ShiftTimings({ employeeId }: { employeeId: string }) {
         <label>From<input type="date" required value={from} onChange={e => setFrom(e.target.value)} /></label>
         <button type="submit" disabled={busy}>Save timings</button>
       </form>
-      <p className="muted small">Late is counted after the start time plus the shift's late grace. A full day is start to end and a half day is half of that. Weekly off and holidays stay with the shift. A date in the past changes earlier reports too.</p>
+      <p className="muted small">A full day is start to end and a half day is half of that. Weekly off and holidays stay with the shift. A date in the past changes earlier reports too.</p>
       {(data.current || data.entries.some(e => e.startTime)) && <button type="button" className="secondary" disabled={busy}
         onClick={() => { if (window.confirm(`Go back to ${data.shift.name} timings from ${when.format(new Date(from + 'T12:00:00+05:30'))}?`)) void send(null, null, 'Back to the shift timings.') }}>Use the shift's timings from this date</button>}
       {data.entries.length > 0 && <ul className="emp-history">{data.entries.map(e => <li key={e.effectiveFrom}>

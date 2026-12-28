@@ -1,10 +1,11 @@
 'use client'
 // PURPOSE: One person's month, for History (`mine`) and the Monthly report (payable days up front, nothing to fix): a dark summary (one column a day), what needs fixing, the days by week as bars
-// (a full bar is a full day), and a sheet for a tapped day with its one fix. The drawing rules are in dayShape.ts.
+// (a full bar is a full day), a sheet for a tapped day with its one fix, and how days are counted, drawn with the same bars. The drawing rules are in dayShape.ts.
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../AppShell'
 import { timeText } from '../dates'
+import { Fold } from '../admin/Fold'
 import { FieldIcon, markText, monthEnd, useFieldMarks } from '../field/marks'
 import type { MonthReport, ReportDay } from '../../../../features/reports/report.ts'
 import { dayFix, dayShape, monthMarks, span, type Column, type Part } from '../../../../features/reports/day-shape.ts'
@@ -81,6 +82,29 @@ export function MonthDays({ card, mine }: { card: MonthReport, mine: boolean }) 
     {t.shortHoursDeduction > 0 && <p className="hd-pay"><span>Cut for {t.shortHoursDays} short days (3 are free)</span><b>{num(t.shortHoursDeduction)} day</b></p>}
     {shown && <Sheet key={shown.d.date} day={shown} where={kinds[shown.d.date] && markText(kinds[shown.d.date]!, halves[shown.d.date])} onClose={() => setOpen(null)} />}
   </div>
+}
+
+/** The counting rules as sample days, in the hours of the person's own shift. */
+export function DayRules({ days }: { days: ReportDay[] }) {
+  const full = days.findLast(d => d.requiredMinutes)?.requiredMinutes ?? 540, half = span(full / 2)
+  const rows: [string, string, string, Part[]][] = [
+    ['Full day', `${span(full)} or more`, '1 day', [{ kind: 'work', from: 0, to: 100 }]],
+    ['Short day', `${half} to ${span(full)}`, '1 day', [{ kind: 'work', from: 0, to: 75 }]],
+    ['Half day', `Less than ${half}`, '½ day', [{ kind: 'work', from: 0, to: 35 }]],
+    ['Paid leave', '', '1 day', [{ kind: 'paid', from: 0, to: 100 }]],
+    ['Unpaid leave', '', '0', [{ kind: 'unpaid', from: 0, to: 100 }]],
+    ['Absent', 'Or a missed punch, until corrected', '0', []],
+  ]
+  return <div className="rec-folds hd"><Fold title="How days are counted">
+    <ul className="hd-rules">{rows.map(([name, when, counts, parts]) => <li key={name}>
+      <span><b>{name}</b>{when && <small>{when}</small>}</span><Bar parts={parts} /><b>{counts}</b></li>)}</ul>
+    <div className="hd-free">
+      <b>Late days and short days</b>
+      <p aria-hidden="true">{[1, 2, 3].map(n => <i key={n}>Free</i>)}{[4, 5].map(n => <i key={n} className="cut">−¼</i>)}</p>
+      <small>Each month 3 late days and 3 short days are free. Every one after that cuts ¼ day. A day with less than {half} is never also late.</small>
+    </div>
+    <small>Weekly offs and holidays are paid. Days count from the joining date.</small>
+  </Fold></div>
 }
 
 const monthStartBefore = (today: string) => new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 2, 1)).toISOString().slice(0, 10)

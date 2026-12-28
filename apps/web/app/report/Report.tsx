@@ -7,9 +7,8 @@ import { useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals, TeamMonth as TeamRow } from '../../../../features/reports/report.ts'
-import { Fold } from '../admin/Fold'
 import { downloadXlsx } from './xlsx'
-import { MonthDays, Strip } from '../history/MonthDays'
+import { DayRules, MonthDays, Strip } from '../history/MonthDays'
 import './report.css'
 
 type Trail = MonthReport['corrections'][number]
@@ -111,10 +110,6 @@ export function Report({ mine = false }: { mine?: boolean }) {
         <Strip columns={r.strip} />
         <small>{[[r.worked, 'worked'], [r.leave, 'leave'], [r.absent, 'absent']].filter(([n], i) => !i || n).map(([n, word]) => `${num(Number(n))} ${word}`).join(' · ')}</small>
       </Link></li>)}</ul>
-      : <><MonthDays key={card.employeeId + card.month} card={card} mine={mine} /><DayRules /></>)}
+      : <><MonthDays key={card.employeeId + card.month} card={card} mine={mine} /><DayRules days={card.days} /></>)}
   </section>
 }
-
-const DayRules = () => <div className="rec-folds"><Fold title="How days are counted">
-      <p className="muted small">Full day 9 h and half day 4.5 h on the General Shift; anyone with their own shift timings is measured from those (full day = start to end, half day = half). Three late arrivals and three short-hours days a month are allowed; each one after that is 0.25 day absent. A half absent day is not also counted as late. Missed punches count as absent until a correction is approved. Payable days count from the joining date.</p>
-    </Fold></div>

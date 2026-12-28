@@ -52,6 +52,21 @@
 .hd .hd-pay{display:flex;justify-content:space-between;gap:12px;margin:12px 4px 0;color:var(--muted);font-size:13px}
 .hd-pay b{color:var(--ink);font-weight:600}
 .hd-pay+.hd-pay{margin-top:4px}
+/* How days are counted: sample days with what each is worth, then the free late and short days. */
+.hd .fold-card small{color:var(--muted);font-size:12px;line-height:1.4}
+.hd-rules{list-style:none;margin:0;padding:0}
+.hd-rules li{display:grid;grid-template-columns:minmax(0,1fr) 84px 44px;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px}
+.hd-rules li:first-child{border-top:0}
+.hd-rules b{font-weight:600}
+.hd-rules li>b{text-align:right;white-space:nowrap}
+.hd-rules small{display:block}
+.hd-rules .hd-bar{margin:0}
+.hd-rules .hd-bar::after{content:"";position:absolute;inset-block:0;left:calc(50% - 1px);width:2px;background:var(--surface)}
+.hd-free{margin:4px 0 10px;padding:12px;border-radius:14px;background:var(--paper);font-size:13.5px}
+.hd-free>b{font-weight:600}
+.hd-free p{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:8px 0}
+.hd-free i{padding:5px 0;border-radius:8px;background:color-mix(in srgb,var(--work) 16%,var(--surface));color:var(--ink);font-size:12px;font-style:normal;font-weight:600;text-align:center}
+.hd-free .cut{background:var(--miss);color:var(--danger-ink)}
 /* One day, from the bottom edge. */
 .hd-sheet p{color:var(--muted);font-size:14px}
 .hd-sheet h2{margin:0 0 4px;font-size:22px}
