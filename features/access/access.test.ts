@@ -221,6 +221,17 @@ test('access decisions use active mapping and database reader scope', {
     await demoteAdmin(client, adminActor, approved.employeeId);
     await assert.rejects(demoteAdmin(client, secondAdmin, admin), AccessDeniedError);
     assert.equal((await resolveAuthenticatedSubject(client, newcomer)).operatorRole, null);
+    // Someone who was HR before goes back to HR; it holds for a second round, and is not remembered once HR itself was taken away.
+    for (let round = 0; round < 2; round++) {
+      await promoteAdmin(client, adminActor, hr);
+      await promoteAdmin(client, adminActor, hr);
+      assert.deepEqual(await demoteAdmin(client, adminActor, hr), { employeeId: hr, role: 'HR' });
+      assert.equal((await client.query('SELECT role FROM access_operator_roles WHERE employee_id = $1 AND active', [hr])).rows[0]?.role, 'HR');
+    }
+    await client.query('UPDATE access_operator_roles SET active = false WHERE employee_id = $1', [hr]);
+    await promoteAdmin(client, adminActor, hr);
+    assert.deepEqual(await demoteAdmin(client, adminActor, hr), { employeeId: hr, role: null });
+    await client.query("UPDATE access_operator_roles SET active = true, role = 'HR' WHERE employee_id = $1", [hr]);
 
     await client.query('UPDATE access_employee_sites SET active = false WHERE employee_id = $1 AND site_id = $2', [employee, site]);
     await assert.rejects(checkKioskEligibility(client, { employeeId: employee, siteId: site }), AccessDeniedError);

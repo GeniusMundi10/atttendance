@@ -284,25 +284,29 @@ export async function promoteAdmin(client: QueryClient, actor: Actor, employeeId
      ON CONFLICT (employee_id) DO UPDATE SET role = 'ADMIN', active = true`,
     [employeeId],
   );
-  if (row.role !== 'ADMIN') await auditAdmin(client, admin, employeeId, 'admin.grant');
+  if (row.role !== 'ADMIN') await auditAdmin(client, admin, employeeId, 'admin.grant', { was: row.role });
   return { employeeId, employeeCode: row.employee_code, role: 'ADMIN', alreadyAdmin: row.role === 'ADMIN' };
 }
-const auditAdmin = (client: QueryClient, admin: ResolvedActor, employeeId: string, action: 'admin.grant' | 'admin.revoke') =>
-  client.query("INSERT INTO access_employee_audit (employee_id, actor_employee_id, action, detail) VALUES ($1, $2, $3, '{}'::jsonb)", [employeeId, admin.employeeId, action]);
+const auditAdmin = (client: QueryClient, admin: ResolvedActor, employeeId: string, action: 'admin.grant' | 'admin.revoke', detail: Record<string, unknown>) =>
+  client.query('INSERT INTO access_employee_audit (employee_id, actor_employee_id, action, detail) VALUES ($1, $2, $3, $4::jsonb)', [employeeId, admin.employeeId, action, JSON.stringify(detail)]);
 
-/** Take admin access away from another admin of the company. Never from oneself, so one admin always remains. */
-export async function demoteAdmin(client: QueryClient, actor: Actor, employeeId: string): Promise<{ employeeId: string }> {
+/** Take admin access away from another admin of the company. Never from oneself, so one admin always remains.
+ * There is one role per person, so someone who was HR before gets HR back: the last grant recorded it. */
+export async function demoteAdmin(client: QueryClient, actor: Actor, employeeId: string): Promise<{ employeeId: string; role: 'HR' | null }> {
   // One removal at a time: of two admins removing each other, the second is checked again after the first and refused.
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('access:admins', 0))");
   const admin = await authorizeAdmin(client, actor);
   if (employeeId === admin.employeeId) throw new AccessDeniedError();
+  const before = await client.query<{ was: string | null }>(
+    "SELECT detail->>'was' AS was FROM access_employee_audit WHERE employee_id = $1 AND action = 'admin.grant' ORDER BY id DESC LIMIT 1", [employeeId]);
+  const hr = before.rows[0]?.was === 'HR';
   const removed = await client.query(
-    `UPDATE access_operator_roles r SET active = false FROM access_employees e
+    `UPDATE access_operator_roles r SET active = $3, role = CASE WHEN $3 THEN 'HR' ELSE r.role END FROM access_employees e
       WHERE e.id = r.employee_id AND r.employee_id = $1 AND r.role = 'ADMIN' AND r.active AND e.company = $2 RETURNING r.employee_id`,
-    [employeeId, admin.company]);
+    [employeeId, admin.company, hr]);
   if (!removed.rows.length) throw new AccessDeniedError();
-  await auditAdmin(client, admin, employeeId, 'admin.revoke');
-  return { employeeId };
+  await auditAdmin(client, admin, employeeId, 'admin.revoke', { now: hr ? 'HR' : null });
+  return { employeeId, role: hr ? 'HR' : null };
 }
 
 export interface ReadableEmployee {

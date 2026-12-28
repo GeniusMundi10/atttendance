@@ -34,6 +34,7 @@ test('each kind of day has its own words and bar', () => {
     [day(null, null, [{ portion: 'FIRST_HALF' }, { leaveType: 'UNPAID', portion: 'SECOND_HALF' }]), 'First half paid, second half unpaid', ['paid 0-50', 'unpaid 50-100']],
     [day('14:00', '18:35', [{ portion: 'FIRST_HALF' }]), 'First half paid leave', ['paid 0-50', 'work 50-100']],
     [day('09:30', '14:05', [{ leaveType: 'UNPAID', portion: 'SECOND_HALF' }]), 'Second half unpaid leave', ['unpaid 50-100', 'work 0-50']],
+    [day('10:15', '14:45', [{ portion: 'SECOND_HALF' }]), 'Second half paid leave, late by 45m', ['paid 50-100', 'work 8-50']], // it counts towards the late cut
     [day(null, null, [{ portion: 'FIRST_HALF' }]), 'First half paid leave, second half absent', ['paid 0-50']],
     [day('11:00', '18:30', [{ leaveType: 'SHORT', shortHours: 1.5, shortStart: '09:30' }]), 'Late check-in, covered', ['work 17-100', 'paid 0-17']],
     [day('09:30', '17:00', [{ leaveType: 'SHORT', shortHours: 1.5, shortStart: '17:00' }]), 'Early check-out, covered', ['work 0-100', 'paid 83-100']],

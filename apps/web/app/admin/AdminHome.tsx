@@ -252,7 +252,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/promote', () => `${target.displayName} is now an admin. They see it after they pull down or reopen the app.`)) setPromotionTarget('')
   }
   async function confirmDemotion(target: AdminCandidate) {
-    if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/demote', () => `${target.displayName} is no longer an admin.`)) setDemotionTarget('')
+    if (await act('/api/admin/employees/' + encodeURIComponent(target.employeeId) + '/demote', result => `${target.displayName} is no longer an admin.${result.role === 'HR' ? ' They have HR access again.' : ''}`)) setDemotionTarget('')
   }
   if (!allowed) return <section><h1>Admin</h1><p className="muted">This area is for HR, admins and reporting managers.</p></section>
   // The server's list includes the reader; a manager's own day is already on top of this screen.

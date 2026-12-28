@@ -56,9 +56,11 @@ export function dayShape(d: ReportDay, now = 0): Shape {
       const l = approved.find(x => x.portion !== 'FULL'), portion = l?.portion === 'SECOND_HALF' ? 'SECOND_HALF' : 'FIRST_HALF'
       const other = portion === 'FIRST_HALF' ? 'SECOND_HALF' : 'FIRST_HALF', missed = d.absentDays > (l?.type === 'UNPAID' ? 0.5 : 0)
       const size = missed ? Math.min(45, pct(d.workedMinutes ?? 0)) : 50
-      return done({ label: `${HALF_LEAVE[portion]} ${l?.type === 'UNPAID' ? 'unpaid' : 'paid'} leave` + (missed ? `, ${HALF_LEAVE[other].toLowerCase()} absent` : ''), bad: missed,
+      // A late arrival still counts towards the late cut, so the day must say it.
+      const behind = d.late && inAt !== null ? Math.max(0, inAt - start) : 0, from = side(other)[0] + Math.min(45, pct(behind))
+      return done({ label: `${HALF_LEAVE[portion]} ${l?.type === 'UNPAID' ? 'unpaid' : 'paid'} leave` + (missed ? `, ${HALF_LEAVE[other].toLowerCase()} absent` : '') + (behind ? `, late by ${span(behind)}` : ''), bad: missed,
         why: missed ? `Not enough hours in the ${HALF_LEAVE[other].toLowerCase()}, so it counts as absent.` : '',
-        parts: [whole(tone(l?.type ?? 'PAID'), portion), ...size ? [{ kind: 'work' as const, from: side(other)[0], to: side(other)[0] + size }] : []], worked: missed ? 0 : 0.5, leave: 0.5, absent: missed ? 0.5 : 0 })
+        parts: [whole(tone(l?.type ?? 'PAID'), portion), ...size ? [{ kind: 'work' as const, from, to: side(other)[0] + size }] : []], worked: missed ? 0 : 0.5, leave: 0.5, absent: missed ? 0.5 : 0 })
     }
     case 'HALF_DAY': {
       const half = missedHalf(d), size = Math.min(50, pct(d.workedMinutes ?? 0))

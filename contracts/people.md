@@ -193,7 +193,7 @@ Employee app bridge (`apps/mobile`, custom Capacitor plugin `EltLocation`, Andro
 | `apps/web/app/admin/PolicyEditor.tsx` | `PolicyEditor()` |
 
 ## 8. Employee management: `features/access`
-Operators (HR with MFA, or ADMIN) manage employees. Making someone admin, or removing an admin, stays Admin-only (`promoteAdmin`, `demoteAdmin`: `POST /api/admin/employees/:id/promote` · `/demote`; never yourself). `GET /api/profile/acting` returns `{me, people}`: the people the reader may apply for or correct (Admin: company; reporting manager: their team). Every change below writes one `access_employee_audit` row.
+Operators (HR with MFA, or ADMIN) manage employees. Making someone admin, or removing an admin, stays Admin-only (`promoteAdmin`, `demoteAdmin`: `POST /api/admin/employees/:id/promote` · `/demote`, which gives back an earlier HR role and returns `{employeeId, role}`; never yourself). `GET /api/profile/acting` returns `{me, people}`: the people the reader may apply for or correct (Admin: company; reporting manager: their team). Every change below writes one `access_employee_audit` row.
 
 Migration `006_employee_admin.sql`:
 - `access_employees.work_type text NOT NULL DEFAULT 'OFFICE' CHECK (work_type IN ('OFFICE','FIELD','WFH'))`.
