@@ -6,7 +6,6 @@
 .profile-facts dt{color:var(--muted)}
 .profile-facts dd{margin:0;font-weight:600}
 .birthdays li.today strong{color:var(--orange)}
-.dept-filter{margin:10px 0}
 .card.profile-head{margin-bottom:14px}
 .photo-pick{flex:none;display:grid;justify-items:center;gap:4px;cursor:pointer;color:var(--orange);font-size:12px;font-weight:700}
 .photo-pick:focus-within{outline:2px solid var(--orange);outline-offset:4px;border-radius:12px}

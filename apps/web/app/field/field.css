@@ -10,7 +10,7 @@
 .field-times>span>span{display:grid;line-height:1.3}
 .field-times small{color:var(--muted);font-size:12px}
 .field-times b{font-size:15px;font-variant-numeric:tabular-nums}
-.field-big{width:100%;min-height:52px;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px}
+.field-big{width:100%;min-height:44px;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px}
 button.field-big.out{background:var(--ink);border-color:var(--ink)}
 @media(hover:hover){button.field-big.out:hover:not(:disabled){background:var(--accent-deep);border-color:var(--accent-deep)}}
 .field-note{display:flex;align-items:center;justify-content:center;gap:5px;margin:8px 0 0;font-size:12px}
@@ -34,7 +34,7 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .wfh-tile{background:var(--orange-soft);color:var(--accent-ink);border-color:var(--edge2)}
 .wfh-link{text-decoration:none}
 .wfh-apply{flex:none;padding:3px 10px;border-radius:999px;background:var(--orange-soft);color:var(--accent-ink);font-size:12px;font-weight:700}
-.link-row{display:flex;align-items:center;gap:12px;min-height:56px;padding:12px 14px;margin:14px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);color:var(--ink);font-weight:600}
+.link-row{display:flex;align-items:center;gap:12px;min-height:46px;padding:12px 14px;margin:14px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);color:var(--ink);font-weight:600}
 .link-row .who small{font-weight:400}
 .link-row>svg:last-child{color:var(--muted)}
 .next-card{display:flex;align-items:center;gap:12px;padding:14px 16px}
@@ -56,10 +56,10 @@ button.field-big.again{background:var(--surface);color:var(--ink);border-color:v
 .dchip.no{background:#fbe7e3;color:var(--danger-ink);border-color:#f1cfc7;text-decoration:line-through}
 .note-rej{margin:8px 0 0}
 .field-rq>.secondary{min-height:40px;padding:6px 16px;margin-top:8px;font-size:13px}
-.field-rq input{width:100%;font-size:14px;min-height:44px}
-.field-rq .decide-buttons button{min-height:44px}
+.field-rq input{width:100%;font-size:14px;min-height:38px}
+.field-rq .decide-buttons button{min-height:38px}
 .days{margin:10px 0 0;padding:0;list-style:none;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
-.days li{display:flex;align-items:center;gap:8px;min-height:48px;padding:2px 4px 2px 12px}
+.days li{display:flex;align-items:center;gap:8px;min-height:40px;padding:2px 4px 2px 12px}
 .days li+li{border-top:1px solid var(--line)}
 .days .d{flex:1;min-width:0;font-weight:600;font-size:13px}
 .days .d small{display:block;font-weight:400;font-size:11.5px;color:var(--muted)}

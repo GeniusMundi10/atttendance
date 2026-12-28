@@ -110,7 +110,7 @@ test('the production portal serves sign-in and protects its API routes',async t=
 
 test('every portal screen reloads on pull-to-refresh',async()=>{
   const shell=await source('AppShell.tsx')
-  assert.match(shell,/<PullToRefresh onPull=\{\(\) => setRecheck\(n => n \+ 1\)\}><ViewTransition key=\{path\}[^>]*>\{children\}<\/ViewTransition><\/PullToRefresh>/)
+  assert.match(shell,/<PullToRefresh onPull=\{\(\) => setRecheck\(n => n \+ 1\)\}><div key=\{path\}[^>]*>\{children\}<\/div><\/PullToRefresh>/)
   // No screen keeps its own Refresh or Check again button: pulling down is the one way to reload.
   for (const file of ['Home.tsx','leave/LeavePortal.tsx','AppShell.tsx']) assert.doesNotMatch(await source(file),/>\s*(Refresh|Check again)\s*</,file)
   for (const file of ['Home.tsx','report/Report.tsx','leave/LeavePortal.tsx','corrections/page.tsx','profile/page.tsx','schedule/SchedulePortal.tsx','admin/AdminHome.tsx','admin/PeopleList.tsx','admin/employee/page.tsx','field/page.tsx','onboarding/page.tsx'])

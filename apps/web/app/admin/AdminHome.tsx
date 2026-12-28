@@ -1,7 +1,7 @@
 'use client'
 // PURPOSE: HR/ADMIN workspace, and a reporting manager's for their own people only (the server limits every list): today's digest and open requests in two expandable strips, then people, access and attendance records.
 // It is an operator's Home (with their own check-in card on top, `mine`) and also serves /admin.
-import { ViewTransition, startTransition, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
 import './polish.css'
 import { ApiError, Icon, api, cached, useAuth, useLive } from '../AppShell'
@@ -25,6 +25,7 @@ import { PeopleList } from './PeopleList'
 import { AddToTeam } from './TeamMembers'
 import { PersonPicker } from '../PersonPicker'
 import { CliqPeople } from '../CliqConnect'
+import { DepartmentPicker } from './DepartmentPicker'
 import { PolicyEditor } from './PolicyEditor'
 import { PresentBreakdown } from './PresentBreakdown'
 import { useOnRefresh } from '../PullToRefresh'
@@ -62,13 +63,6 @@ const ATT: { key: Status, label: string }[] = [{ key: 'notin', label: 'Not in ye
 /** Waiting more than two days since it was submitted. */
 const isStale = (iso?: string | null) => !!iso && Date.now() - new Date(iso).getTime() > 2 * 24 * 60 * 60 * 1000
 
-function DepartmentFilter({ value, onChange, bare = false }: { value: string, onChange: (value: string) => void, bare?: boolean }) {
-  return <label className={bare ? undefined : 'dept-filter'}>{bare ? <span className="sr-only">Department</span> : 'Department'}<select value={value} onChange={e => onChange(e.target.value)}>
-    <option value="">All departments</option>
-    {Object.entries(DEPARTMENT_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-  </select></label>
-}
-
 /** Four options in one thin strip; the white pill slides under the open one and hides when none is open. */
 function Strip({ items, current, shown, onPick, label }: { items: { key: string, label: string, short?: string, count: number, icon?: 'leave' | 'fix' | 'face' | 'userplus' | 'home' | 'lock', stale?: boolean }[], current: string, shown: boolean, onPick: (key: string) => void, label: string }) {
   const index = Math.max(0, items.findIndex(i => i.key === current))
@@ -86,8 +80,8 @@ function Strip({ items, current, shown, onPick, label }: { items: { key: string,
   </div>
 }
 
-function PanelHead({ sub, onHide, onHistory }: { sub: string, onHide: () => void, onHistory?: () => void }) {
-  return <div className="panel-head"><div>{sub && <span>{sub}</span>}</div><span className="tools">{onHistory && <button type="button" className="hide" onClick={onHistory}><Icon name="history" size={14} /> History</button>}<button type="button" className="hide" onClick={onHide}>Hide <Icon name="up" size={14} /></button></span></div>
+function PanelHead({ sub, onHide, onHistory, filter }: { sub: string, onHide: () => void, onHistory?: () => void, filter?: ReactNode }) {
+  return <div className="panel-head"><div>{sub && <span>{sub}</span>}</div><span className="tools">{filter}{onHistory && <button type="button" className="hide" onClick={onHistory}><Icon name="history" size={14} /> History</button>}<button type="button" className="hide" onClick={onHide}>Hide <Icon name="up" size={14} /></button></span></div>
 }
 
 export function AdminHome({ mine = false }: { mine?: boolean }) {
@@ -120,6 +114,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const [livePunch, setLivePunch] = useState(0)
   const [updatedAt, setUpdatedAt] = useState(lastUpdated)
   const [view, setView] = useState<View>('home')
+  // Off until the first move inside Admin: opening Home already glides in with its route.
+  const [moved, setMoved] = useState(false)
   // Which strip is open ('req' or 'att'); the chosen option of each is remembered so its panel keeps content while it folds shut.
   const [openStrip, setOpenStrip] = useState<'req' | 'att' | null>(null)
   const [reqKey, setReqKey] = useState<ReqKey>('leave')
@@ -312,8 +308,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
 
   // Admin's sections switch inside one route, so they animate like a page change.
   // A new view starts at the top, like opening a new page.
-  const go = (next: View) => { startTransition(() => setView(next)); window.scrollTo({ top: 0 }) }
-  const page = (node: ReactNode) => <ViewTransition key={view} enter="page-in" exit="page-out" default="none">{node}</ViewTransition>
+  const go = (next: View) => { setMoved(true); setView(next); window.scrollTo({ top: 0 }) }
+  const page = (node: ReactNode) => <div key={view} className={moved ? 'route-in' + (view === 'home' ? ' back-in' : '') : undefined}>{node}</div>
 
   if (view === 'people') return page(<section className="admin">
     <button type="button" className="back" onClick={() => go('home')}><Icon name="chevron" size={16} />{operator ? 'Admin' : 'Home'}</button>
@@ -361,7 +357,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       <h1>Attendance records</h1>
       <label className="search"><Icon name="search" size={18} /><input type="search" placeholder="Search employee, day or month" aria-label="Search employees" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="card">
-        <AttendanceLookup filter={<DepartmentFilter bare value={deptRecords} onChange={setDeptRecords} />} roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
+        <AttendanceLookup filter={<DepartmentPicker field value={deptRecords} onChange={setDeptRecords} people={roster.map(e => dir[e.employeeId]?.department)} />} roster={roster.filter(e => (!needle || e.displayName.toLowerCase().includes(needle)) && (!deptRecords || dir[e.employeeId]?.department === deptRecords))} attendance={attendance} dir={dir} />
       </div>
       <FieldPunches />
     </section>)
@@ -391,8 +387,8 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       <Strip label="Today's attendance" items={ATT.map(a => ({ ...a, count: groups[a.key].length }))} current={attKey} shown={openStrip === 'att'} onPick={pickAtt} />
       <Fold open={openStrip === 'att'}>
         <div className="panel">
-          <PanelHead sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide} />
-          <DepartmentFilter value={deptToday} onChange={setDeptToday} />
+          <PanelHead sub={off ? 'weekly off today' : `${rows.length} of ${roster.length} employees`} onHide={hide}
+            filter={!off && <DepartmentPicker value={deptToday} onChange={setDeptToday} people={groups[attKey].map(r => dir[r.employeeId]?.department)} />} />
           {attendance === null ? <p className="muted empty">Loading…</p> : off ? <p className="muted empty">Today is a weekly off, so nobody is expected.</p>
             : rows.length === 0 ? <p className="muted empty">Nobody here.</p>
               : attKey === 'in' ? <PresentBreakdown rows={rows} today={today} marks={todayMarks} halves={todayHalves} dir={dir} stamp={stamp} />
