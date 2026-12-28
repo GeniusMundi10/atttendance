@@ -1,0 +1,45 @@
+/* PURPOSE: The "Connect Cliq" screen: dark and full screen, with one working day on a 9 s loop. Without motion it rests on "Check in, Present". */
+.cq{--in:#34d36e;--out:#efb43c;--soft:#c9c3bd;--box:#292725;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:#1a1917;color:#fff}
+.cq-in{display:flex;flex-direction:column;box-sizing:border-box;max-width:400px;min-height:100%;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom))}
+.cq h2{margin:0;text-wrap:balance;color:#fff;font-size:28px;font-weight:500;line-height:1.2;letter-spacing:-.035em}
+.cq p{margin:8px 0 0;color:var(--soft);font-size:14.5px}
+.cq .cq-error{color:#ffb39c}
+.cq .cq-later{align-self:flex-end;min-height:44px;margin:0 -10px 0 0;padding:0 10px;border:0;background:none;color:var(--soft);font:inherit;font-size:14px}
+.cq .cq-go{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:56px;margin-top:20px;padding:6px 6px 6px 22px;border:0;border-radius:999px;background:#ff6330;color:#1a1917;font:inherit;font-weight:500}
+.cq-go>span:last-child{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#1a1917;color:#fff}
+.cq button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media(hover:hover){.cq .cq-later:hover{background:none;color:#fff}.cq .cq-go:hover:not(:disabled){background:#ff8c52}}
+.cq-day{display:grid;justify-items:center;margin:auto 0;padding:12px 0 24px;font-weight:500}
+.cq-oval{position:relative;display:grid;place-items:center;width:118px;height:156px;box-sizing:border-box;border:4px solid var(--in);border-radius:50%;background:var(--box);color:#d8d2cc;animation:cq-oval 9s infinite}
+.cq-oval svg{width:62px;fill:none;stroke:currentColor;stroke-width:3.5;stroke-linecap:round}
+.cq-oval i{position:absolute;inset:-4px;border:2px solid var(--in);border-radius:50%;opacity:0;animation:cq-ring 9s infinite}
+.cq-swap{display:grid;justify-items:center}
+.cq-swap.left{justify-items:start}
+.cq-swap>*{display:flex;grid-area:1/1;align-items:center;gap:8px;white-space:nowrap}
+.cq-day>.cq-swap{margin-top:14px}
+.cq em{color:var(--soft);font-style:normal;font-weight:400}
+.cq-line{position:relative;width:2px;height:clamp(32px,8dvh,56px);margin:10px 0;background:#45413d}
+.cq-line i{position:absolute;left:-5px;width:12px;height:12px;border-radius:50%;background:var(--in);opacity:0;animation:cq-dot 9s infinite ease-in-out}
+.cq-line .out{background:var(--out);animation-delay:4.5s}
+.cq-card{display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;padding:14px 16px;border-radius:22px;background:var(--box)}
+.cq-card small{display:block;margin-bottom:2px;color:#aaa39c;font-size:12px;font-weight:400}
+.cq-card .left>*{color:#a5efc0}
+.cq-card .left>.out{color:#fbd98f}
+.cq-card b{width:9px;height:9px;border-radius:50%;background:var(--in)}
+.cq-card .out b{background:var(--out)}
+.cq-face{justify-content:center;width:48px;height:48px;box-sizing:border-box;overflow:hidden;border:3px solid var(--in);border-radius:50%;background:#fcd6c7;color:#712b13;font-size:15px}
+.cq-face.out{border-color:var(--out)}
+.cq-face img{width:100%;height:100%;object-fit:cover}
+/* 1 = at the kiosk, 2 = in Cliq, a moment later. */
+.cq-out1,.cq-out2{opacity:0}
+.cq-in1{animation:cq-first 9s infinite}
+.cq-out1{animation:cq-second 9s infinite}
+.cq-in2{animation:cq-first 9s -6.65s infinite}
+.cq-out2{animation:cq-second 9s -6.65s infinite}
+@keyframes cq-first{0%,47%{opacity:1}50%,97%{opacity:0}100%{opacity:1}}
+@keyframes cq-second{0%,47%{opacity:0}50%,97%{opacity:1}100%{opacity:0}}
+@keyframes cq-oval{0%,8%,50%,58%,100%{border-color:#ff6330;transform:none}4%,54%{border-color:#ff6330;transform:scale(1.04)}10%,46%,60%,96%{border-color:var(--in);transform:none}}
+@keyframes cq-ring{0%,10%,60%{opacity:0;transform:none}11%,61%{opacity:.9;transform:none}20%,59%,70%,100%{opacity:0;transform:scale(1.22)}}
+@keyframes cq-dot{0%,13%{top:-6px;opacity:0}15%{opacity:1}24%{top:calc(100% - 6px);opacity:1}26%,100%{top:calc(100% - 6px);opacity:0}}
+@media(max-height:640px){.cq-oval{width:88px;height:116px}.cq h2{font-size:24px}}
+@media(prefers-reduced-motion:reduce){.cq *{animation:none!important}}

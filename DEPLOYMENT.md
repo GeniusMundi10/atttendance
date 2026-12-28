@@ -33,6 +33,17 @@ Set these in the Vercel project settings. Scope Preview and Production separatel
 | `WHATSAPP_CRON_SECRET` | A random secret per environment. Store the same value in that environment's Supabase Vault as `elt_whatsapp_cron_secret`. |
 | `NODE_ENV=production` | Supplied by the Next.js production build/runtime. Leave the kiosk integrity dev bypass unset on all hosted environments. |
 
+## Cliq status
+
+The app never asks anyone to connect until all three secrets exist.
+
+1. Run `npm run migrate` before the deploy (adds `cliq/001_cliq.sql`).
+2. In the [Zoho API console](https://api-console.zoho.in) add a **Server-based Application** and the redirect address `https://<portal domain>/api/cliq/callback`, one for each portal domain.
+3. Set `CLIQ_CLIENT_ID`, `CLIQ_CLIENT_SECRET` and `CLIQ_TOKEN_KEY_HEX` (a new 32-byte hex key: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) as server secrets, then redeploy. Losing the key means everyone connects again.
+4. Outside Zoho India also set `CLIQ_ACCOUNTS_URL` and `CLIQ_API_URL` (for example `https://accounts.zoho.com` and `https://cliq.zoho.com`).
+
+Retries use the push schedule (`scripts/schedule-push.sql`). To pause, remove `CLIQ_CLIENT_ID` and redeploy.
+
 ## Phone notifications
 
 Push to the Android app needs Firebase (free), set up once by someone with the company's Google account:

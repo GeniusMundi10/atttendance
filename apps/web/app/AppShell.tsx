@@ -13,6 +13,7 @@ import { forgetPhone, usePush } from './push'
 import { readLast, writeLast } from './lastAccount'
 import { PullHint } from './PullHint'
 import { Toaster } from './Toast'
+import { CliqAsk } from './CliqConnect'
 
 export type Me = {
   employeeId: string
@@ -381,6 +382,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
         {/* Each route fades and rises in; the header and tab bar stay put (styles.css, "Page transitions"). */}
         <PullToRefresh onPull={() => setRecheck(n => n + 1)}><ViewTransition key={path} enter="page-in" exit="page-out" default="none">{children}</ViewTransition></PullToRefresh>
       </main>
+      <CliqAsk />
       <Toaster />
     </div>
   </AuthContext.Provider>
