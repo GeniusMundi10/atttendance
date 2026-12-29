@@ -16,6 +16,7 @@ import { HandOver, TeamMembers } from '../TeamMembers'
 import '../../profile/profile.css'
 import '../../field/field.css'
 import { WORK_LABELS, type EmployeeDetail } from '../people-types'
+import { managedInAdminFlow } from '../../../../../features/adminflow/config.ts'
 import type { DirectoryEntry } from '../../../../../features/access/profile.ts'
 import type { OnboardingStatus } from '../../../../../features/onboarding/onboarding.ts'
 import '../people.css'
@@ -73,7 +74,7 @@ function show(field: string, v: unknown) {
 
 /** One history row in plain words. employee.update detail is {changed: {field: {from, to}}}. */
 function sentence(h: EmployeeDetail['history'][number]) {
-  const who = h.actorName ?? 'Someone', d = h.detail
+  const who = h.action.startsWith('adminflow.') ? 'AdminFlow' : h.actorName ?? 'Someone', d = h.detail
   const changed = (d.changed ?? {}) as Record<string, { from?: unknown, to?: unknown }>
   let what: string
   if (h.action === 'employee.update') {
@@ -90,6 +91,8 @@ function sentence(h: EmployeeDetail['history'][number]) {
   }
   else if (h.action === 'employee.reactivate') what = 'reactivated this person' + (typeof d.reason === 'string' ? ': ' + d.reason : '')
   else if (h.action === 'admin.grant' || h.action === 'admin.revoke') what = h.action === 'admin.grant' ? 'gave admin access' : 'removed admin access'
+  else if (h.action === 'adminflow.remove') what = 'removed access to HR Flow'
+  else if (h.action === 'adminflow.access') what = `gave access to HR Flow as ${d.now === 'EMPLOYEE' ? 'an employee' : d.now === 'HR' ? 'HR' : 'an admin'}`
   else what = h.action
   return `${who} ${what} · ${when.format(new Date(h.at))}`
 }
@@ -221,7 +224,7 @@ function Employee() {
         <dt>Joined</dt><dd>{emp.joinedOn ? dayText(emp.joinedOn) : 'Not set'}</dd>
       </dl><HandOver emp={emp} /></> : <form className="emp-form" onSubmit={save}>
         <label>Full name<input required maxLength={120} value={form.displayName} onChange={set('displayName')} /></label>
-        <label>Email (sign-in)<input type="email" value={form.email} onChange={set('email')} /></label>
+        <label>Email (sign-in)<input type="email" value={form.email} onChange={set('email')} disabled={managedInAdminFlow()} />{managedInAdminFlow() && <small className="muted">Change it in AdminFlow.</small>}</label>
         <label>WhatsApp number<input type="tel" placeholder="+91 98765 43210" value={form.whatsappNumber} onChange={set('whatsappNumber')} /></label>
         <label>Department<select value={form.department} onChange={set('department')}>
           <option value="">Not set</option>

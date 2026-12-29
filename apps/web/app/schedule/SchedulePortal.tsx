@@ -4,7 +4,7 @@ import { createClient, type Session, type SupabaseClient } from '@supabase/supab
 import { useEffect, useState, type FormEvent } from 'react'
 import { SecondFactor } from '../SecondFactor'
 import { useOnRefresh } from '../PullToRefresh'
-import { ApiError, api } from '../AppShell'
+import { ApiError, api, useAuth } from '../AppShell'
 import { dayText } from '../dates'
 type Day={date:string,kind:'WORKING'|'WEEKLY_OFF'|'HOLIDAY'|'UNASSIGNED',holidayName:string|null,restrictedHoliday:string|null,shiftName:string|null,startTime:string|null}
 type Shift={id:string,name:string,startTime:string,requiredMinutes:number,weeklyOffDays:number[]}
@@ -24,6 +24,7 @@ function monthRange(month:string):{from:string,to:string} {
   return {from:month+'-01',to:month+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')}
 }
 export function SchedulePortal() {
+  const {signOut}=useAuth()
   const [auth,setAuth]=useState<SupabaseClient>()
   const [session,setSession]=useState<Session|null>(null)
   const [email,setEmail]=useState('')
@@ -86,9 +87,9 @@ export function SchedulePortal() {
   }
   const friendly=labels[message]??(message==='mfa_required'?'Verify your authenticator to continue.':message==='service_unavailable'?'Schedule is temporarily unavailable. Pull down to try again.':message)
   if (!session) return <section><h1>Schedule</h1><form onSubmit={signIn}><label>Work email<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><button disabled={!auth||busy}>Email sign-in link</button></form><p role="status">{friendly}</p></section>
-  if (auth && message==='mfa_required') return <section><h1>Schedule</h1><SecondFactor auth={auth} onVerified={()=>{void auth.auth.refreshSession().then(({data})=>{setSession(data.session);setReload(x=>x+1)})}}/><button className="secondary" onClick={()=>void auth.auth.signOut()}>Sign out</button></section>
+  if (auth && message==='mfa_required') return <section><h1>Schedule</h1><SecondFactor auth={auth} onVerified={()=>{void auth.auth.refreshSession().then(({data})=>{setSession(data.session);setReload(x=>x+1)})}}/><button className="secondary" onClick={signOut}>Sign out</button></section>
   const canAssign=sites.length>0
-  return <section><header><h1>Schedule</h1><button className="secondary" onClick={()=>void auth?.auth.signOut()}>Sign out</button></header>
+  return <section><header><h1>Schedule</h1><button className="secondary" onClick={signOut}>Sign out</button></header>
     <div className="controls">
       {people.length>1 && <label>Employee<select value={employeeId} onChange={e=>setEmployeeId(e.target.value)}>{people.map(p=><option key={p.employeeId} value={p.employeeId}>{p.displayName}</option>)}</select></label>}
       <label>Month<input type="month" value={month} onChange={e=>e.target.value && setMonth(e.target.value)}/></label>

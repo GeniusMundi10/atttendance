@@ -31,6 +31,7 @@ Set these in the Vercel project settings. Scope Preview and Production separatel
 | `KIOSK_REQUIRE_FACE_RECHECK` | Set to `1` to refuse old kiosk builds (punch evidence v1) with `426 KIOSK_UPDATE_REQUIRED`. Leave unset until every kiosk runs APK 0.1.2. Rollout: install APK 0.1.2 on every kiosk, confirm punches succeed, then set it to `1` and redeploy. |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANGUAGE` | WhatsApp Cloud API; template body takes `{{1}}` first name, `{{2}}` checked in/out, `{{3}}` IST time. |
 | `WHATSAPP_CRON_SECRET` | A random secret per environment. Store the same value in that environment's Supabase Vault as `elt_whatsapp_cron_secret`. |
+| `NEXT_PUBLIC_ADMINFLOW_API_URL`, `NEXT_PUBLIC_ADMINFLOW_URL` | ELT project only, and only at the switch-on below: `https://adminflow-api.eltcorporate.com` and `https://adminflow.eltcorporate.com`. Needed at **build** time. Unset means HR Flow keeps its own sign-in. |
 | `NODE_ENV=production` | Supplied by the Next.js production build/runtime. Leave the kiosk integrity dev bypass unset on all hosted environments. |
 
 ## Cliq status
@@ -105,6 +106,18 @@ To pause notification delivery, run `SELECT cron.unschedule('elt-whatsapp-outbox
 - Submit simultaneous punches on staging and retry the same signed request after a dropped response. Verify one receipt per original request and record cold and warm latency and database connection counts.
 - Check in, then check out twice: each check-out is accepted and shows the hours since the first check-in. (Kiosks before 0.2.0 refuse a check-out within two minutes and a second check-out.) Listen to the Hindi prompts on the mounted kiosk.
 - Verify the WhatsApp endpoint rejects a POST with no bearer secret. Exercise a delivery outage with staging credentials, confirm the punch commits, then restore delivery and verify the queue drains. A provider acceptance followed by a database commit failure can result in a duplicate notification.
+
+## AdminFlow login
+
+What it does: [features/adminflow](features/adminflow/README.md). In this order:
+
+1. Back up the database, run `npm run migrate` and deploy, as in the release order. Nothing changes for anyone yet.
+2. In AdminFlow, connect HR Flow at `https://hrflow.eltcorporate.com/api/adminflow` and test the connection.
+3. Compare people and roles in AdminFlow with HR Flow (Admins above all), then let AdminFlow send access and share passwords (the phone app needs them). A shared password replaces the HR Flow one as soon as that person has chosen their own in AdminFlow; until then the old one works.
+4. Set both `NEXT_PUBLIC_ADMINFLOW_*` variables on the ELT Vercel project and redeploy. Check one Employee and one Admin on the website and in the phone app.
+5. To go back, remove the two variables and redeploy. Roles stay as AdminFlow last set them.
+
+Never set these variables on the Growbro project.
 
 ## Before real employees use it
 

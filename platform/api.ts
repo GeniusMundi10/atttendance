@@ -11,6 +11,8 @@ import { documentsApi } from '../features/documents/http.ts'
 import { cliqApi } from '../features/cliq/http.ts'
 import { notificationsApi } from '../features/notifications/http.ts'
 import { onboardingApi } from '../features/onboarding/http.ts'
+import { managedInAdminFlow } from '../features/adminflow/config.ts'
+import { adminflowApi } from '../features/adminflow/http.ts'
 import { scheduleApi } from '../features/schedule/http.ts'
 import { ScheduleError } from '../features/schedule/schedule.ts'
 import { portalIdentity } from './auth.ts'
@@ -28,7 +30,17 @@ function enrollmentResponse(result: EnrollmentResult) {
   return json(result)
 }
 
+/** What only AdminFlow may change once it manages access: admins, new accounts, sign-in emails and password resets. */
+function changesAccess(method:string, parts:string[]) {
+  const [area, second, third, action] = parts
+  if (area === 'password-reset') return true
+  if (method !== 'POST') return false
+  return (area === 'admin' && (action === 'promote' || action === 'demote')) || (area === 'hr' && second === 'signups' && action === 'approve') || (area === 'employees-admin' && third === 'email')
+}
+
 async function dispatch(request:Request, parts:string[]) {
+  if (parts[0] === 'adminflow') return adminflowApi(request)
+  if (managedInAdminFlow() && changesAccess(request.method,parts)) throw new HttpError(403,'managed_in_adminflow')
   if (parts[0] === 'corrections') return correctionsApi(request, parts.slice(1))
   if (parts[0] === 'schedule') return scheduleApi(request, parts.slice(1))
   if (parts[0] === 'profile') return profileApi(request, parts.slice(1))

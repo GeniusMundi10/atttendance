@@ -16,6 +16,7 @@ import { Fold, RequestCard } from './Cards'
 import { Fold as Section } from './Fold'
 import { FieldQueue } from './FieldQueue'
 import { FixQueue } from './FixQueue'
+import { ADMINFLOW, managedInAdminFlow } from '../../../../features/adminflow/config.ts'
 import type { CorrectionDay } from '../../../../features/corrections/corrections.ts'
 import { RequestHistory, historyLoader } from './RequestHistory'
 import { ResetQueue, type ResetRequest } from './ResetQueue'
@@ -166,7 +167,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       api<{ people: DirectoryEntry[] }>('/api/profile/directory', token, { signal }).catch(() => ({ people: [] as DirectoryEntry[] })),
       api<{ requests: FieldRequest[] }>('/api/field/requests?scope=pending', token, { signal }).catch(() => ({ requests: [] as FieldRequest[] })),
       // Admin only; HR gets no password panel.
-      operatorRole === 'ADMIN' ? api<{ requests: ResetRequest[] }>('/api/password-reset/requests?scope=pending', token, { signal }).catch(() => ({ requests: [] as ResetRequest[] })) : Promise.resolve({ requests: [] as ResetRequest[] }),
+      operatorRole === 'ADMIN' && !managedInAdminFlow() ? api<{ requests: ResetRequest[] }>('/api/password-reset/requests?scope=pending', token, { signal }).catch(() => ({ requests: [] as ResetRequest[] })) : Promise.resolve({ requests: [] as ResetRequest[] }),
     ]).then(([s, q, e, t, g, a, c, d, f, r]) => {
       if (signal.aborted) return
       setSignups(s.signups); setQueue(q); setEveryone(e.employees); setTeam(t.team); setGraceShifts(g.shifts); setGraceDraft({}); setAdminCandidates(a.candidates); setCorrections(c.days); setDirectory(d.people); setField(f.requests); setResets(r.requests)
@@ -205,7 +206,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
     return () => controller.abort()
   }, [liveField])
   useEffect(() => {
-    if (!operator || !liveReset || operatorRole !== 'ADMIN') return
+    if (!operator || !liveReset || operatorRole !== 'ADMIN' || managedInAdminFlow()) return
     const controller = new AbortController()
     api<{ requests: ResetRequest[] }>('/api/password-reset/requests?scope=pending', token, { signal: controller.signal })
       .then(r => { if (!controller.signal.aborted) setResets(r.requests) }).catch(() => {})
@@ -281,7 +282,9 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const pickAtt = (key: string) => { const same = openStrip === 'att' && attKey === key; setAttKey(key as Status); setShowAll(false); setOpenStrip(same ? null : 'att') }
   const hide = () => setOpenStrip(null)
   const toggleCard = (id: string) => setOpenCard(current => current === id ? null : id)
-  const reqs = REQ.filter(r => r.key === 'reset' ? operatorRole === 'ADMIN' : r.key !== 'accounts' || operator)
+  // AdminFlow adds people and sets passwords once it is on, so those two queues have nothing to decide.
+  const managed = managedInAdminFlow()
+  const reqs = REQ.filter(r => managed && (r.key === 'reset' || r.key === 'accounts') ? false : r.key === 'reset' ? operatorRole === 'ADMIN' : r.key !== 'accounts' || operator)
   const loader = historyLoader(reqKey, token, nameOf)
   const stamp = (iso: string) => timeOnly.format(new Date(iso))
 
@@ -319,11 +322,11 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
       <h2>Admins</h2>
       <ul className="action-list">{adminCandidates.filter(c => c.role === 'ADMIN').sort((a, b) => Number(b.you) - Number(a.you)).map(c => <li key={c.employeeId} className={demotionTarget === c.employeeId ? 'asking' : undefined}>
         <div><strong>{c.displayName}</strong><span className="muted">{[c.employeeCode, c.email].filter(Boolean).join(' · ')}</span></div>
-        {c.you ? <span className="tag">You</span> : demotionTarget !== c.employeeId ? <button type="button" className="secondary" aria-label={`Remove ${c.displayName} as admin`} disabled={busy} onClick={() => { setDemotionTarget(c.employeeId); setPromotionTarget('') }}>Remove</button>
+        {c.you ? <span className="tag">You</span> : managed ? null : demotionTarget !== c.employeeId ? <button type="button" className="secondary" aria-label={`Remove ${c.displayName} as admin`} disabled={busy} onClick={() => { setDemotionTarget(c.employeeId); setPromotionTarget('') }}>Remove</button>
           : <div className="undo asking"><p>Remove admin access? Their own account, attendance and leave stay.</p>
             <button type="button" className="secondary" disabled={busy} onClick={() => setDemotionTarget('')}>Keep</button><button type="button" disabled={busy} onClick={() => void confirmDemotion(c)}>Remove</button></div>}
       </li>)}</ul>
-      <PersonPicker label="Add an admin" people={adminCandidates.filter(c => c.role !== 'ADMIN')} value={promotionTarget} disabled={busy} onPick={id => { setPromotionTarget(id); setDemotionTarget('') }} />
+      {managed ? <p className="muted">Admins and access are managed in <a href={ADMINFLOW.websiteUrl}>AdminFlow</a>.</p> : <PersonPicker label="Add an admin" people={adminCandidates.filter(c => c.role !== 'ADMIN')} value={promotionTarget} disabled={busy} onPick={id => { setPromotionTarget(id); setDemotionTarget('') }} />}
       {promotee && promotee.role !== 'ADMIN' && <div className="undo asking"><p>Make {promotee.displayName} ({promotee.employeeCode}) an admin? They can manage everyone’s accounts, attendance, leave and face registration, without an authenticator.</p>
         <button type="button" className="secondary" disabled={busy} onClick={() => setPromotionTarget('')}>Cancel</button><button type="button" disabled={busy} onClick={() => void confirmPromotion()}>Make admin</button></div>}
     </div>}

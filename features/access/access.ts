@@ -369,10 +369,11 @@ export async function requestSignup(
   if (!nonempty(subject.authProvider) || !nonempty(subject.authSubject) || !/^[^@\s]+@[^@\s]+$/.test(subject.email)) {
     throw new AccessDeniedError();
   }
+  // A link is switched off when AdminFlow takes HR Flow away: that is not a new sign-up.
   const linked = await client.query<{ role: 'HR' | 'ADMIN' | null; active: boolean; company: string; manager: boolean }>(
-    `SELECT r.role, e.active, e.company, ${isManagerSql('e.id')} AS manager FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
+    `SELECT r.role, e.active AND l.active AS active, e.company, ${isManagerSql('e.id')} AS manager FROM access_subject_links l JOIN access_employees e ON e.id = l.employee_id
        LEFT JOIN access_operator_roles r ON r.employee_id = e.id AND r.active
-      WHERE l.auth_provider = $1 AND l.auth_subject = $2 AND l.active`,
+      WHERE l.auth_provider = $1 AND l.auth_subject = $2`,
     [subject.authProvider, subject.authSubject],
   );
   if (linked.rows.length && !linked.rows[0]!.active) return { state: 'deactivated', operator: false, role: null, company: linked.rows[0]!.company };

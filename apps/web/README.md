@@ -4,6 +4,7 @@
 ## Screens (`app/`)
 
 - `AppShell.tsx` owns the one Supabase session (password sign-in and sign-up sending `company: brand.company`, approval wait, sign-out with a notice for a wrong-company account, admin authenticator), the shared outline `Icon` set, the top bar and the five-tab bar. `brand.ts` picks name, logo and theme colour from `NEXT_PUBLIC_BRAND` (`<html data-brand>`, tokens in `styles.css`).
+- `central/` signs in through AdminFlow when it is switched on (`features/adminflow/README.md`): `follow.ts` decides, `useCentralLogin.ts` runs it on opening, every minute and on return.
 - Home (`Home.tsx`): Today card with a device-time clock and, while checked in, the `DutyStreams.tsx` canvas; face registration steps with the six-digit code; recent days. It exports the `clock`, `dayLabel` and `duration` formatters.
 - `history/DayRow.tsx` is the one attendance-day row (full, or `slim` for Admin) shared by Home, History and Admin.
 - `leave/LeavePortal.tsx` uses a leave-type dropdown, shows a batch as one card and exports `LeaveRequests`, reused by Admin.
