@@ -52,6 +52,7 @@ One backend, database and kiosk APK serve two companies, ELT and GROWBRO (Growbr
 | `internal/whatsapp`, `internal/push` | `platform/whatsapp-http.ts`, through `apps/web/app/api/internal/` |
 | `cliq` | `features/cliq/http.ts` |
 | `notifications` | `features/notifications/http.ts` |
+| `adminflow` | `features/adminflow/http.ts` (signed by AdminFlow, no portal token) |
 
 ## Commands
 
@@ -77,6 +78,7 @@ Each row lists the layers to check, in order: database, logic, HTTP route, scree
 | Kiosk screens and messages (the receipt pill and its wording) | `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskActivity.kt` (`showReceipt`), `apps/android/app/src/main/java/com/elt/attendance/kiosk/PunchSummary.kt`, `apps/android/app/src/main/java/com/elt/attendance/kiosk/KioskUi.kt` |
 | Kiosk release and signing | `apps/android/app/build.gradle.kts`, `apps/android/README.md` |
 | Sign-in, roles, companies | `features/access/access.ts`, `apps/web/app/AppShell.tsx` |
+| AdminFlow login (who may sign in, role, email, password) | `features/adminflow/adapter.ts`, `features/adminflow/config.ts`, `apps/web/app/central/useCentralLogin.ts`, `apps/web/app/central/follow.ts` |
 | Employee records, reporting manager, default manager | `features/access/migrations/011_default_manager.sql`, `features/access/employees.ts`, `features/access/profile.ts`, `features/access/http.ts`, `apps/web/app/admin/employee/page.tsx`, `apps/web/app/admin/TeamMembers.tsx` (Team: who reports to this person, add, and remove by naming the next manager), `features/access/employees.test.ts` |
 | Home screen, sticky top bar (cropped logo `brand.barLogo`, HR Flow wordmark, first name and initials linking to Profile; no menu), bottom tabs Home · History · Leave · Corrections · Profile. HR and Admin get `AdminHome mine` as Home: their own day on top of every Admin tool | `apps/web/app/page.tsx`, `apps/web/app/Home.tsx`, `apps/web/app/admin/AdminHome.tsx`, `apps/web/app/brand.ts`, `apps/web/app/AppShell.tsx` (`me` in `useAuth()` is the one read of `/api/me/face-enrollment`), `apps/web/app/styles.css` |
 | Profile tab (folded sections: details, this month, documents, face check-in help; photo upload; sign out). `/settings` redirects here | `apps/web/app/profile/page.tsx`, `apps/web/app/profile/profile.css`, `apps/web/app/admin/Fold.tsx`, `apps/web/app/settings/page.tsx` |
@@ -159,6 +161,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - Employees never see late grace.
 - Late, worked hours (full day, half day), the Admin dashboard's "Expected" time and short-leave limits are measured from each person's own timings when an Admin has set them (start to end; a half day is half of that), otherwise from their shift. Late is after start plus the shift's grace. Weekly off and holidays always come from the shift. Own timings are dated and never deleted, so a change does not rewrite earlier months.
 - Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. A half day (first or second half) uses half a credit and is still one request per date; one application may mix modes (credits are summed per day), and an Admin acting for someone (`forEmployeeId` + `reason`) creates it APPROVED. Requests list pending first; decided ones sit behind History (as in every Admin request list). Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
+- Taking HR Flow away in AdminFlow switches off the sign-in link, not the employee, so the kiosk keeps working. With AdminFlow on, `platform/api.ts` refuses admin, sign-up, sign-in email and password changes (`managed_in_adminflow`).
 - An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
 - A reset code from the Admin is shown once and never stored or logged; the Admin screen keeps it in component state only, never in `cached()` or localStorage.
 - Every Admin request list keeps decided items behind History.
@@ -180,6 +183,11 @@ Each of these has cost time. Add a line when something new does; delete a line o
 
 Employees, sign-up, companies, roles, site assignments, profiles.
 `access.ts` · `employees.ts` · `profile.ts` · `reset.ts` (Admin-assisted password reset) · `http.ts` · `provision.ts`
+
+### features/adminflow
+
+AdminFlow's connection (access, role, email, password, session) and the switch that hands sign-in to it. Off until both addresses are set.
+`config.ts` · `adapter.ts` · `http.ts` · `kit/connector.ts` · `kit/contract.ts` · `kit/signature.ts` (the kit is copied from the AdminFlow repo). Tests: `tests/adminflow-api.test.ts`, `tests/central-login.test.ts`
 
 ### features/attendance
 
@@ -262,6 +270,7 @@ Next.js employee and admin portal. `next.config.mjs`
 - Password reset: `reset-password/page.tsx` · `reset-password/recovery.ts`
 - Admin: `admin/page.tsx` · `admin/AdminHome.tsx` · `admin/employee/page.tsx` · `admin/digest.ts` · `admin/people-types.ts` · `admin/Birthdays.tsx` · `admin/DepartmentPicker.tsx` · `admin/DocumentsReview.tsx` · `admin/Cards.tsx` · `admin/ExpiringDocs.tsx` · `admin/FieldQueue.tsx` · `admin/FixQueue.tsx` · `admin/RequestHistory.tsx` · `admin/ResetQueue.tsx` · `admin/Records.tsx` · `admin/FieldPunches.tsx` · `admin/FieldSettings.tsx` · `admin/OnboardingRow.tsx` · `admin/PeopleList.tsx` · `admin/TeamMembers.tsx` · `admin/PolicyEditor.tsx` · `admin/Fold.tsx` · `admin/Override.tsx` · `admin/PresentBreakdown.tsx` · `admin/ShiftTimings.tsx`
 - API: `api/[...path]/route.ts` · `api/internal/whatsapp/route.ts` · `api/internal/push/route.ts` · `api/pushSoon.ts` · `api/leave/balance/route.ts` · `api/leave/requests/route.ts` · `api/leave/requests/[id]/decision/route.ts` · `api/leave/requests/[id]/cancel/route.ts` · `api/leave/requests/[id]/override/route.ts` · `api/leave/requests/[id]/attachment/route.ts` · `api/leave/requests/[id]/attachment/confirm/route.ts`
+AdminFlow login: `central/useCentralLogin.ts` · `central/follow.ts` · `central/domain.ts` · `central/ssoClient.ts` (copied from the AdminFlow repo)
 
 ### apps/android/app/src/main/java/com/elt/attendance/kiosk
 
