@@ -32,6 +32,7 @@ const labels:Record<string,string>={
   no_working_days_in_range:'Every day in that range is already off. Pick other dates.',
   invalid_short_start:'Enter a start time for the short leave.',
   short_outside_shift:'Short leave must fall within your shift hours.',
+  short_before_check_in:'Short leave can’t cover a late arrival. It can start only from your check-in time.',
   attachment_not_allowed:'Attachments cannot be added to this request.',
   attachment_not_found:'That attachment is no longer available.',
   invalid_file:'Attach a PDF, JPG or PNG up to 5 MB.',

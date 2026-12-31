@@ -167,6 +167,8 @@ const icons = {
   down: 'm6 9 6 6 6-6',
   checkin: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
   filter: 'M22 3H2l8 9.46V19l4 2v-8.54z',
+  show: 'M3 6h18M7 12h10M10 18h4',
+  alert: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v4.5M12 16h.01',
   kiosk: 'M4 4h16v11H4zM8 21h8M12 15v6',
   refresh: 'M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5',
   userplus: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 11h-6M19 8v6M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
@@ -252,7 +254,7 @@ const tabs = [
   { href: '/', label: 'Home', icon: 'home' },
   { href: '/history', label: 'History', icon: 'history' },
   { href: '/leave', label: 'Leave', icon: 'leave' },
-  { href: '/corrections', label: 'Corrections', icon: 'fix' },
+  { href: '/corrections', label: 'Regularize', icon: 'fix' },
   { href: '/profile', label: 'Profile', icon: 'user' },
 ] as const
 

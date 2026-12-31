@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { AccessDeniedError, actsFor, resolveAuthenticatedSubject, type Actor, type QueryClient } from '../access/access.ts'
 import { confirmUpload, signDownload, signUpload } from '../../platform/storage.ts'
+import { listEffectiveDaysByEmployee } from '../corrections/corrections.ts'
 import { isWorkingDay, scheduleDay, scheduleDays } from '../schedule/schedule.ts'
 
 export class LeaveError extends Error {
@@ -152,7 +153,7 @@ const minutes=(hhmm:string)=>Number(hhmm.slice(0,2))*60+Number(hhmm.slice(3,5))
  * span a range of working days (one row per day, sharing a batch_id). `days` instead of `workDate` picks any working days,
  * each PAID or UNPAID, full or half, as one batch; paid days picked in the same request count towards "paid first".
  * SHORT takes 1 minute to 2 hours (whole minutes, sent as hours) of the month's 8 inside
- * the shift from `shortStart`; OPTIONAL needs a restricted holiday, three months of service and is once a calendar year.
+ * the shift from `shortStart`, and the person's own request cannot start before that day's check-in (`short_before_check_in`); OPTIONAL needs a restricted holiday, three months of service and is once a calendar year.
  */
 export async function applyForPaidLeave(client:QueryClient,actor:Actor,input:{workDate?:unknown,days?:unknown,toDate?:unknown,note?:unknown,leaveType?:unknown,portion?:unknown,shortHours?:unknown,shortStart?:unknown,forEmployeeId?:unknown,reason?:unknown}):Promise<{id:string,batchId:string|null,days:string[]}> {
   const actorId=await verified(client,actor)
@@ -193,6 +194,12 @@ export async function applyForPaidLeave(client:QueryClient,actor:Actor,input:{wo
     if (shift.kind==='WORKING' && shift.startTime && shift.requiredMinutes) {
       const from=minutes(shortStart as string), open=minutes(shift.startTime)
       if (from<open || from+toMinutes(shortHours as number)>open+shift.requiredMinutes) throw new LeaveError('short_outside_shift')
+    }
+    // Short leave never covers a late arrival: once the person has checked in that day (an approved correction counts), their own
+    // request cannot start before the minute they checked in. Whoever applies for them (an Admin, or their reporting manager) is not held to this.
+    if (!override) {
+      const checkIn=(await listEffectiveDaysByEmployee(client,[employeeId],{from:workDate,to:workDate})).get(employeeId)?.[0]?.in?.recordedAt
+      if (checkIn && Date.parse(`${workDate}T${shortStart}:00+05:30`)<Math.floor(Date.parse(checkIn)/60000)*60000) throw new LeaveError('short_before_check_in',409)
     }
   }
   // Working days only; a range skips offs and holidays silently, a single or picked date must be one.

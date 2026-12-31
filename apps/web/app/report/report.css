@@ -8,6 +8,20 @@
 @media(hover:hover){.rp-month button:hover:not(:disabled){background:var(--hover);border-color:var(--line)}}
 .rp-dl{display:grid;place-items:center;width:38px;height:38px;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--orange)}
 @media(hover:hover){.rp-dl:hover:not(:disabled){background:var(--orange-soft);border-color:var(--line)}}
+/* Beside the download: one list or by week. */
+.rp-tools{display:flex;gap:6px}
+.rp-view{position:relative}
+.rp-view>button{color:var(--ink)}
+.rp-view>button[aria-expanded=true]{border-color:var(--ink)}
+.rp-veil{position:fixed;inset:0;z-index:24}
+.rp-view [role=menu]{position:absolute;z-index:25;top:44px;right:0;width:214px;padding:6px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 0 0 1px #2620160d,0 12px 28px #26201626;animation:veil-in .15s ease-out}
+.rp-view [role=menu] button{display:grid;grid-template-columns:minmax(0,1fr) 18px;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 10px;border:0;border-radius:11px;background:none;color:var(--ink);text-align:left;line-height:1.3}
+.rp-view [role=menu] button[aria-checked=true]{background:var(--paper)}
+@media(hover:hover){.rp-view [role=menu] button:hover:not(:disabled){background:var(--hover)}}
+.rp-view b{display:block;font-size:14px;font-weight:600}
+.rp-view small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.rp-view [role=menu] svg{color:var(--orange)}
+@media(prefers-reduced-motion:reduce){.rp-view [role=menu]{animation:none}}
 /* News strip: a thin line under the title whose text runs right to left without end (two copies for a seamless loop). */
 .rp-news{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 10px;overflow:hidden;border:1px solid var(--line);background:var(--surface);font-size:12.5px}
 .rp-news>b{flex:none;padding:1px 6px;background:var(--orange);color:var(--surface);font-size:11px;letter-spacing:.02em;text-transform:uppercase}
@@ -16,7 +30,7 @@
 @keyframes rp-news{to{transform:translateX(-100%)}}
 @media(prefers-reduced-motion:reduce){.rp-news>span>span{animation:none;white-space:normal}.rp-news>span>span+span{display:none}}
 /* The team: name and payable days, the month as a strip, then what it adds up to. */
-.hd.rp-team{--miss:#e8694a;margin-top:8px}
+.hd.rp-team{margin-top:8px}
 .rp-team a{display:block;padding:12px 0;color:var(--ink);font-weight:400}
 .rp-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14px}
 .rp-row>b{overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap}

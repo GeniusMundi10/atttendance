@@ -2,13 +2,13 @@
 // PURPOSE: The Monthly report (/report) and the History tab (`mine`): month stepper and Excel (.xlsx) downloads around one person's month, drawn by
 // history/MonthDays.tsx. HR, Admin and managers first get everyone as a list, each with payable days and the month as a strip; a name opens that person.
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals, TeamMonth as TeamRow } from '../../../../features/reports/report.ts'
 import { downloadXlsx } from './xlsx'
-import { DayRules, MonthDays, Strip } from '../history/MonthDays'
+import { DayRules, MonthDays, Strip, type View } from '../history/MonthDays'
 import './report.css'
 
 type Trail = MonthReport['corrections'][number]
@@ -42,6 +42,19 @@ const TOTALS: [keyof ReportTotals, string, string][] = [
   ['lateCount', 'Late arrivals', 'Late'], ['lateDeduction', 'Late deduction (days)', 'Late cut'], ['shortHoursDays', 'Short-hours days', 'Short hours'], ['shortHoursDeduction', 'Short-hours deduction (days)', 'Short cut'],
 ]
 
+const VIEWS: [View, string, string][] = [['month', 'Monthly', 'The whole month in one list'], ['week', 'Weekly', 'Grouped by week']]
+/** The button beside the download: the month as one list, or by week. */
+function ViewMenu({ view, onPick }: { view: View, onPick: (view: View) => void }) {
+  const [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null)
+  const close = () => { setOpen(false); button.current?.focus() }
+  return <div className="rp-view" onKeyDown={e => { if (e.key === 'Escape' && open) close() }}>
+    <button ref={button} type="button" className="rp-dl" aria-label={'Show: ' + VIEWS.find(v => v[0] === view)![1]} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="show" size={18} /></button>
+    {open && <><div className="rp-veil" aria-hidden="true" onClick={close} />
+      <div role="menu" aria-label="Show">{VIEWS.map(([key, name, hint]) => <button key={key} type="button" role="menuitemradio" aria-checked={view === key} autoFocus={view === key} onClick={() => { onPick(key); close() }}>
+        <span><b>{name}</b><small>{hint}</small></span>{view === key && <Icon name="check" size={18} />}</button>)}</div></>}
+  </div>
+}
+
 export function Report({ mine = false }: { mine?: boolean }) {
   const { token, requireMfa } = useAuth()
   const params = useSearchParams()
@@ -50,6 +63,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
   const [team, setTeam] = useState<TeamRow[] | null>(null)
   const [card, setCard] = useState<MonthReport | null>(null)
   const [message, setMessage] = useState('')
+  const [view, setView] = useState<View>('month')
   const [reload, setReload] = useState(0)
   useOnRefresh(() => setReload(n => n + 1))
   useEffect(() => {
@@ -101,7 +115,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
         <strong aria-live="polite">{monthName.format(new Date(month + '-01T00:00:00Z'))}</strong>
         <button type="button" aria-label="Next month" disabled={month >= istMonth()} onClick={() => setMonth(m => shift(m, 1))}><Icon name="chevron" size={18} /></button>
       </div>
-      {card && <button type="button" className="rp-dl" aria-label={everyone ? 'Download everyone as an Excel file' : 'Download this month as an Excel file'} onClick={() => everyone ? exportTeam(everyone) : exportCard(card)}><Icon name="download" size={18} /></button>}
+      {card && <div className="rp-tools">{!everyone && <ViewMenu view={view} onPick={setView} />}<button type="button" className="rp-dl" aria-label={everyone ? 'Download everyone as an Excel file' : 'Download this month as an Excel file'} onClick={() => everyone ? exportTeam(everyone) : exportCard(card)}><Icon name="download" size={18} /></button></div>}
     </div>
     {message && <p className="form-error" role="alert">{message}</p>}
     {!card && !message && <p className="muted">Loading…</p>}
@@ -110,6 +124,6 @@ export function Report({ mine = false }: { mine?: boolean }) {
         <Strip columns={r.strip} />
         <small>{[[r.worked, 'worked'], [r.leave, 'leave'], [r.absent, 'absent']].filter(([n], i) => !i || n).map(([n, word]) => `${num(Number(n))} ${word}`).join(' · ')}</small>
       </Link></li>)}</ul>
-      : <><MonthDays key={card.employeeId + card.month} card={card} mine={mine} /><DayRules days={card.days} /></>)}
+      : <><MonthDays key={card.employeeId + card.month} card={card} mine={mine} view={view} /><DayRules days={card.days} /></>)}
   </section>
 }

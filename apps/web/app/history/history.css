@@ -1,9 +1,16 @@
-/* PURPOSE: History and the Monthly report: dark month summary, the fix card, days by week as bars, and the bottom sheet for one day. */
-.hd{--work:var(--green);--paid:var(--lv-paid);--unpaid:color-mix(in srgb,var(--lv-unpaid) 42%,var(--surface));--miss:#ffdcd1;margin-top:8px}
+/* PURPOSE: History and the Monthly report: the month summary with its incomplete days, the days as bars (one list or by week), and the bottom sheet for one day. */
+.hd{--work:#a8d6a0;--paid:#d98c00;--unpaid:#d9506a;--miss:#e4dad2;--plain:#f1ece8;--off:#fbe3a6;--dot:color-mix(in srgb,var(--danger-ink) 75%,var(--surface));--paid-ink:#8f5c00;--unpaid-ink:#b3304c;margin-top:8px}
 .hd p{margin:0}
-.hd-top{padding:16px;border-radius:20px;background:var(--ink);color:var(--surface);--work:#3cc796;--paid:#8fa3ff;--unpaid:#9a928b;--miss:#ff8a6b}
-.hd-top b{margin-right:4px;font-size:40px;font-weight:600;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.hd-month{display:flex;gap:2px;height:38px;margin:14px 0 12px}
+/* The summary and the strips use a deeper green, so thin columns still read on the tint. */
+.hd :is(.hd-stats,.hd-month){--work:#8ccb82}
+.hd-top{padding:12px 14px 10px;border-radius:16px;background:color-mix(in srgb,var(--work) 24%,var(--surface));overflow:hidden}
+.hd-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+.hd-stats div{display:flex;flex-direction:column-reverse;justify-content:flex-end}
+.hd-stats div+div{padding-left:12px;border-left:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
+.hd-stats dd{margin:0;font-size:22px;font-weight:600;line-height:1.1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.hd-stats dt{display:flex;align-items:center;gap:5px;margin-top:2px;color:#4d4843;font-size:12px;line-height:1.3}
+.hd-stats i{flex:none;width:8px;height:8px;border-radius:50%}
+.hd-month{display:flex;gap:2px;height:26px;margin:12px 0 0}
 .hd-month>span{display:flex;flex:1;flex-direction:column-reverse;gap:1px;align-items:center;min-width:0}
 .hd-month i{flex:0 1 auto;width:100%;max-width:9px;border-radius:3px}
 .hd-month .none{height:3px;opacity:.25;background:currentColor}
@@ -11,48 +18,56 @@
 .hd .work{background:var(--work)}
 .hd .paid{background:var(--paid)}
 .hd .unpaid{background:var(--unpaid)}
-.hd .dot{background:var(--miss)}
-.hd-key{display:flex;gap:16px;font-size:13px}
-.hd-key span{display:flex;align-items:center;gap:6px}
-.hd-key i{width:8px;height:8px;border-radius:50%}
-.hd-fix{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:38px;margin:8px 0 0;padding:0 14px;border:0;border-radius:14px;background:var(--orange-soft);color:var(--accent-ink);font-size:14px;font-weight:600}
-.hd-fix span{display:inline-flex;align-items:center;gap:4px}
+.hd .dot{background:var(--dot)}
+.hd .hd-ends{display:flex;justify-content:space-between;margin-top:3px;color:var(--muted);font-size:10.5px;line-height:1.2;font-variant-numeric:tabular-nums}
+/* Incomplete days: the bottom strip of the summary, one button across. */
+.hd-fix{display:flex;align-items:center;gap:8px;width:calc(100% + 28px);min-height:44px;margin:10px -14px -10px;padding:0 8px 0 14px;border:0;border-radius:0;background:var(--orange-soft);color:var(--ink);font-size:14px;font-weight:600;line-height:1.3;text-align:left}
 @media(hover:hover){.hd-fix:hover:not(:disabled){background:var(--hover)}}
+.hd-fix svg{flex:none;color:var(--accent-deep)}
+.hd-fix span{flex:1;min-width:0}
+.hd-fix b{flex:none;display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:6px;background:var(--orange);color:#fff;font-size:12.5px;font-weight:700;white-space:nowrap}
+.hd-fix[aria-pressed=true] b{background:var(--surface);color:var(--ink)}
 .hd-week{margin-top:4px}
-.hd-week summary{display:flex;align-items:center;gap:8px;min-height:38px;padding:0 4px;font-size:14px;font-weight:600;cursor:pointer;list-style:none}
-.hd-week summary::-webkit-details-marker{display:none}
-.hd-week summary span{flex:1}
-.hd-week summary small{color:var(--accent-ink);font-size:12px}
-.hd-week summary svg{color:var(--muted);transition:transform .15s}
-.hd-week[open] summary svg{transform:rotate(90deg)}
-.hd-week[open] summary small{display:none}
+.hd-week>summary{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 4px;font-size:14px;font-weight:600;cursor:pointer;list-style:none}
+.hd summary::-webkit-details-marker,.hd-sheet summary::-webkit-details-marker{display:none}
+.hd-week>summary span{flex:1}
+.hd-week>summary small{color:var(--accent-ink);font-size:12px}
+.hd-week>summary svg,.hd-punches summary svg:last-child{color:var(--muted);transition:transform .15s}
+:is(.hd-week,.hd-punches)[open]>summary svg:last-child{transform:rotate(90deg)}
+.hd-week[open]>summary small{display:none}
 .hd-list{list-style:none;margin:0;padding:0 14px;border-radius:18px;background:var(--surface)}
-.hd-fix+.hd-list{margin-top:8px}
+.hd-top+.hd-list{margin-top:8px}
 .hd-list li+li{border-top:1px solid var(--line)}
-.hd-off{padding:9px 0 9px 44px;color:var(--muted);font-size:12.5px}
-.hd-day{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;width:100%;min-height:0;margin:0;padding:12px 0;border:0;border-radius:0;background:none;color:var(--ink);font-size:13.5px;font-weight:400;line-height:1.35;text-align:left}
+.hd-day{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center;gap:10px;width:100%;min-height:73px;margin:0;padding:12px 0;border:0;border-radius:0;background:none;color:var(--ink);font-size:13px;font-weight:400;line-height:1.3;text-align:left}
 @media(hover:hover){.hd-day:hover:not(:disabled){background:none}}
-.hd-date{display:grid;align-content:start;justify-items:center}
-.hd-date b{font-size:20px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
-.hd-date small{margin-top:2px;color:var(--muted);font-size:11.5px}
+.hd-day.asks{padding-bottom:0}
+.hd-date{display:grid;justify-items:center}
+.hd-date b{font-size:16px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.hd-date small{color:var(--muted);font-size:11px;line-height:1.2}
+.hd-day.off :is(.hd-date,.hd-line)>b{color:var(--muted)}
 .hd-main{display:grid;min-width:0}
-.hd-line{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
-.hd-line>b{font-weight:600}
-.hd-line>span:last-child{margin-left:auto;white-space:nowrap}
-.hd-line svg{flex:none;color:var(--muted)}
-.hd-line.small{justify-content:space-between;color:var(--muted);font-size:12px}
-.hd-line>:empty{display:none}
-.hd-line em{color:var(--lv-paid);font-style:normal;font-weight:600}
+.hd-line{display:flex;align-items:baseline;gap:6px;font-variant-numeric:tabular-nums}
+.hd-line>b{min-width:0;font-weight:600}
+.hd-line>span{margin-left:auto;font-size:12.5px;white-space:nowrap}
+.hd-kind{align-self:center;display:grid;color:#147a3c;font-style:normal}
+.hd-kind.fd{color:#25508f}
+.hd-times-line{display:flex;margin-top:4px;color:var(--muted);font-size:11.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hd-times-line .mid{flex:1 0 8px}
+.hd-wait{margin-top:4px;color:var(--paid-ink);font-size:12px;font-weight:600}
+.hd-prompt{display:inline-flex;align-items:center;gap:2px;min-height:30px;margin:0 0 8px 40px;padding-right:8px;color:var(--accent-ink);font-size:12.5px;font-weight:600}
+.hd .paid-ink{color:var(--paid-ink)}
+.hd .unpaid-ink{color:var(--unpaid-ink)}
 .hd .bad{color:var(--danger-ink)}
 /* The bar: its own colour is the time missing; the parts are what is covered. */
-.hd-bar{position:relative;display:block;height:12px;margin:6px 0 5px;border-radius:6px;background:var(--miss);overflow:hidden}
-.hd-bar.plain{background:var(--line)}
-.hd-bar i{position:absolute;inset-block:0;border-radius:3px;box-shadow:0 0 0 1px var(--surface)}
-.hd-bar .wait{border:1.5px dashed var(--lv-paid);background:color-mix(in srgb,var(--lv-paid) 10%,var(--surface))}
+.hd-bar{position:relative;display:block;height:5px;margin-top:6px;border-radius:3px;background:var(--miss);overflow:hidden}
+.hd-bar.plain{background:var(--plain)}
+.hd-bar.off{background:var(--off)}
+.hd-bar i{position:absolute;inset-block:0;border-radius:2px;box-shadow:0 0 0 1px var(--surface)}
+.hd-bar .wait{border:1.5px dashed var(--paid);background:color-mix(in srgb,var(--paid) 14%,var(--surface))}
 .hd .hd-pay{display:flex;justify-content:space-between;gap:12px;margin:12px 4px 0;color:var(--muted);font-size:13px}
-.hd-pay b{color:var(--ink);font-weight:600}
-.hd-pay+.hd-pay{margin-top:4px}
-/* How days are counted: sample days with what each is worth, then the free late and short days. */
+.hd-pay b{color:var(--ink);font-weight:600;white-space:nowrap}
+.hd .hd-pay+.hd-pay{margin-top:4px}
+/* How days are counted: sample days with what each is worth, then the free late days. */
 .hd .fold-card small{color:var(--muted);font-size:12px;line-height:1.4}
 .hd-rules{list-style:none;margin:0;padding:0}
 .hd-rules li{display:grid;grid-template-columns:minmax(0,1fr) 84px 44px;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px}
@@ -61,11 +76,11 @@
 .hd-rules li>b{text-align:right;white-space:nowrap}
 .hd-rules small{display:block}
 .hd-rules .hd-bar{margin:0}
-.hd-rules .hd-bar::after{content:"";position:absolute;inset-block:0;left:calc(50% - 1px);width:2px;background:var(--surface)}
+.hd-rules .hd-bar::after,.hd-sheet .hd-bar::after{content:"";position:absolute;inset-block:0;left:calc(50% - 1px);width:2px;background:var(--surface)}
 .hd-free{margin:4px 0 10px;padding:12px;border-radius:14px;background:var(--paper);font-size:13.5px}
 .hd-free>b{font-weight:600}
-.hd-free p{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:8px 0}
-.hd-free i{padding:5px 0;border-radius:8px;background:color-mix(in srgb,var(--work) 16%,var(--surface));color:var(--ink);font-size:12px;font-style:normal;font-weight:600;text-align:center}
+.hd .hd-free p{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:8px 0}
+.hd-free i{padding:1px 0;border-radius:8px;background:color-mix(in srgb,var(--work) 45%,var(--surface));color:var(--ink);font-size:12px;line-height:16px;font-style:normal;font-weight:600;text-align:center}
 .hd-free .cut{background:var(--miss);color:var(--danger-ink)}
 /* One day, from the bottom edge. */
 .hd-sheet p{color:var(--muted);font-size:14px}
@@ -74,12 +89,22 @@
 .hd-when button{display:grid;place-items:center;width:44px;height:44px;min-height:0;margin:0 -12px 0 0;padding:0;border:0;background:none;color:var(--muted)}
 .hd-when svg{transform:rotate(45deg)}
 .hd-sheet .hd-halves{display:grid;grid-template-columns:1fr 1fr;margin-top:16px;font-size:12px}
-.hd-sheet .hd-bar{height:36px;border-radius:12px}
-.hd-sheet .hd-bar::after{content:"";position:absolute;inset-block:0;left:calc(50% - 1px);width:2px;background:var(--surface)}
-.hd-sheet dl{display:flex;justify-content:space-between;margin:10px 0 0}
+.hd-sheet .hd-bar{height:24px;margin:6px 0 5px;border-radius:8px}
+.hd-sheet .hd-bar i{border-radius:3px}
+.hd-sheet dl{display:grid;grid-template-columns:1fr 1fr 1fr;margin:10px 0 0}
+.hd-sheet dl div:nth-child(2){text-align:center}
+.hd-sheet dl div:nth-child(3){text-align:right}
 .hd-sheet dt{color:var(--muted);font-size:12px}
 .hd-sheet dd{margin:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .hd-sheet .hd-note{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--ink);font-size:13px}
 .hd-note small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.hd-punches{margin-top:12px;border-top:1px solid var(--line);font-size:13px}
+.hd-punches summary{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600;cursor:pointer;list-style:none}
+.hd-punches summary svg:first-child{color:var(--orange)}
+.hd-punches summary span{flex:1}
+.hd-punches ul{list-style:none;margin:0;padding:0}
+.hd-punches li{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.hd-punches b{font-weight:600}
+.hd-punches b:last-child{margin-left:auto}
 .hd-go{display:grid;place-items:center;min-height:40px;margin-top:18px;padding:0 14px;border-radius:14px;background:var(--accent-deep);color:#fff;font-size:14.5px;text-align:center}
 .hd-times{display:grid;place-items:center;min-height:38px;margin-top:4px;color:var(--accent-ink);font-size:13.5px}

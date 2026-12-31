@@ -14,7 +14,9 @@ export const PAY_DAYS = 30
 
 export type DayStatus = 'PRESENT' | 'SHORT_HOURS' | 'HALF_DAY' | 'ABSENT' | 'MISSED_PUNCH' | 'PAID_LEAVE' | 'UNPAID_LEAVE'
   | 'HALF_PAID_LEAVE' | 'HALF_UNPAID_LEAVE' | 'MIXED_LEAVE' | 'OPTIONAL_HOLIDAY' | 'HOLIDAY' | 'WEEKLY_OFF' | 'TODAY' | 'UPCOMING' | 'NOT_SCHEDULED' | 'NOT_JOINED'
-export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null, shortStart: string | null }
+/** `appliedAt` is when the request was made (ISO); `byAdmin` is true when an Admin filed it for the person (created already approved). */
+export type ApprovedLeave = { workDate: string, leaveType: 'PAID' | 'UNPAID' | 'OPTIONAL' | 'SHORT', portion: 'FULL' | 'FIRST_HALF' | 'SECOND_HALF', shortHours: number | null, shortStart: string | null,
+  appliedAt: string | null, byAdmin: boolean }
 /** Leave on a day, as the screen draws it: what kind, which half, and for short leave how long and from when. `pending` leave never counts yet. */
 export type DayLeave = { type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], hours: number | null, start: string | null, pending: boolean }
 export type ReportDay = {
@@ -35,8 +37,10 @@ export type CorrectionTrail = {
   decidedBy: string | null, decisionNote: string | null, decidedAt: string | null
 }
 /** One person on the team list: totals, corrections and the month as a strip instead of every day. */
-export type TeamMonth = Omit<MonthReport, 'days'> & MonthMarks
-export type MonthReport = { employeeId: string, employeeCode: string, displayName: string, month: string, days: ReportDay[], totals: ReportTotals, corrections: CorrectionTrail[] }
+export type TeamMonth = Omit<MonthReport, 'days' | 'punches'> & MonthMarks
+export type MonthReport = { employeeId: string, employeeCode: string, displayName: string, month: string, days: ReportDay[], totals: ReportTotals, corrections: CorrectionTrail[]
+  /** Every punch of the month as recorded, oldest first; `days` holds the first in and last out with approved corrections applied. */
+  punches: { action: 'IN' | 'OUT', at: string }[] }
 
 const dayLeave = (l: ApprovedLeave, pending: boolean): DayLeave => ({ type: l.leaveType, portion: l.portion, hours: l.shortHours, start: l.shortStart, pending })
 const istMinutes = (iso: string) => Math.floor(((Date.parse(iso) + 330 * 60000) % 86400000) / 60000)
@@ -50,8 +54,9 @@ const clockMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hh
  * - both punches: 4.5 h or more is present, and under 9 h is also a short-hours occasion; under 4.5 h is a half day;
  * - one punch only: missed punch, absent until a correction is approved; no punch: absent;
  * - a day with a half counted absent is never late as well (owner's decision, 27 Dec 2026);
- * - late when check-in is after shift start + grace; short leave hours always add to worked time, and move the late cut-off only when the
- *   leave starts at or before shift start (or has no start time: older requests).
+ * - late when check-in is after shift start + grace; short leave hours always add to worked time, but never cover a late arrival after
+ *   the fact: they move the late cut-off only when the leave starts at or before shift start (or has no start time: older requests)
+ *   AND it was applied before that day's check-in, or an Admin filed it for the person.
  * Holidays and weekly offs are never absent. Restricted holidays are working days unless an optional holiday is approved.
  */
 export function buildMonth(month: string, today: string, schedule: ScheduleDay[], effective: EffectiveDay[],
@@ -80,7 +85,10 @@ export function buildMonth(month: string, today: string, schedule: ScheduleDay[]
     if (s.date === today && !(inAt && outAt)) return { ...day, status: 'TODAY' }
     const half = l && l.leaveType !== 'SHORT' ? l : null
     const extra = day.shortLeaveHours * 60
-    const lateExtra = l?.leaveType === 'SHORT' && l.shortStart !== null && clockMinutes(l.shortStart) > clockMinutes(s.startTime) ? 0 : extra
+    // Applied at the very moment of check-in or later, or with no known time: not beforehand, so the day stays late.
+    const excused = l?.leaveType === 'SHORT' && !!inAt && (l.shortStart === null || clockMinutes(l.shortStart) <= clockMinutes(s.startTime))
+      && (l.byAdmin || (l.appliedAt !== null && Date.parse(l.appliedAt) < Date.parse(inAt)))
+    const lateExtra = excused ? extra : 0
     // Arriving in the afternoon after a morning half-day leave is not late.
     day.late = !!inAt && half?.portion !== 'FIRST_HALF' && istMinutes(inAt) > clockMinutes(s.startTime) + (graceByShift.get(s.shiftId ?? '') ?? 0) + lateExtra
     const worked = day.workedMinutes === null ? null : day.workedMinutes + extra
@@ -120,15 +128,18 @@ function monthOf(value: unknown): string {
 }
 const lastDay = (month: string) => month + '-' + String(new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()).padStart(2, '0')
 
-async function monthReports(client: QueryClient, people: { id: string, code: string, name: string, joinedOn: string | null }[], month: string): Promise<MonthReport[]> {
+async function monthReports(client: QueryClient, people: { id: string, code: string, name: string, joinedOn: string | null }[], month: string): Promise<Omit<MonthReport, 'punches'>[]> {
   const from = month + '-01', to = lastDay(month)
   const today = String((await client.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'YYYY-MM-DD') AS d`)).rows[0]!.d)
   const grace = new Map((await client.query<{ id: string, grace_minutes: number }>('SELECT id, grace_minutes FROM schedule_shifts')).rows.map(r => [r.id, Number(r.grace_minutes)]))
   const ids = people.map(p => p.id)
   const effective = await listEffectiveDaysByEmployee(client, ids, { from, to })
-  const leave = (await client.query<{ employee_id: string, status: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null }>(
-    `SELECT employee_id, status, to_char(work_date,'YYYY-MM-DD') AS work_date, leave_type, portion, short_hours::float8 AS short_hours, to_char(short_start,'HH24:MI') AS short_start FROM leave_requests
-      WHERE status IN ('APPROVED','PENDING') AND employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
+  // by_admin: an Admin applying for someone writes the request and its override decision in one transaction, so both carry the same now().
+  // ponytail: told apart by that timestamp; add a filed_by column if a request and its first decision are ever written separately.
+  const leave = (await client.query<{ employee_id: string, status: string, work_date: string, leave_type: ApprovedLeave['leaveType'], portion: ApprovedLeave['portion'], short_hours: number | null, short_start: string | null, created_at: Date, by_admin: boolean }>(
+    `SELECT r.employee_id, r.status, to_char(r.work_date,'YYYY-MM-DD') AS work_date, r.leave_type, r.portion, r.short_hours::float8 AS short_hours, to_char(r.short_start,'HH24:MI') AS short_start, r.created_at,
+        EXISTS (SELECT 1 FROM leave_decisions d WHERE d.request_id = r.id AND d.is_override AND d.from_status = 'PENDING' AND d.to_status = 'APPROVED' AND d.decided_at = r.created_at) AS by_admin
+      FROM leave_requests r WHERE r.status IN ('APPROVED','PENDING') AND r.employee_id = ANY($1::uuid[]) AND r.work_date BETWEEN $2::date AND $3::date`, [ids, from, to])).rows
   const iso = (v: unknown) => v ? new Date(v as string).toISOString() : null
   const trail = (await client.query(
     `SELECT d.employee_id, to_char(d.work_date,'YYYY-MM-DD') AS work_date, d.status, d.proposed_in_at, d.proposed_out_at, r.reason, r.created_at,
@@ -139,9 +150,9 @@ async function monthReports(client: QueryClient, people: { id: string, code: str
            AND (p.recorded_at AT TIME ZONE 'Asia/Kolkata')::date = d.work_date) AS original_out
       FROM correction_days d JOIN correction_requests r ON r.request_id = d.request_id LEFT JOIN access_employees e ON e.id = d.decided_by
       WHERE d.employee_id = ANY($1::uuid[]) AND d.work_date BETWEEN $2::date AND $3::date ORDER BY d.work_date, r.created_at`, [ids, from, to])).rows
-  const out: MonthReport[] = []
+  const out: Omit<MonthReport, 'punches'>[] = []
   for (const p of people) {
-    const leaveOf = (status: string) => leave.filter(l => l.employee_id === p.id && l.status === status).map((l): ApprovedLeave => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start }))
+    const leaveOf = (status: string) => leave.filter(l => l.employee_id === p.id && l.status === status).map((l): ApprovedLeave => ({ workDate: l.work_date, leaveType: l.leave_type, portion: l.portion, shortHours: l.short_hours, shortStart: l.short_start, appliedAt: iso(l.created_at), byAdmin: l.by_admin }))
     const built = buildMonth(month, today, await scheduleDays(client, p.id, from, to), effective.get(p.id) ?? [], leaveOf('APPROVED'), grace, p.joinedOn)
     // Leave still waiting is only shown: it is added after the month is counted.
     for (const l of leaveOf('PENDING')) built.days.find(d => d.date === l.workDate)?.leaves.push(dayLeave(l, true))
@@ -166,7 +177,10 @@ export async function readMonthReport(client: QueryClient, actor: Actor, input: 
   await authorizeReceiptRead(client, { actor, employeeId: input.employeeId })
   const [report] = await monthReports(client, await people(client, [input.employeeId]), month)
   if (!report) throw new HttpError(404, 'unknown_employee')
-  return report
+  const punches = (await client.query<{ action: 'IN' | 'OUT', recorded_at: Date }>(
+    `SELECT action, recorded_at FROM attendance_punches WHERE employee_id = $1
+      AND (recorded_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date ORDER BY recorded_at, sequence`, [input.employeeId, month + '-01', lastDay(month)])).rows
+  return { ...report, punches: punches.map(p => ({ action: p.action, at: new Date(p.recorded_at).toISOString() })) }
 }
 
 /** Everyone the caller may read (HR/Admin: all active staff; managers: their reports), totals and the month strip, for the team list and export. */

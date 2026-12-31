@@ -33,11 +33,11 @@ async function call<T>(path:string,token:string,method='GET',value?:unknown):Pro
   try { return await api<T>(path,token,{method,body:value?JSON.stringify(value):undefined}) }
   catch (e) { throw Error(e instanceof ApiError?e.code:'request_failed') }
 }
-const errors:Record<string,string>={monthly_correction_limit:"You have used all of this month's correction dates.",
-  correction_date_unavailable:'This date already has a pending or approved correction.',
+const errors:Record<string,string>={monthly_correction_limit:"You have used all of this month's regularization dates.",
+  correction_date_unavailable:'This date already has a pending or approved regularization.',
   proposed_time_wrong_date:'Proposed times must fall on the selected IST date.',
   self_decision_forbidden:'You cannot approve your own request. Apply as yourself instead.',
-  reason_required:'Enter a reason for the correction.',admin_only:'You can only do this for people in your team.',
+  reason_required:'Enter a reason for the regularization.',admin_only:'You can only do this for people in your team.',
   invalid_proposed_order:'Out must be after In.'}
 // "In 09:42 → 09:30": the first punch in and last punch out as recorded, then as corrected.
 function change(day:Day,action:'IN'|'OUT') {
@@ -117,7 +117,7 @@ function Corrections() {
       await call('/api/corrections/requests',token,'POST',{reason,...(forId?{forEmployeeId:forId}:{}),days:drafts.map(day=>({date:day.date,
         proposedIn:newIn(day)?toUtc(day.date,day.proposedIn):null,proposedOut:newOut(day)?toUtc(day.date,day.proposedOut):null}))})
       setReason('');setDrafts([empty()]);setMessage('');setReload(value=>value+1)
-      toast(forId?`Correction approved for ${forName}.`:'Correction request submitted.')
+      toast(forId?`Regularization approved for ${forName}.`:'Regularization submitted for approval.')
     } catch(error) {if (error instanceof Error&&error.message==='mfa_required') requireMfa(); else setMessage(explain(error))} finally {setBusy(false)}
   }
   const edit=(id:number,field:'proposedIn'|'proposedOut',value:string)=>setDrafts(current=>current.map(item=>item.id===id?{...item,[field]:value}:item))
@@ -129,7 +129,7 @@ function Corrections() {
   const twice=new Set(drafts.map(d=>d.date)).size!==drafts.length
   const issue=(d:Draft)=>!forId&&owned.some(o=>o.date===d.date&&o.status!=='REJECTED')?errors.correction_date_unavailable!:wrong(d)
   const ready=!over&&!twice&&!!reason.trim()&&drafts.every(d=>!!d.date&&(newIn(d)||newOut(d))&&!issue(d))
-  return <section><h1>Attendance corrections</h1>
+  return <section><h1>Attendance regularization</h1>
     <form className="card leave-form" onSubmit={submit}>
       {!!acting?.people.length&&<PersonPicker label="Employee" people={[acting.me,...acting.people]} me={acting.me.employeeId} value={who||acting.me.employeeId} disabled={busy}
         onPick={id=>{setWho(id);setDrafts([empty()]);setMessage('')}}/>}
@@ -147,11 +147,11 @@ function Corrections() {
       </div>
       {drafts.every(d=>d.date)&&<button type="button" className="hide cx-add" disabled={drafts.length>=31} onClick={()=>setDrafts(current=>[...current,empty()])}><Icon name="plus" size={14}/> Add another date</button>}
       <label>Reason<textarea ref={reasonRef} required maxLength={1000} rows={2} placeholder="e.g. Forgot to check out" value={reason} onChange={event=>setReason(event.target.value)}/></label>
-      {(over||twice)&&!drafts.some(issue)&&<p className="form-error" role="status">{over?`No corrections left in ${monthText(over)}. Ask your manager to correct this date.`:'The same date is there twice.'}</p>}
+      {(over||twice)&&!drafts.some(issue)&&<p className="form-error" role="status">{over?`No regularizations left in ${monthText(over)}. Ask your manager to regularize this date.`:'The same date is there twice.'}</p>}
       <button disabled={busy||!ready}>Submit</button>
     </form>
     {message&&<p className="form-error" role="status">{message}</p>}
-    {forId?<><div className="section-head"><h2>{forName==='them'?'Their':forName+'’s'} corrections</h2></div><ChangeList key={forId} area="fix" employeeId={forId} refresh={reload}/></>:<>
+    {forId?<><div className="section-head"><h2>{forName==='them'?'Their':forName+'’s'} regularizations</h2></div><ChangeList key={forId} area="fix" employeeId={forId} refresh={reload}/></>:<>
     {owned.length>0&&<div className="rq-slim mine">
       <div className={shown.length?'section-head':'leave-tools'}>{shown.length>0&&<h2>My requests</h2>}{decided&&<button type="button" className="hide" aria-pressed={past} onClick={()=>setPast(!past)}><Icon name="history" size={14}/> {past?'Back to open':shown.length?'History':'Past requests'}</button>}</div>
       {shown.length>0&&<ul className="rq-list">{shown.map(day=><Row key={day.dayId} day={day}/>)}</ul>}</div>}</>}
