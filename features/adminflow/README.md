@@ -4,7 +4,7 @@ AdminFlow is ELT's central login. It decides which ELT people may sign in to HR 
 
 ## The two halves
 
-- **Connector** (`http.ts`, `adapter.ts`, `kit/`): AdminFlow calls `/api/adminflow/health`, `/access` and `/session`. The routes are open to the internet, so every request must carry AdminFlow's signature, is valid for five minutes and works once (`adminflow_used_requests`). The connector works as soon as it is deployed and its migration has run.
+- **Connector** (`http.ts`, `adapter.ts`, `kit/`): AdminFlow calls `/api/adminflow/health` (which also lists the roles), `/access`, `/session` and `/people` (who can sign in with which role, read when an Admin presses Sync now there). The routes are open to the internet, so every request must carry AdminFlow's signature, is valid for five minutes and works once (`adminflow_used_requests`). The connector works as soon as it is deployed and its migration has run.
 - **Website** (`apps/web/app/central/`): on when both `NEXT_PUBLIC_ADMINFLOW_API_URL` and `NEXT_PUBLIC_ADMINFLOW_URL` are set at build time (`config.ts`). Until then the sign-in page and the Admin screens are unchanged.
 
 ## What a request does

@@ -8,11 +8,17 @@ import type { QueryClient } from '../access/access.ts'
 import { COMPANY } from './config.ts'
 import { AdapterRefusal, type Adapter } from './kit/connector.ts'
 
-type Role = 'EMPLOYEE' | 'HR' | 'ADMIN'
 type Person = { id: string, active: boolean, company: string, subject: string | null, linked: boolean, email: string | null, role: 'HR' | 'ADMIN' | null }
 
 const TAKEN = 'Another HR Flow account already uses this email address.'
-const isRole = (value: string): value is Role => ['EMPLOYEE', 'HR', 'ADMIN'].includes(value)
+/** Every role AdminFlow may give here. AdminFlow reads this list, so a new role added here appears there by itself. */
+const ROLES = [
+  { key: 'EMPLOYEE', name: 'Employee', description: 'Own attendance, leave and corrections', level: 1 },
+  { key: 'HR', name: 'HR', description: 'Attendance, leave and employees of the company', level: 4 },
+  { key: 'ADMIN', name: 'Admin', description: 'Everything, including who is HR or Admin', level: 5 },
+] as const
+type Role = (typeof ROLES)[number]['key']
+const isRole = (value: string): value is Role => ROLES.some(role => role.key === value)
 
 /** AdminFlow knows people by their employee ID, or by email the first time. No row lock: setAccess runs one at a time under its advisory lock. */
 async function find(tx: QueryClient, by: 'id' | 'email', value: string): Promise<Person | null> {
@@ -136,5 +142,20 @@ export const adapter: Adapter = {
     const session = await startAuthSession(person.email)
     if (session.userId !== person.subject) throw new Error('Wrong account')
     return { accessToken: session.accessToken, refreshToken: session.refreshToken }
+  }),
+
+  listRoles: async () => [...ROLES],
+
+  /** Those who can sign in now, so the same people startSession accepts. */
+  listPeople: () => guarded(async () => {
+    const people = await transaction(tx => tx.query<{ id: string, email: string, name: string, role: Role }>(
+      `SELECT e.id, lower(u.email) AS email, e.display_name AS name,
+              COALESCE((SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active), 'EMPLOYEE') AS role
+         FROM access_employees e
+         JOIN access_subject_links l ON l.employee_id = e.id AND l.auth_provider = $2 AND l.active
+         JOIN auth.users u ON u.id::text = l.auth_subject
+        WHERE e.active AND e.company = $1 AND u.email IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until < now())
+        ORDER BY e.id`, [COMPANY, issuerUrl()]))
+    return people.rows.map(({ id, email, name, role }) => ({ localId: id, email, fullName: name, roles: [{ role, scope: null }] }))
   }),
 }

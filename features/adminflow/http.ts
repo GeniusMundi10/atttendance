@@ -1,4 +1,4 @@
-// PURPOSE: Serve AdminFlow's connection under /api/adminflow/ (health, access, session). Open to the internet on purpose: every request must carry AdminFlow's signature and works once.
+// PURPOSE: Serve AdminFlow's connection under /api/adminflow/ (health, access, session, people). Open to the internet on purpose: every request must carry AdminFlow's signature and works once.
 import { transaction } from '../../platform/db.ts'
 import { adapter } from './adapter.ts'
 import { ADMINFLOW_PUBLIC_KEY, APPLICATION_KEY } from './config.ts'

@@ -5,7 +5,7 @@ const SIGNATURE = 'x-adminflow-signature';
 /** How far the two clocks may differ. A request can still be used only once, so the longer time gives nobody a second try. */
 const MAX_AGE = 5 * 60_000;
 
-export type SignedPath = '/health' | '/access' | '/session';
+export type SignedPath = '/health' | '/access' | '/session' | '/people';
 
 const toBase64 = (bytes: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
