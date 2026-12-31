@@ -30,12 +30,12 @@ function enrollmentResponse(result: EnrollmentResult) {
   return json(result)
 }
 
-/** What only AdminFlow may change once it manages access: admins, new accounts, sign-in emails and password resets. */
+/** What only AdminFlow may change once it manages access: admins, sign-in emails and password resets. New employees still start here: HR approves them, and Sync now in AdminFlow takes them over. */
 function changesAccess(method:string, parts:string[]) {
   const [area, second, third, action] = parts
   if (area === 'password-reset') return true
   if (method !== 'POST') return false
-  return (area === 'admin' && (action === 'promote' || action === 'demote')) || (area === 'hr' && second === 'signups' && action === 'approve') || (area === 'employees-admin' && third === 'email')
+  return (area === 'admin' && (action === 'promote' || action === 'demote')) || (area === 'employees-admin' && third === 'email')
 }
 
 async function dispatch(request:Request, parts:string[]) {

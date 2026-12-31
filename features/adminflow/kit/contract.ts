@@ -11,7 +11,14 @@ export interface HealthAnswer {
   scopes?: string[];
   /** Every role a person can have there now. AdminFlow adds new ones by itself, and drops those that are gone once nobody holds them. */
   roles?: RoleListing[];
+  /** Which employee details it takes over from AdminFlow. Left out when it keeps none. */
+  details?: {
+    fields: DetailField[];
+    /** Only where departments are a fixed list there. A department that is not in it is not taken over. */
+    departments?: string[];
+  };
 }
+export type DetailField = 'fullName' | 'employeeId' | 'mobile' | 'department' | 'designation' | 'photo';
 export interface RoleListing {
   /** The value the application itself stores, which AdminFlow sends back in `/access`. */
   key: string;
@@ -39,9 +46,20 @@ export interface AccessRequest {
      * Store it as it is and never write it to a log.
      */
     passwordHash: string | null;
+    /** Only when an Admin has switched this on for the application. It then replaces what the application has. */
+    details?: PersonDetails;
   };
   /** `scope` is set where a role belongs to a part of the application, such as a department. */
   roles: { role: string; scope: string | null }[];
+}
+/** An empty text, or no photo, means AdminFlow does not know it. The application then keeps its own. */
+export interface PersonDetails {
+  employeeId: string;
+  mobile: string;
+  department: string;
+  designation: string;
+  /** `version` changes with every new picture, so the same one need not be stored again. At most 300 kB. */
+  photo: { version: string; type: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string } | null;
 }
 /** `localId` is empty only when someone without access was never there. */
 export interface AccessAnswer { localId: string | null }
@@ -63,6 +81,10 @@ export interface PersonListing {
   email: string;
   fullName: string;
   roles: { role: string; scope: string | null }[];
+  /** What the application has now, so an Admin can see beforehand what would change. */
+  details?: Partial<Pick<PersonDetails, 'employeeId' | 'mobile' | 'department' | 'designation'>>;
+  /** Why this person's name stays as it is there, in words an Admin can read. Left out when it can change. */
+  keepsName?: string;
 }
 
 /** Sent instead of an answer when the application says no. The wording is shown to an Admin. */

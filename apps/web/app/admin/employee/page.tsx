@@ -64,7 +64,7 @@ const ERRORS: Record<string, string> = {
 }
 const err = (e: unknown) => e instanceof ApiError ? ERRORS[e.code] ?? 'That did not go through. Try again.' : 'That did not go through. Try again.'
 const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const FIELDS: Record<string, string> = { displayName: 'name', whatsappNumber: 'WhatsApp number', workType: 'work type', department: 'department', jobTitle: 'role', birthDate: 'birth date', joinedOn: 'joining date' }
+const FIELDS: Record<string, string> = { displayName: 'name', employeeCode: 'employee ID', whatsappNumber: 'WhatsApp number', workType: 'work type', department: 'department', jobTitle: 'role', birthDate: 'birth date', joinedOn: 'joining date' }
 
 function show(field: string, v: unknown) {
   if (v == null || v === '') return 'not set'
@@ -77,7 +77,7 @@ function sentence(h: EmployeeDetail['history'][number]) {
   const who = h.action.startsWith('adminflow.') ? 'AdminFlow' : h.actorName ?? 'Someone', d = h.detail
   const changed = (d.changed ?? {}) as Record<string, { from?: unknown, to?: unknown }>
   let what: string
-  if (h.action === 'employee.update') {
+  if (h.action === 'employee.update' || h.action === 'adminflow.details') {
     const keys = Object.keys(changed)
     what = keys.length ? keys.map(k => `changed ${FIELDS[k] ?? k} from ${show(k, changed[k]?.from)} to ${show(k, changed[k]?.to)}`).join(', ') : 'updated details'
   } else if (h.action === 'employee.email') what = 'changed the sign-in email'

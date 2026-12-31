@@ -282,9 +282,9 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const pickAtt = (key: string) => { const same = openStrip === 'att' && attKey === key; setAttKey(key as Status); setShowAll(false); setOpenStrip(same ? null : 'att') }
   const hide = () => setOpenStrip(null)
   const toggleCard = (id: string) => setOpenCard(current => current === id ? null : id)
-  // AdminFlow adds people and sets passwords once it is on, so those two queues have nothing to decide.
+  // AdminFlow sets passwords once it is on, so that queue has nothing to decide. New employees are still approved here.
   const managed = managedInAdminFlow()
-  const reqs = REQ.filter(r => managed && (r.key === 'reset' || r.key === 'accounts') ? false : r.key === 'reset' ? operatorRole === 'ADMIN' : r.key !== 'accounts' || operator)
+  const reqs = REQ.filter(r => managed && r.key === 'reset' ? false : r.key === 'reset' ? operatorRole === 'ADMIN' : r.key !== 'accounts' || operator)
   const loader = historyLoader(reqKey, token, nameOf)
   const stamp = (iso: string) => timeOnly.format(new Date(iso))
 

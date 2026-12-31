@@ -64,6 +64,21 @@ export function useCentralLogin(auth: SupabaseClient | undefined, userId: string
     return next?.step === 'signed_out' ? 'Your password is right, but this browser did not keep the login. Allow cookies for this website, then try again.' : null
   }, [run])
 
+  /**
+   * A new employee's own account, before AdminFlow knows them. `create` makes it and asks HR to approve it. The check waits meanwhile,
+   * because it would end this session: AdminFlow does not know them yet. Returns a message when it did not work, otherwise null.
+   */
+  const signUp = useCallback(async (create: () => Promise<string | null>): Promise<string | null> => {
+    if (!auth) return null
+    leaving.current = true
+    await running.current
+    const problem = await create().catch(() => 'Could not reach sign-in. Check your connection.')
+    await auth.auth.signOut({ scope: 'local' })
+    leaving.current = false
+    if (!problem) setState({ step: 'stopped', title: 'Account created', message: 'HR approves new accounts. After that an AdminFlow admin adds you and tells you your AdminFlow password.' })
+    return problem
+  }, [auth])
+
   const signOut = useCallback(async () => {
     if (!auth) return
     leaving.current = true
@@ -79,5 +94,5 @@ export function useCentralLogin(auth: SupabaseClient | undefined, userId: string
   const retry = useCallback(() => { setState({ step: 'checking' }); void run() }, [run])
   // Someone AdminFlow signed in here before sees the app at once while it is checked again; the server decides every request anyway.
   const waiting = on === undefined || (on && (state.step === 'checking' ? !(userId && known.read()?.endsWith(pair('', userId))) : state.step === 'in' && !userId))
-  return { on: on === true, waiting, stopped: on && state.step === 'stopped' ? state : null, signIn, signOut, retry }
+  return { on: on === true, waiting, stopped: on && state.step === 'stopped' ? state : null, signIn, signUp, signOut, retry }
 }
