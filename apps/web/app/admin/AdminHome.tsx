@@ -289,7 +289,7 @@ export function AdminHome({ mine = false }: { mine?: boolean }) {
   const stamp = (iso: string) => timeOnly.format(new Date(iso))
 
   const reqPanels: Record<ReqKey, ReactNode> = {
-    leave: <LeaveRequests mine={false} onLoaded={setLeave} />,
+    leave: <LeaveRequests onLoaded={setLeave} />,
     fixes: <FixQueue days={corrections} onChanged={() => setReload(n => n + 1)} />,
     face: faceCount ? <ul className="rq-list">
       {queue?.pendingApprovals.map((p, index) => <RequestCard key={p.employeeId} icon="face" name={p.displayName} sub={p.employeeCode} tag="Approval" index={index} open={openCard === 'a' + p.employeeId} leaving={leaving.has('a' + p.employeeId)} stale={false} onToggle={() => toggleCard('a' + p.employeeId)}>

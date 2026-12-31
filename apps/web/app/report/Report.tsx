@@ -2,13 +2,14 @@
 // PURPOSE: The Monthly report (/report) and the History tab (`mine`): month stepper and Excel (.xlsx) downloads around one person's month, drawn by
 // history/MonthDays.tsx. HR, Admin and managers first get everyone as a list, each with payable days and the month as a strip; a name opens that person.
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ApiError, Icon, api, useAuth } from '../AppShell'
 import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals, TeamMonth as TeamRow } from '../../../../features/reports/report.ts'
 import { downloadXlsx } from './xlsx'
-import { DayRules, MonthDays, Strip, type View } from '../history/MonthDays'
+import { DayRules, MonthDays, Strip } from '../history/MonthDays'
+import { MonthBar, ViewMenu, istMonth, monthName, type View } from '../MonthBar'
 import './report.css'
 
 type Trail = MonthReport['corrections'][number]
@@ -19,11 +20,8 @@ const stamp = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-IN', { d
 const tally = (c: Trail[]) => ({ applied: c.length, approved: c.filter(x => x.status === 'APPROVED').length, pending: c.filter(x => x.status === 'PENDING').length, rejected: c.filter(x => x.status === 'REJECTED').length })
 const TRAIL_HEAD = ['Date', 'Status', 'Kiosk in', 'Kiosk out', 'Corrected in', 'Corrected out', 'Reason', 'Filed on', 'Decided by', 'Decision note', 'Decided on']
 const trailRow = (t: Trail) => [t.date, CSTATUS[t.status], at(t.originalIn), at(t.originalOut), at(t.proposedIn), at(t.proposedOut), t.reason, stamp(t.filedAt), t.decidedBy ?? '', t.decisionNote ?? '', stamp(t.decidedAt)]
-const istMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7)
 const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const dayShort = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
-const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-const shift = (month: string, by: number) => { const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)); return d.toISOString().slice(0, 7) }
 // A news strip on History while December's earlier punches are copied over from Zoho People. It stops showing after `until`.
 const NOTICE = { until: '2026-12-31', text: 'We are moving attendance over from Zoho People. If days in early December (up to about the 15th) show as absent, nothing is lost: your punches are safe and will all be here before 31 December.' }
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
@@ -41,19 +39,6 @@ const TOTALS: [keyof ReportTotals, string, string][] = [
   ['optionalHolidays', 'Optional holiday', 'Optional'], ['holidays', 'Holidays', 'Holidays'], ['weeklyOffs', 'Weekly offs', 'Weekly off'], ['totalAbsentDays', 'Total absent (days)', 'Total absent'],
   ['lateCount', 'Late arrivals', 'Late'], ['lateDeduction', 'Late deduction (days)', 'Late cut'], ['shortHoursDays', 'Short-hours days', 'Short hours'], ['shortHoursDeduction', 'Short-hours deduction (days)', 'Short cut'],
 ]
-
-const VIEWS: [View, string, string][] = [['month', 'Monthly', 'The whole month in one list'], ['week', 'Weekly', 'Grouped by week']]
-/** The button beside the download: the month as one list, or by week. */
-function ViewMenu({ view, onPick }: { view: View, onPick: (view: View) => void }) {
-  const [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null)
-  const close = () => { setOpen(false); button.current?.focus() }
-  return <div className="rp-view" onKeyDown={e => { if (e.key === 'Escape' && open) close() }}>
-    <button ref={button} type="button" className="rp-dl" aria-label={'Show: ' + VIEWS.find(v => v[0] === view)![1]} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="show" size={18} /></button>
-    {open && <><div className="rp-veil" aria-hidden="true" onClick={close} />
-      <div role="menu" aria-label="Show">{VIEWS.map(([key, name, hint]) => <button key={key} type="button" role="menuitemradio" aria-checked={view === key} autoFocus={view === key} onClick={() => { onPick(key); close() }}>
-        <span><b>{name}</b><small>{hint}</small></span>{view === key && <Icon name="check" size={18} />}</button>)}</div></>}
-  </div>
-}
 
 export function Report({ mine = false }: { mine?: boolean }) {
   const { token, requireMfa } = useAuth()
@@ -109,14 +94,9 @@ export function Report({ mine = false }: { mine?: boolean }) {
       : <h1>{mine ? 'History' : 'Monthly report'}</h1>}
     {mine && today() <= NOTICE.until && <p className="rp-news" role="note" aria-label={NOTICE.text}>
       <b>Notice</b><span><span aria-hidden="true">{NOTICE.text}</span><span aria-hidden="true">{NOTICE.text}</span></span></p>}
-    <div className="rp-bar">
-      <div className="rp-month" role="group" aria-label="Month">
-        <button type="button" aria-label="Previous month" onClick={() => setMonth(m => shift(m, -1))}><Icon name="chevron" size={18} /></button>
-        <strong aria-live="polite">{monthName.format(new Date(month + '-01T00:00:00Z'))}</strong>
-        <button type="button" aria-label="Next month" disabled={month >= istMonth()} onClick={() => setMonth(m => shift(m, 1))}><Icon name="chevron" size={18} /></button>
-      </div>
-      {card && <div className="rp-tools">{!everyone && <ViewMenu view={view} onPick={setView} />}<button type="button" className="rp-dl" aria-label={everyone ? 'Download everyone as an Excel file' : 'Download this month as an Excel file'} onClick={() => everyone ? exportTeam(everyone) : exportCard(card)}><Icon name="download" size={18} /></button></div>}
-    </div>
+    <MonthBar month={month} onMonth={setMonth}>
+      {card && <>{!everyone && <ViewMenu view={view} onPick={setView} />}<button type="button" className="rp-dl" aria-label={everyone ? 'Download everyone as an Excel file' : 'Download this month as an Excel file'} onClick={() => everyone ? exportTeam(everyone) : exportCard(card)}><Icon name="download" size={18} /></button></>}
+    </MonthBar>
     {message && <p className="form-error" role="alert">{message}</p>}
     {!card && !message && <p className="muted">Loading…</p>}
     {card && (everyone ? <ul className="hd hd-list rp-team">{everyone.map(r => <li key={r.employeeId}><Link href={`/report?month=${month}&employeeId=${r.employeeId}`}>

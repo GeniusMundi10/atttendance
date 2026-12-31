@@ -551,7 +551,7 @@ tr:last-child td{border-bottom:0}
 .undo.asking legend{padding:0;font-weight:600}
 .undo.asking label{display:flex;align-items:center;gap:8px;min-height:34px;font-size:13.5px;color:var(--ink)}
 .undo.asking input{width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:var(--orange)}
-/* Leave form: two fields side by side, and a table with one row per day. */
+/* Leave form: two fields side by side, and a list with one row per day. */
 .lf-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .lf-two>label{min-width:0}
 .lf-dates{display:grid;gap:8px}
@@ -570,24 +570,34 @@ tr:last-child td{border-bottom:0}
 .lf-two input{width:100%;min-width:0;padding-inline:10px}
 .leave-form :is(select,input[type=date],input[type=time]){min-height:40px;padding-block:6px;font-size:14px}
 .leave-form>label>select{padding-inline-start:10px}
-.lf-days{display:table;table-layout:fixed;width:100%;border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;overflow:hidden;box-shadow:none;font-size:13px}
-.lf-days :is(th,td){min-width:0;height:36px;padding:0 4px;border:0;background:none;color:var(--ink);font-size:inherit;font-weight:400;letter-spacing:normal;text-align:left;text-transform:none;vertical-align:middle;white-space:nowrap}
-/* Every column starts on one line, under its heading; fixed widths. */
-.lf-days tr>:first-child{padding-left:14px}
-.lf-days thead th:nth-child(1){width:33%}
-.lf-days thead th:nth-child(2){width:27%}
-.lf-days thead th:nth-child(3){width:14%}
-.lf-days thead th{height:28px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11.5px}
-.lf-days td{color:var(--muted)}
-.lf-days .type{display:inline-flex;align-items:center;gap:6px;min-width:62px}
-/* A day off uses no leave: a striped, tinted row between thin lines. */
-.lf-days .off{background:repeating-linear-gradient(135deg,var(--line) 0 1.5px,var(--paper) 1.5px 7px)}
-.lf-days .off :is(th,td){height:32px;border-block:1px solid var(--line);color:var(--ink);font-size:12.5px;white-space:normal}
-.lf-days .off+.off :is(th,td){border-top:0}
-/* As wide as its longest word, so the small arrow sits right beside it. */
-.leave-form .lf-days select{appearance:none;width:66px;min-height:36px;padding:0 16px 0 0;border:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%236b6660' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 4px center/8px;font-size:13px}
-.lf-days tfoot td{padding:7px 14px;border-top:1px solid var(--line);font-size:12px;white-space:normal}
-.lf-days tfoot b{display:block;color:var(--ink);font-size:13px;font-weight:600}
+.lf-days{margin:0;padding:0;border:1px solid var(--line);border-radius:12px;list-style:none;font-size:13px;overflow:hidden}
+.lf-days li{display:grid;grid-template-columns:minmax(0,1fr) 72px 84px;align-items:center;min-height:38px;padding:0 6px 0 12px}
+.lf-days li+li{border-top:1px solid var(--line)}
+.lf-days b{font-weight:500}
+.lf-days span{display:flex;align-items:center;gap:6px;color:var(--muted)}
+/* A day off uses no leave. */
+.lf-days .off{grid-template-columns:minmax(0,1fr) 156px;min-height:32px;background:var(--paper);color:var(--muted)}
+.lf-days .sum{display:block;min-height:0;padding:7px 12px;font-weight:600}
+.leave-form .lf-days select{width:100%;min-height:36px;margin:0;padding:0 4px;border:0;background:none;box-shadow:none;font-size:13px}
+/* My requests on Leave and Regularize: a line per request, opening to its details. */
+.mr-title{margin:16px 4px 6px;font-size:15px;font-weight:700;letter-spacing:-.03em}
+.mr-list{margin:4px 0 0;padding:0 14px;border-radius:18px;background:var(--surface);list-style:none;font-size:13px}
+.mr-list li+li{border-top:1px solid var(--line)}
+.mr-list summary{display:flex;align-items:baseline;gap:8px;min-height:44px;padding:12px 0;font-size:13px;font-weight:400;cursor:pointer;list-style:none}
+:is(.mr-list,.mr-week) summary::-webkit-details-marker{display:none}
+.mr-list summary span{flex:1;min-width:0}
+.mr-list summary b{font-weight:600}
+.mr-list summary>b{flex:none;font-size:12px}
+:is(.mr-list,.mr-week) summary svg{flex:none;align-self:center;color:var(--muted);transition:transform .15s}
+:is(.mr-list details,.mr-week)[open]>summary svg{transform:rotate(90deg)}
+.mr-pending{color:#8a5a00}
+.mr-approved{color:#14552f}
+.mr-rejected{color:var(--danger-ink)}
+.mr-cancelled{color:var(--muted)}
+.rq-slim .mr-list .rq-body{padding:0 0 12px}
+.mr-week>summary{display:flex;align-items:center;gap:8px;min-height:34px;margin-top:4px;padding:0 4px;font-size:14px;font-weight:600;cursor:pointer;list-style:none}
+.mr-week>summary span{flex:1}
+.mr-none{margin:4px 0 0;padding:12px 14px;border-radius:18px;background:var(--surface);color:var(--muted);font-size:13px}
 /* Person picker: the chosen person, opening a search and a list. */
 .pp{display:grid;gap:4px}
 .pp-label{font-size:12.5px;font-weight:600}

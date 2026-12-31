@@ -5,24 +5,18 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../AppShell'
-import { timeText } from '../dates'
+import { monday, timeText, weekTitle } from '../dates'
+import type { View } from '../MonthBar'
 import { Fold } from '../admin/Fold'
 import { FieldIcon, markText, monthEnd, useFieldMarks } from '../field/marks'
 import type { MonthReport, ReportDay } from '../../../../features/reports/report.ts'
 import { dayFix, dayShape, leaveText, monthMarks, offParts, span, type Column, type Fix, type Part } from '../../../../features/reports/day-shape.ts'
 import './history.css'
 
-/** One list for the whole month, or the days folded by week. */
-export type View = 'month' | 'week'
-
 const at = (date: string) => new Date(date + 'T00:00:00Z')
 const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
 const long = new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-const dayMonth = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const num = (n: number) => String(Math.round(n * 100) / 100)
-const add = (date: string, n: number) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10)
-/** The Monday of a date's week. */
-const monday = (date: string) => add(date, -((at(date).getUTCDay() + 6) % 7))
 const istDate = (iso: string) => new Date(Date.parse(iso) + 330 * 60000).toISOString().slice(0, 10)
 const OFF: Partial<Record<ReportDay['status'], string>> = { WEEKLY_OFF: 'Weekly off', HOLIDAY: 'Holiday', NOT_SCHEDULED: 'Not scheduled' }
 const TRAIL = { PENDING: 'Regularization waiting for approval', APPROVED: 'Regularized', REJECTED: 'Regularization rejected' }
@@ -80,9 +74,9 @@ export function MonthDays({ card, mine, view }: { card: MonthReport, mine: boole
         <Icon name="alert" size={18} /><span>{toFix.length} incomplete {toFix.length === 1 ? 'day' : 'days'}</span><b>{fixing ? 'Show all' : 'Regularize'}</b></button>}
     </div>
     {fixing && toFix.length > 0 ? list(toFix) : view === 'month' ? list(days)
-      : weeks.map((w, i) => { const n = w.days.filter(x => x.fix?.main).length, first = w.days.at(-1)!.d.date, last = w.days[0]!.d.date
+      : weeks.map((w, i) => { const n = w.days.filter(x => x.fix?.main).length
         return <details key={w.start} className="hd-week" open={i === 0}>
-          <summary><span>{w.start === monday(today) ? 'This week' : first === last ? dayMonth.format(at(first)) : `${first.slice(0, 7) === last.slice(0, 7) ? Number(first.slice(8)) : dayMonth.format(at(first))} to ${dayMonth.format(at(last))}`}</span>
+          <summary><span>{weekTitle(w.days.at(-1)!.d.date, w.days[0]!.d.date, today)}</span>
             {n > 0 && <small>{n} to regularize</small>}<Icon name="chevron" size={16} /></summary>
           {list(w.days)}</details> })}
     {!mine && t.lateDeduction > 0 && <p className="hd-pay"><span>{t.lateCount} late days</span><b>−{num(t.lateDeduction)} day</b></p>}
