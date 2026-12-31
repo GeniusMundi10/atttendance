@@ -147,6 +147,17 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
     assert.deepEqual(await send('/session', { localId: staff }), { accessToken: 'access', refreshToken: 'refresh' })
   })
 
+  await t.test('AdminFlow can read the roles, and who can sign in with which one', async () => {
+    const { roles } = await send('/health', {})
+    assert.deepEqual(roles.map((r: any) => r.key), ['EMPLOYEE', 'HR', 'ADMIN'])
+    const list = async () => (await send('/people', {})).people.map((p: any) => [p.localId, p.email, p.fullName, p.roles[0].role]).sort((a: string[], b: string[]) => a[1]!.localeCompare(b[1]!))
+    // The person of the other company is left out.
+    assert.deepEqual(await list(), [[boss, 'boss@example.test', 'Boss', 'ADMIN'], [staff, 'staff.new@example.test', 'Staff', 'EMPLOYEE']])
+    await access(staff, 'staff.new@example.test', null)
+    assert.deepEqual((await list()).map((p: string[]) => p[0]), [boss])
+    await access(staff, 'staff.new@example.test', 'EMPLOYEE')
+  })
+
   await t.test('someone HR deactivated, and someone of another company, are refused', async () => {
     await pool.query('UPDATE access_employees SET active=false WHERE id=$1', [staff])
     assert.match((await access(staff, 'staff.new@example.test', 'EMPLOYEE', 422)).message, /deactivated/)

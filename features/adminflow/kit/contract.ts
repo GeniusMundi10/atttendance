@@ -5,7 +5,22 @@ export interface HealthRequest {
   /** The application's key in AdminFlow, for example "expoflow". */
   application: string;
 }
-export interface HealthAnswer { application: string }
+export interface HealthAnswer {
+  application: string;
+  /** Every part of the application a role can belong to now, such as its open departments. Left out where roles have no parts. */
+  scopes?: string[];
+  /** Every role a person can have there now. AdminFlow adds new ones by itself, and drops those that are gone once nobody holds them. */
+  roles?: RoleListing[];
+}
+export interface RoleListing {
+  /** The value the application itself stores, which AdminFlow sends back in `/access`. */
+  key: string;
+  name: string;
+  /** What the role may do, in a few words. Up to 140 characters. */
+  description: string;
+  /** 1 (least access) to 5 (full control). Only for the order on AdminFlow's screens. */
+  level: number;
+}
 
 /**
  * Sent to `/access`. Always the person's complete present access, never a single change, so repeating it is harmless.
@@ -38,6 +53,17 @@ export interface SessionRequest {
 }
 /** The application's own login, for its own website. It travels in answers only, never in an address. */
 export interface SessionAnswer { accessToken: string; refreshToken: string }
+
+/** Sent to `/people` when an Admin presses Sync now. Changes nothing. */
+export interface PeopleRequest { application: string }
+export interface PeopleAnswer { people: PersonListing[] }
+/** Someone who may use the application now. People without access are left out. */
+export interface PersonListing {
+  localId: string;
+  email: string;
+  fullName: string;
+  roles: { role: string; scope: string | null }[];
+}
 
 /** Sent instead of an answer when the application says no. The wording is shown to an Admin. */
 export interface RefusedAnswer { message: string }
