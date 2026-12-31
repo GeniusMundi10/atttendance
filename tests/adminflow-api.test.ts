@@ -31,9 +31,10 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
 
   const jwtKeys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const jwk = { ...await exportJWK(jwtKeys.publicKey), kid: 'portal', alg: 'ES256' }
-  // Supabase Auth, imitated: the real service is never contacted.
+  const files: string[] = []
+  // Supabase Auth and Storage, imitated: the real services are never contacted.
   t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
-    const path = String(input).slice(issuer.length + 1), sent = init?.body ? JSON.parse(String(init.body)) : {}
+    const path = String(input).slice(issuer.length + 1), sent = typeof init?.body === 'string' ? JSON.parse(String(init.body)) : {}
     if (path === 'admin/users') {
       const id = randomUUID()
       await pool.query('INSERT INTO auth.users(id,email) VALUES ($1,$2)', [id, sent.email])
@@ -45,6 +46,8 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
       await pool.query('UPDATE auth.users SET email=$2 WHERE id=$1', [path.split('/')[2], sent.email])
       return Response.json({})
     }
+    if (String(input).includes('/storage/v1/object/sign/')) return Response.json([])
+    if (String(input).includes('/storage/v1/')) { files.push(`${init?.method} ${String(input).split('/storage/v1/object/')[1]}`); return Response.json({}) }
     if (path === 'admin/generate_link') return Response.json({ hashed_token: 'once:' + sent.email })
     if (path === 'verify') {
       const id = (await pool.query('SELECT id FROM auth.users WHERE email=$1', [String(sent.token_hash).slice(5)])).rows[0].id
@@ -63,7 +66,7 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
     assert.equal(response.status, status, JSON.stringify(data))
     return data
   }
-  const access = (localId: string | null, email: string, role: string | null, status = 200, extra: { fullName?: string, passwordHash?: string } = {}) =>
+  const access = (localId: string | null, email: string, role: string | null, status = 200, extra: { fullName?: string, passwordHash?: string, details?: object } = {}) =>
     send('/access', { person: { centralId: randomUUID(), localId, email, fullName: 'New Person', passwordHash: null, ...extra }, roles: role ? [{ role, scope: null }] : [] }, status)
 
   const [boss, staff, other] = [randomUUID(), randomUUID(), randomUUID()], users = new Map<string, string>()
@@ -158,6 +161,41 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
     await access(staff, 'staff.new@example.test', 'EMPLOYEE')
   })
 
+  await t.test('employee details follow AdminFlow once it sends them, also when two people swap IDs', async () => {
+    const codeOf = async (id: string) => (await pool.query('SELECT employee_code, display_name, department, job_title, photo_path FROM access_employees WHERE id=$1', [id])).rows[0]
+    const blank = { employeeId: '', mobile: '', department: '', designation: '', photo: null }
+    const send = (id: string, email: string, role: string, fullName: string, details: object, status = 200) => access(id, email, role, status, { fullName, details: { ...blank, ...details } })
+    const sendStaff = (details: object, status = 200) => send(staff, 'staff.new@example.test', 'EMPLOYEE', 'Staff', details, status)
+    const [bossCode, staffCode] = [(await codeOf(boss)).employee_code, (await codeOf(staff)).employee_code]
+    await access(staff, 'staff.new@example.test', 'EMPLOYEE')
+    await sendStaff({})
+    assert.deepEqual(await codeOf(staff), { employee_code: staffCode, display_name: 'Staff', department: null, job_title: null, photo_path: null })
+
+    await pool.query("UPDATE access_employees SET whatsapp_number='+919876500000' WHERE id=$1", [staff])
+    await sendStaff({ employeeId: bossCode, department: "Founder's Office", designation: 'Lead', mobile: '9876543210' })
+    assert.deepEqual([(await codeOf(staff)).employee_code, (await codeOf(boss)).employee_code], [bossCode, staffCode])
+    assert.deepEqual([(await codeOf(staff)).department, (await codeOf(staff)).job_title], ['FOUNDERS_OFFICE', 'Lead'])
+    await send(boss, 'boss@example.test', 'ADMIN', 'Boss', { employeeId: staffCode, department: 'Unknown' })
+    assert.equal((await codeOf(boss)).department, null)
+
+    // An ID the counter has not reached yet: the next new employee skips it.
+    const next = Number((await pool.query("SELECT last_value FROM access_employee_code_seq")).rows[0].last_value) + 1
+    await sendStaff({ employeeId: 'ELT' + String(next).padStart(5, '0') })
+    const kiosk = randomUUID()
+    const made = (await pool.query("INSERT INTO access_employees(id,display_name) VALUES ($1,'Kiosk only') RETURNING employee_code", [kiosk])).rows[0].employee_code
+    assert.notEqual(made, (await codeOf(staff)).employee_code)
+    assert.match((await sendStaff({ employeeId: made }, 422)).message, /Kiosk only already has employee ID/)
+
+    const photo = { version: 'v1', type: 'image/jpeg', base64: '/9j/' }
+    for (let i = 0; i < 2; i++) await sendStaff({ photo })
+    await sendStaff({ photo: { ...photo, version: 'v2' } })
+    assert.equal((await codeOf(staff)).photo_path, `${staff}/adminflow-v2.img`)
+    assert.deepEqual(files, [`POST profile-photos/${staff}/adminflow-v1.img`, `POST profile-photos/${staff}/adminflow-v2.img`, 'DELETE profile-photos'])
+    // AdminFlow sent another mobile number above. The alerts keep going to the one HR entered.
+    const listed = (await adminflowApi(await request('/people', {}), keys.publicKey).then(r => r.json()) as any).people.find((p: any) => p.localId === staff)
+    assert.deepEqual(listed.details, { employeeId: (await codeOf(staff)).employee_code, mobile: '+919876500000', department: 'Founders Office', designation: 'Lead' })
+  })
+
   await t.test('someone HR deactivated, and someone of another company, are refused', async () => {
     await pool.query('UPDATE access_employees SET active=false WHERE id=$1', [staff])
     assert.match((await access(staff, 'staff.new@example.test', 'EMPLOYEE', 422)).message, /deactivated/)
@@ -187,7 +225,7 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
   })
 
   await t.test('once AdminFlow manages access, HR Flow refuses to change it', async () => {
-    const headers = await signup(boss), paths = [`admin/employees/${staff}/promote`, `admin/employees/${boss}/demote`, `hr/signups/${randomUUID()}/approve`, `employees-admin/${staff}/email`, 'password-reset/requests']
+    const headers = await signup(boss), paths = [`admin/employees/${staff}/promote`, `admin/employees/${boss}/demote`, `employees-admin/${staff}/email`, 'password-reset/requests']
     process.env.NEXT_PUBLIC_ADMINFLOW_API_URL = 'https://api.example.test'
     process.env.NEXT_PUBLIC_ADMINFLOW_URL = 'https://adminflow.example.test'
     t.after(() => { delete process.env.NEXT_PUBLIC_ADMINFLOW_API_URL; delete process.env.NEXT_PUBLIC_ADMINFLOW_URL })
@@ -196,6 +234,14 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
       assert.deepEqual([path, status, data.error], [path, 403, 'managed_in_adminflow'])
     }
     assert.equal((await portal('admin/candidates', headers)).status, 200)
+    // New employees still start in HR Flow. AdminFlow finds them in the list of people at the next Sync now.
+    const joiner = randomUUID(), requestId = randomUUID()
+    await pool.query("INSERT INTO auth.users(id,email) VALUES ($1,'joiner@example.test')", [joiner])
+    await pool.query("INSERT INTO access_signup_requests(request_id,auth_provider,auth_subject,email,display_name) VALUES ($1,$2,$3,'joiner@example.test','New Joiner')", [requestId, issuer, joiner])
+    const listed = async () => (await adminflowApi(await request('/people', {}), keys.publicKey).then(r => r.json()) as any).people.find((p: any) => p.email === 'joiner@example.test')
+    assert.equal(await listed(), undefined)
+    assert.equal((await portal(`hr/signups/${requestId}/approve`, headers, {})).status, 200)
+    assert.deepEqual([(await listed()).fullName, (await listed()).roles], ['New Joiner', [{ role: 'EMPLOYEE', scope: null }]])
     delete process.env.NEXT_PUBLIC_ADMINFLOW_URL
     assert.equal((await portal(`admin/employees/${staff}/promote`, headers, {})).status, 200)
   })

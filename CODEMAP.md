@@ -161,7 +161,7 @@ Each of these has cost time. Add a line when something new does; delete a line o
 - Employees never see late grace.
 - Late, worked hours (full day, half day), the Admin dashboard's "Expected" time and short-leave limits are measured from each person's own timings when an Admin has set them (start to end; a half day is half of that), otherwise from their shift. Late is after start plus the shift's grace. Weekly off and holidays always come from the shift. Own timings are dated and never deleted, so a change does not rewrite earlier months.
 - Only an ADMIN adds work from home / field work credits, against a management approval; deciding a request never changes credits. A punch from the phone needs an approved request for that day. A half day (first or second half) uses half a credit and is still one request per date; one application may mix modes (credits are summed per day), and an Admin acting for someone (`forEmployeeId` + `reason`) creates it APPROVED. Requests list pending first; decided ones sit behind History (as in every Admin request list). Markers show only on approved days. Today's open day (checked in, not out) shows hours so far, not a dash.
-- Taking HR Flow away in AdminFlow switches off the sign-in link, not the employee, so the kiosk keeps working. With AdminFlow on, `platform/api.ts` refuses admin, sign-up, sign-in email and password changes (`managed_in_adminflow`).
+- Taking HR Flow away in AdminFlow switches off the sign-in link, not the employee, so the kiosk keeps working. With AdminFlow on, `platform/api.ts` refuses admin, sign-in email and password changes (`managed_in_adminflow`). HR still approves sign-ups: AdminFlow takes new employees over from there.
 - An applied migration is never edited (`scripts/migrate.ts` checks checksums); add a new file.
 - A reset code from the Admin is shown once and never stored or logged; the Admin screen keeps it in component state only, never in `cached()` or localStorage.
 - Every Admin request list keeps decided items behind History.
@@ -187,7 +187,7 @@ Employees, sign-up, companies, roles, site assignments, profiles.
 ### features/adminflow
 
 AdminFlow's connection (access, role, email, password, session) and the switch that hands sign-in to it. Off until both addresses are set.
-`config.ts` · `adapter.ts` · `http.ts` · `kit/connector.ts` · `kit/contract.ts` · `kit/signature.ts` (the kit is copied from the AdminFlow repo). Tests: `tests/adminflow-api.test.ts`, `tests/central-login.test.ts`
+`config.ts` · `adapter.ts` · `details.ts` · `http.ts` · `kit/connector.ts` · `kit/contract.ts` · `kit/signature.ts` (the kit is copied from the AdminFlow repo). Tests: `tests/adminflow-api.test.ts`, `tests/central-login.test.ts`
 
 ### features/attendance
 

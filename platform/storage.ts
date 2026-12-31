@@ -75,6 +75,12 @@ export async function confirmUpload(bucket: Bucket, path: string): Promise<FileK
   }
   return kind
 }
+/** For a file the server already holds. Everyone else uploads through signUpload. */
+export async function upload(bucket: Bucket, path: string, bytes: Uint8Array<ArrayBuffer>, type: string): Promise<void> {
+  const { base, headers } = conf()
+  const res = await fetch(`${base}/object/${bucket}/${enc(path)}`, { method: 'POST', headers: { ...headers, 'Content-Type': type, 'x-upsert': 'true' }, body: bytes, signal: AbortSignal.timeout(6_000) })
+  if (!res.ok) throw new Error('storage_failed')
+}
 export async function remove(bucket: Bucket, paths: string[]): Promise<void> {
   if (!paths.length) return
   const { res } = await call('DELETE', `/object/${bucket}`, { prefixes: paths })

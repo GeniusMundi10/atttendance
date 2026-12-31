@@ -190,8 +190,8 @@ export function Icon({ name, size = 22 }: { name: keyof typeof icons, size?: num
   return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>
 }
 
-/** `central` signs in at AdminFlow and returns a message when that did not work. Without it the password is checked here: the phone app always, everyone until AdminFlow is on. */
-function SignIn({ auth, central, notice = '' }: { auth: SupabaseClient; central?: (email: string, password: string) => Promise<string | null>; notice?: string }) {
+/** `central` signs in at AdminFlow and returns a message when that did not work. A new employee's account is always made here. Without it the password is checked here: the phone app always, everyone until AdminFlow is on. */
+function SignIn({ auth, central, notice = '' }: { auth: SupabaseClient; central?: Pick<ReturnType<typeof useCentralLogin>, 'signIn' | 'signUp'>; notice?: string }) {
   const managed = managedInAdminFlow()
   const [creating, setCreating] = useState(false)
   const [forgot, setForgot] = useState(false)
@@ -206,12 +206,18 @@ function SignIn({ auth, central, notice = '' }: { auth: SupabaseClient; central?
     setBusy(true)
     setMessage('')
     try {
-      if (central) setMessage(await central(email.trim(), password) ?? '')
-      else if (creating) {
+      const create = async () => {
         const { data, error } = await auth.auth.signUp({ email: email.trim(), password, options: { data: { name: name.trim() } } })
-        if (error) setMessage(error.message.includes('registered') ? 'That email already has an account. Sign in instead.' : 'Could not create the account: ' + error.message)
-        else if (!data.session) setMessage('Account created, but email confirmation is still switched on in Supabase. Ask your admin.')
-      } else {
+        if (error) return error.message.includes('registered') ? 'That email already has an account. Sign in instead.' : 'Could not create the account: ' + error.message
+        if (!data.session) return 'Account created, but email confirmation is still switched on in Supabase. Ask your admin.'
+        // Without AdminFlow the app stays signed in and sends the request to HR itself.
+        if (!central) return null
+        return send<Account>('/api/signup', data.session.access_token, { method: 'POST', body: JSON.stringify({ displayName: name.trim(), company: brand.company }) })
+          .then(() => null, () => 'Your account was created, but HR was not told. Ask HR, or sign in once in the phone app.')
+      }
+      if (creating) setMessage(await (central ? central.signUp(create) : create()) ?? '')
+      else if (central) setMessage(await central.signIn(email.trim(), password) ?? '')
+      else {
         const { error } = await auth.auth.signInWithPassword({ email: email.trim(), password })
         if (error) setMessage('Wrong email or password.')
       }
@@ -221,7 +227,7 @@ function SignIn({ auth, central, notice = '' }: { auth: SupabaseClient; central?
     <img src={brand.logo} alt={brand.name} />
     {forgot ? <ResetRequest initialEmail={email} onBack={() => { setForgot(false); setMessage('') }} /> : <>
     <h1>{creating ? 'Create your account' : 'Welcome back'}</h1>
-    <p>{creating ? 'An admin approves new accounts before you can register your face.' : central ? 'Sign in with your AdminFlow email and password.' : managed ? 'Sign in with your AdminFlow password. If you have not chosen one yet, use your old HR Flow password.' : 'Sign in to see your attendance.'}</p>
+    <p>{creating ? 'HR approves new accounts before you can register your face.' : central ? 'Sign in with your AdminFlow email and password.' : managed ? 'Sign in with your AdminFlow password. If you have not chosen one yet, use your old HR Flow password.' : 'Sign in to see your attendance.'}</p>
     <form onSubmit={submit}>
       {creating && <label>Full name<input autoComplete="name" required maxLength={120} value={name} onChange={e => setName(e.target.value)} /></label>}
       <label>Work email<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
@@ -229,11 +235,11 @@ function SignIn({ auth, central, notice = '' }: { auth: SupabaseClient; central?
       <button disabled={busy}>{busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</button>
     </form>
     {message && <p className="form-error" role="alert">{message}</p>}
-      {managed ? <p>Forgot your password? Ask your AdminFlow admin for a new one.</p> : <>
-      {!creating && <button type="button" className="link-button" onClick={() => { setForgot(true); setMessage('') }}>Forgot your password?</button>}
+      {creating ? null : managed ? <p>Forgot your password? Ask your AdminFlow admin for a new one.</p>
+        : <button type="button" className="link-button" onClick={() => { setForgot(true); setMessage('') }}>Forgot your password?</button>}
       <button type="button" className="link-button" onClick={() => { setCreating(value => !value); setMessage('') }}>
         {creating ? 'I already have an account' : 'New here? Create an account'}
-      </button></>}
+      </button>
     </>}
   </div></div>
 }
@@ -394,7 +400,7 @@ function PortalShell({ children, path }: { children: ReactNode; path: string }) 
     <a className="link-button" href={ADMINFLOW.websiteUrl}>Go to AdminFlow</a>
     <button className="link-button" onClick={() => void central.signOut()}>Use another account</button>
   </Centered>
-  if (!session || !token) return <SignIn auth={auth} central={central.on ? central.signIn : undefined} notice={wrongApp} />
+  if (!session || !token) return <SignIn auth={auth} central={central.on ? central : undefined} notice={wrongApp} />
   const signOut = () => { void forgetPhone(token).then(async () => { await (central.on ? central.signOut() : auth.auth.signOut()) }) }
   if (account === 'checking') return <Centered><p>Loading your account…</p></Centered>
   if (account === 'error') return <Centered><h1>Can’t reach attendance</h1><p>Check your connection and try again.</p><button onClick={() => setRecheck(n => n + 1)}>Try again</button><button className="link-button" onClick={signOut}>Sign out</button></Centered>

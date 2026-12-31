@@ -5,7 +5,9 @@ import { HttpError } from '../../platform/http.ts'
 import { createAuthUser, startAuthSession, updateAuthEmail } from '../../platform/supabase-admin.ts'
 import { linkSignup } from '../access/access.ts'
 import type { QueryClient } from '../access/access.ts'
+import { DEPARTMENT_LABELS, type Department } from '../access/profile.ts'
 import { COMPANY } from './config.ts'
+import { detailsTaken, replaceDetails, replacePhoto } from './details.ts'
 import { AdapterRefusal, type Adapter } from './kit/connector.ts'
 
 type Person = { id: string, active: boolean, company: string, subject: string | null, linked: boolean, email: string | null, role: 'HR' | 'ADMIN' | null }
@@ -121,7 +123,7 @@ export const adapter: Adapter = {
     if (roles.length > 1) throw new AdapterRefusal('A person has one role in HR Flow.')
     if (role !== null && !isRole(role)) throw new AdapterRefusal(`HR Flow has no role called "${role}".`)
     const email = person.email.trim().toLowerCase(), name = person.fullName.trim().slice(0, 120)
-    return transaction(async tx => {
+    const answer = await transaction(async tx => {
       // The lock demoteAdmin takes: two removals at once must not leave HR Flow without an Admin.
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('access:admins', 0))")
       const found = person.localId ? await find(tx, 'id', person.localId) : await find(tx, 'email', email)
@@ -132,8 +134,11 @@ export const adapter: Adapter = {
       }
       const target = found ?? await create(tx, email, name)
       await grant(tx, target, role, email, person.passwordHash)
+      if (person.details) await replaceDetails(tx, target.id, COMPANY, name, person.details)
       return { localId: target.id }
     })
+    if (answer.localId && role !== null && person.details) await replacePhoto(answer.localId, person.details.photo)
+    return answer
   }),
 
   startSession: localId => guarded(async () => {
@@ -145,17 +150,19 @@ export const adapter: Adapter = {
   }),
 
   listRoles: async () => [...ROLES],
+  detailsTaken,
 
   /** Those who can sign in now, so the same people startSession accepts. */
   listPeople: () => guarded(async () => {
-    const people = await transaction(tx => tx.query<{ id: string, email: string, name: string, role: Role }>(
-      `SELECT e.id, lower(u.email) AS email, e.display_name AS name,
+    const people = await transaction(tx => tx.query<{ id: string, email: string, name: string, role: Role, code: string, department: Department | null, title: string | null, phone: string | null }>(
+      `SELECT e.id, lower(u.email) AS email, e.display_name AS name, e.employee_code AS code, e.department, e.job_title AS title, e.whatsapp_number AS phone,
               COALESCE((SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active), 'EMPLOYEE') AS role
          FROM access_employees e
          JOIN access_subject_links l ON l.employee_id = e.id AND l.auth_provider = $2 AND l.active
          JOIN auth.users u ON u.id::text = l.auth_subject
         WHERE e.active AND e.company = $1 AND u.email IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until < now())
         ORDER BY e.id`, [COMPANY, issuerUrl()]))
-    return people.rows.map(({ id, email, name, role }) => ({ localId: id, email, fullName: name, roles: [{ role, scope: null }] }))
+    return people.rows.map(({ id, email, name, role, code, department, title, phone }) => ({ localId: id, email, fullName: name, roles: [{ role, scope: null }],
+      details: { employeeId: code, mobile: phone ?? '', department: department ? DEPARTMENT_LABELS[department] : '', designation: title ?? '' } }))
   }),
 }
