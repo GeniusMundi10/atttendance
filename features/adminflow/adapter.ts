@@ -154,15 +154,15 @@ export const adapter: Adapter = {
 
   /** Those who can sign in now, so the same people startSession accepts. */
   listPeople: () => guarded(async () => {
-    const people = await transaction(tx => tx.query<{ id: string, email: string, name: string, role: Role, code: string, department: Department | null, title: string | null, phone: string | null }>(
-      `SELECT e.id, lower(u.email) AS email, e.display_name AS name, e.employee_code AS code, e.department, e.job_title AS title, e.whatsapp_number AS phone,
+    const people = await transaction(tx => tx.query<{ id: string, email: string, name: string, role: Role, code: string, department: Department | null, title: string | null, phone: string | null, joined: string | null }>(
+      `SELECT e.id, lower(u.email) AS email, e.display_name AS name, e.employee_code AS code, e.department, e.job_title AS title, e.whatsapp_number AS phone, to_char(e.joined_on, 'YYYY-MM-DD') AS joined,
               COALESCE((SELECT r.role FROM access_operator_roles r WHERE r.employee_id = e.id AND r.active), 'EMPLOYEE') AS role
          FROM access_employees e
          JOIN access_subject_links l ON l.employee_id = e.id AND l.auth_provider = $2 AND l.active
          JOIN auth.users u ON u.id::text = l.auth_subject
         WHERE e.active AND e.company = $1 AND u.email IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until < now())
         ORDER BY e.id`, [COMPANY, issuerUrl()]))
-    return people.rows.map(({ id, email, name, role, code, department, title, phone }) => ({ localId: id, email, fullName: name, roles: [{ role, scope: null }],
-      details: { employeeId: code, mobile: phone ?? '', department: department ? DEPARTMENT_LABELS[department] : '', designation: title ?? '' } }))
+    return people.rows.map(({ id, email, name, role, code, department, title, phone, joined }) => ({ localId: id, email, fullName: name, roles: [{ role, scope: null }],
+      details: { employeeId: code, mobile: phone ?? '', joiningDate: joined ?? '', department: department ? DEPARTMENT_LABELS[department] : '', designation: title ?? '' } }))
   }),
 }

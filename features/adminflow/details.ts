@@ -1,19 +1,24 @@
-// PURPOSE: Replace an employee's ID, name, department, job title and photo with AdminFlow's, once an Admin has switched that on there.
+// PURPOSE: Replace an employee's ID, name, phone number, joining date, department, job title and photo with AdminFlow's, once an Admin has switched that on there.
 import { transaction } from '../../platform/db.ts'
 import { remove, upload } from '../../platform/storage.ts'
 import type { QueryClient } from '../access/access.ts'
+import { joinedOnOf, whatsappOf } from '../access/employees.ts'
 import { DEPARTMENT_LABELS, DEPARTMENTS } from '../access/profile.ts'
 import { AdapterRefusal, type Adapter } from './kit/connector.ts'
 import type { PersonDetails } from './kit/contract.ts'
 
-/** Not the mobile number: whatsapp_number receives punch alerts, so only HR sets it. AdminFlow may read it (listPeople in adapter.ts). */
+/** The mobile number is the work phone number. It becomes whatsapp_number, so the punch alerts go to it. */
 export const detailsTaken: NonNullable<Adapter['detailsTaken']> = {
-  fields: ['fullName', 'employeeId', 'department', 'designation', 'photo'],
+  fields: ['fullName', 'employeeId', 'mobile', 'joiningDate', 'department', 'designation', 'photo'],
   departments: DEPARTMENTS.map(d => DEPARTMENT_LABELS[d]),
 }
 
 const letters = (text: string) => text.toLowerCase().replace(/[^a-z]/g, '')
-type Row = { id: string, employee_code: string, display_name: string, department: string | null, job_title: string | null }
+type Row = { id: string, employee_code: string, display_name: string, department: string | null, job_title: string | null, whatsapp_number: string | null, joined_on: string | null }
+
+/** The same rules as HR's own form. Something HR Flow cannot use is left out, and the present one stays. */
+const phoneOf = (text: string) => { try { return whatsappOf(text) ?? '' } catch { return '' } }
+const joinedOf = (day: string) => { try { return joinedOnOf(day) } catch { return '' } }
 
 /**
  * Two people may swap IDs in AdminFlow, and they arrive here one after the other. So when a colleague with a login still has the
@@ -37,18 +42,21 @@ const audit = (tx: QueryClient, id: string, changed: Record<string, { from: stri
 
 /** An empty value means AdminFlow does not know it, so the present one stays. */
 export async function replaceDetails(tx: QueryClient, employeeId: string, company: string, fullName: string, details: PersonDetails) {
-  const me = (await tx.query<Row>('SELECT id, employee_code, display_name, department, job_title FROM access_employees WHERE id = $1 FOR UPDATE', [employeeId])).rows[0]!
+  const me = (await tx.query<Row>(`SELECT id, employee_code, display_name, department, job_title, whatsapp_number, to_char(joined_on, 'YYYY-MM-DD') AS joined_on
+    FROM access_employees WHERE id = $1 FOR UPDATE`, [employeeId])).rows[0]!
   const code = details.employeeId.trim()
   const next = {
     display_name: fullName, job_title: details.designation.trim(),
     department: DEPARTMENTS.find(d => letters(DEPARTMENT_LABELS[d]) === letters(details.department)) ?? '',
+    whatsapp_number: phoneOf(details.mobile), joined_on: joinedOf(details.joiningDate),
   }
   const changed: Record<string, { from: string | null, to: string }> = {}
   if (code && code !== me.employee_code) {
     await takeCode(tx, me, company, code)
     changed.employeeCode = { from: me.employee_code, to: code }
   }
-  for (const [column, name] of [['display_name', 'displayName'], ['department', 'department'], ['job_title', 'jobTitle']] as const) {
+  for (const [column, name] of [['display_name', 'displayName'], ['department', 'department'], ['job_title', 'jobTitle'],
+    ['whatsapp_number', 'whatsappNumber'], ['joined_on', 'joinedOn']] as const) {
     if (!next[column] || next[column] === me[column]) continue
     await tx.query(`UPDATE access_employees SET ${column} = $2 WHERE id = $1`, [employeeId, next[column]])
     changed[name] = { from: me[column], to: next[column] }
