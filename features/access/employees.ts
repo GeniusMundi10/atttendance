@@ -141,7 +141,7 @@ const audit = (client: QueryClient, employeeId: string, actor: Actor, action: st
     [employeeId, actor.employeeId, action, JSON.stringify(detail)])
 
 /** '98765 43210' -> '+919876543210'; '' or null clears. */
-function whatsappOf(value: unknown): string | null {
+export function whatsappOf(value: unknown): string | null {
   if (value === null || value === '') return null
   if (typeof value !== 'string') throw new HttpError(400, 'invalid_whatsapp_number')
   let n = value.replace(/[\s\-()]/g, '')
@@ -149,6 +149,14 @@ function whatsappOf(value: unknown): string | null {
   if (/^[6-9][0-9]{9}$/.test(n)) n = '+91' + n
   if (!/^\+[1-9][0-9]{7,14}$/.test(n)) throw new HttpError(400, 'invalid_whatsapp_number')
   return n
+}
+
+/** Joining date drives the optional-holiday wait (three months of service) and the pay days; not before 2000, not in the future. */
+export function joinedOnOf(d: unknown): string {
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+  const real = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d
+  if (!real || d < '2000-01-01' || d > today) throw new HttpError(400, 'invalid_joined_on')
+  return d
 }
 
 export async function updateEmployee(client: QueryClient, actor: Actor, employeeId: string,
@@ -176,14 +184,7 @@ export async function updateEmployee(client: QueryClient, actor: Actor, employee
     next.job_title = title || null
   }
   if (input.birthDate !== undefined) next.birth_date = input.birthDate === null ? null : birthDateOf(input.birthDate)
-  if (input.joinedOn !== undefined) {
-    // Joining date drives the optional-holiday wait (three months of service); not before 2000, not in the future.
-    const d = input.joinedOn
-    const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
-    if (d !== null && (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) !== d
-      || d < '2000-01-01' || d > today)) throw new HttpError(400, 'invalid_joined_on')
-    next.joined_on = d
-  }
+  if (input.joinedOn !== undefined) next.joined_on = input.joinedOn === null ? null : joinedOnOf(input.joinedOn)
   const cur = (await client.query<Record<string, string | null>>(
     `SELECT display_name, whatsapp_number, work_type, department, job_title, to_char(birth_date, 'YYYY-MM-DD') AS birth_date, to_char(joined_on, 'YYYY-MM-DD') AS joined_on
        FROM access_employees WHERE id = $1 FOR UPDATE`, [employeeId])).rows[0]

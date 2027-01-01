@@ -163,7 +163,7 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
 
   await t.test('employee details follow AdminFlow once it sends them, also when two people swap IDs', async () => {
     const codeOf = async (id: string) => (await pool.query('SELECT employee_code, display_name, department, job_title, photo_path FROM access_employees WHERE id=$1', [id])).rows[0]
-    const blank = { employeeId: '', mobile: '', department: '', designation: '', photo: null }
+    const blank = { employeeId: '', mobile: '', joiningDate: '', department: '', designation: '', photo: null }
     const send = (id: string, email: string, role: string, fullName: string, details: object, status = 200) => access(id, email, role, status, { fullName, details: { ...blank, ...details } })
     const sendStaff = (details: object, status = 200) => send(staff, 'staff.new@example.test', 'EMPLOYEE', 'Staff', details, status)
     const [bossCode, staffCode] = [(await codeOf(boss)).employee_code, (await codeOf(staff)).employee_code]
@@ -172,9 +172,11 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
     assert.deepEqual(await codeOf(staff), { employee_code: staffCode, display_name: 'Staff', department: null, job_title: null, photo_path: null })
 
     await pool.query("UPDATE access_employees SET whatsapp_number='+919876500000' WHERE id=$1", [staff])
-    await sendStaff({ employeeId: bossCode, department: "Founder's Office", designation: 'Lead', mobile: '9876543210' })
+    await sendStaff({ employeeId: bossCode, department: "Founder's Office", designation: 'Lead', mobile: '98765 43210', joiningDate: '2020-02-03' })
     assert.deepEqual([(await codeOf(staff)).employee_code, (await codeOf(boss)).employee_code], [bossCode, staffCode])
     assert.deepEqual([(await codeOf(staff)).department, (await codeOf(staff)).job_title], ['FOUNDERS_OFFICE', 'Lead'])
+    // An AdminFlow from before the joining date leaves it out.
+    await sendStaff({ joiningDate: undefined })
     await send(boss, 'boss@example.test', 'ADMIN', 'Boss', { employeeId: staffCode, department: 'Unknown' })
     assert.equal((await codeOf(boss)).department, null)
 
@@ -191,9 +193,10 @@ test('AdminFlow sets HR Flow access through signed requests', async t => {
     await sendStaff({ photo: { ...photo, version: 'v2' } })
     assert.equal((await codeOf(staff)).photo_path, `${staff}/adminflow-v2.img`)
     assert.deepEqual(files, [`POST profile-photos/${staff}/adminflow-v1.img`, `POST profile-photos/${staff}/adminflow-v2.img`, 'DELETE profile-photos'])
-    // AdminFlow sent another mobile number above. The alerts keep going to the one HR entered.
+    // The work phone number and joining date follow too, and something HR Flow cannot use changes nothing.
+    await sendStaff({ mobile: '12345678', joiningDate: '2999-01-01' })
     const listed = (await adminflowApi(await request('/people', {}), keys.publicKey).then(r => r.json()) as any).people.find((p: any) => p.localId === staff)
-    assert.deepEqual(listed.details, { employeeId: (await codeOf(staff)).employee_code, mobile: '+919876500000', department: 'Founders Office', designation: 'Lead' })
+    assert.deepEqual(listed.details, { employeeId: (await codeOf(staff)).employee_code, mobile: '+919876543210', joiningDate: '2020-02-03', department: 'Founders Office', designation: 'Lead' })
   })
 
   await t.test('someone HR deactivated, and someone of another company, are refused', async () => {

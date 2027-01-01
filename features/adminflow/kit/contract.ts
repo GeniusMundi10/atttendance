@@ -18,7 +18,7 @@ export interface HealthAnswer {
     departments?: string[];
   };
 }
-export type DetailField = 'fullName' | 'employeeId' | 'mobile' | 'department' | 'designation' | 'photo';
+export type DetailField = 'fullName' | 'employeeId' | 'mobile' | 'joiningDate' | 'department' | 'designation' | 'photo';
 export interface RoleListing {
   /** The value the application itself stores, which AdminFlow sends back in `/access`. */
   key: string;
@@ -55,7 +55,10 @@ export interface AccessRequest {
 /** An empty text, or no photo, means AdminFlow does not know it. The application then keeps its own. */
 export interface PersonDetails {
   employeeId: string;
+  /** The work phone number, as it was typed: with or without spaces and a country code. */
   mobile: string;
+  /** Such as 2026-12-08. */
+  joiningDate: string;
   department: string;
   designation: string;
   /** `version` changes with every new picture, so the same one need not be stored again. At most 300 kB. */
@@ -82,7 +85,7 @@ export interface PersonListing {
   fullName: string;
   roles: { role: string; scope: string | null }[];
   /** What the application has now, so an Admin can see beforehand what would change. */
-  details?: Partial<Pick<PersonDetails, 'employeeId' | 'mobile' | 'department' | 'designation'>>;
+  details?: Partial<Pick<PersonDetails, 'employeeId' | 'mobile' | 'joiningDate' | 'department' | 'designation'>>;
   /** Why this person's name stays as it is there, in words an Admin can read. Left out when it can change. */
   keepsName?: string;
 }
