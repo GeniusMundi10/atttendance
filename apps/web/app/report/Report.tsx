@@ -9,6 +9,7 @@ import { useOnRefresh } from '../PullToRefresh'
 import type { MonthReport, ReportDay, ReportTotals, TeamMonth as TeamRow } from '../../../../features/reports/report.ts'
 import { downloadXlsx } from './xlsx'
 import { DayRules, MonthDays, Strip } from '../history/MonthDays'
+import { MonthBar, ViewMenu, istMonth, monthName, type View } from '../MonthBar'
 import './report.css'
 
 type Trail = MonthReport['corrections'][number]
@@ -19,11 +20,8 @@ const stamp = (iso: string | null) => iso ? new Intl.DateTimeFormat('en-IN', { d
 const tally = (c: Trail[]) => ({ applied: c.length, approved: c.filter(x => x.status === 'APPROVED').length, pending: c.filter(x => x.status === 'PENDING').length, rejected: c.filter(x => x.status === 'REJECTED').length })
 const TRAIL_HEAD = ['Date', 'Status', 'Kiosk in', 'Kiosk out', 'Corrected in', 'Corrected out', 'Reason', 'Filed on', 'Decided by', 'Decision note', 'Decided on']
 const trailRow = (t: Trail) => [t.date, CSTATUS[t.status], at(t.originalIn), at(t.originalOut), at(t.proposedIn), at(t.proposedOut), t.reason, stamp(t.filedAt), t.decidedBy ?? '', t.decisionNote ?? '', stamp(t.decidedAt)]
-const istMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7)
 const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const dayShort = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
-const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-const shift = (month: string, by: number) => { const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1 + by, 1)); return d.toISOString().slice(0, 7) }
 // A news strip on History while December's earlier punches are copied over from Zoho People. It stops showing after `until`.
 const NOTICE = { until: '2026-12-31', text: 'We are moving attendance over from Zoho People. If days in early December (up to about the 15th) show as absent, nothing is lost: your punches are safe and will all be here before 31 December.' }
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
@@ -50,6 +48,7 @@ export function Report({ mine = false }: { mine?: boolean }) {
   const [team, setTeam] = useState<TeamRow[] | null>(null)
   const [card, setCard] = useState<MonthReport | null>(null)
   const [message, setMessage] = useState('')
+  const [view, setView] = useState<View>('month')
   const [reload, setReload] = useState(0)
   useOnRefresh(() => setReload(n => n + 1))
   useEffect(() => {
@@ -95,14 +94,9 @@ export function Report({ mine = false }: { mine?: boolean }) {
       : <h1>{mine ? 'History' : 'Monthly report'}</h1>}
     {mine && today() <= NOTICE.until && <p className="rp-news" role="note" aria-label={NOTICE.text}>
       <b>Notice</b><span><span aria-hidden="true">{NOTICE.text}</span><span aria-hidden="true">{NOTICE.text}</span></span></p>}
-    <div className="rp-bar">
-      <div className="rp-month" role="group" aria-label="Month">
-        <button type="button" aria-label="Previous month" onClick={() => setMonth(m => shift(m, -1))}><Icon name="chevron" size={18} /></button>
-        <strong aria-live="polite">{monthName.format(new Date(month + '-01T00:00:00Z'))}</strong>
-        <button type="button" aria-label="Next month" disabled={month >= istMonth()} onClick={() => setMonth(m => shift(m, 1))}><Icon name="chevron" size={18} /></button>
-      </div>
-      {card && <button type="button" className="rp-dl" aria-label={everyone ? 'Download everyone as an Excel file' : 'Download this month as an Excel file'} onClick={() => everyone ? exportTeam(everyone) : exportCard(card)}><Icon name="download" size={18} /></button>}
-    </div>
+    <MonthBar month={month} onMonth={setMonth}>
+      {card && <>{!everyone && <ViewMenu view={view} onPick={setView} />}<button type="button" className="rp-dl" aria-label={everyone ? 'Download everyone as an Excel file' : 'Download this month as an Excel file'} onClick={() => everyone ? exportTeam(everyone) : exportCard(card)}><Icon name="download" size={18} /></button></>}
+    </MonthBar>
     {message && <p className="form-error" role="alert">{message}</p>}
     {!card && !message && <p className="muted">Loading…</p>}
     {card && (everyone ? <ul className="hd hd-list rp-team">{everyone.map(r => <li key={r.employeeId}><Link href={`/report?month=${month}&employeeId=${r.employeeId}`}>
@@ -110,6 +104,6 @@ export function Report({ mine = false }: { mine?: boolean }) {
         <Strip columns={r.strip} />
         <small>{[[r.worked, 'worked'], [r.leave, 'leave'], [r.absent, 'absent']].filter(([n], i) => !i || n).map(([n, word]) => `${num(Number(n))} ${word}`).join(' · ')}</small>
       </Link></li>)}</ul>
-      : <><MonthDays key={card.employeeId + card.month} card={card} mine={mine} /><DayRules days={card.days} /></>)}
+      : <><MonthDays key={card.employeeId + card.month} card={card} mine={mine} view={view} /><DayRules days={card.days} /></>)}
   </section>
 }

@@ -53,7 +53,7 @@ Every leave type may be requested from tomorrow up to 60 days ahead (`date_out_o
 to the work date's month. Unpaid leave may take `toDate` (up to 31 calendar days): one row per working day, sharing a
 `batch_id`, each in its own month; offs and holidays are skipped, and every month touched needs its paid day used or
 reserved first. Approving or rejecting any row decides the whole batch (same status). Short leave needs `shortStart`
-(`HH:MM`) and must fit inside the day's shift (`short_outside_shift`). One optional PDF/JPEG/PNG (5 MB) attachment per
+(`HH:MM`) and must fit inside the day's shift (`short_outside_shift`). Once the person has checked in that day (an approved correction counts), their own short leave cannot start before the minute of that check-in (`409 short_before_check_in`): short leave never covers a late arrival. Whoever applies for them with `forEmployeeId` (an Admin, or their reporting manager) is not held to this. One optional PDF/JPEG/PNG (5 MB) attachment per
 request or batch lives in the private `leave-attachments` bucket: `POST …/:id/attachment` (upload link),
 `POST …/:id/attachment/confirm`, `GET …/:id/attachment` (60 s link). Only the owner may attach, only while pending.
 

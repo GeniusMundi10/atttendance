@@ -155,4 +155,22 @@ test('manager, credits, request and approval through the HTTP routes', async t =
   await call(admin, `admin/employees/${manager}/demote`, {})
   assert.match(await refused(manager, 'admin/candidates'), /403 access_denied/)
   assert.deepEqual((await call(admin, 'employees-admin/' + manager)).history.map((h: any) => h.action).filter((a: string) => a.startsWith('admin.')), ['admin.revoke', 'admin.grant'])
+
+  // Short leave never covers a late arrival after the fact. The employee works 11:00 to 17:00 (set above) and checked in at 11:45 on the
+  // last weekday: their own short leave cannot start before that. Only an Admin applying for them can, and then the report drops the late.
+  let lateDay = '', ago = 1
+  do lateDay = new Date(Date.now() + 330 * 60000 - ago++ * 86400000).toISOString().slice(0, 10)
+  while ([0, 6].includes(new Date(lateDay + 'T00:00:00Z').getUTCDay()))
+  for (const [action, hhmm] of [['IN', '11:45'], ['OUT', '18:00']]) await pool.query(
+    'INSERT INTO attendance_punches(punch_id,request_id,device_id,challenge_id,proof_digest,employee_id,site_id,action,recorded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+    [randomUUID(), randomUUID(), randomUUID(), randomUUID(), '0'.repeat(64), employee, site, action, `${lateDay}T${hhmm}:00+05:30`])
+  const short = (shortStart: string, more: object = {}) => ({ workDate: lateDay, leaveType: 'SHORT', shortHours: 1, shortStart, note: 'Doctor', ...more })
+  const lateThatDay = async () => (await call(employee, `reports/month?employeeId=${employee}&month=${lateDay.slice(0, 7)}`)).days.find((d: any) => d.date === lateDay).late
+  assert.match(await refused(employee, 'leave/requests', short('11:00')), /409 short_before_check_in/)
+  const own = await call(employee, 'leave/requests', short('12:00'))        // from after the check-in: allowed
+  await call(employee, `leave/requests/${own.id}/cancel`, {})
+  await call(employee, 'leave/requests', short('11:00', { workDate }))       // a coming day with no check-in yet: allowed from shift start
+  assert.equal(await lateThatDay(), true)
+  await call(admin, 'leave/requests', short('11:00', { note: '', forEmployeeId: employee, reason: 'Was with a client' }))
+  assert.equal(await lateThatDay(), false)
 })

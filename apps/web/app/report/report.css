@@ -1,13 +1,4 @@
-/* PURPOSE: Monthly report frame: month stepper, download, the team list with a month strip each, the news strip. One person's month is history.css. */
-.rp-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
-.rp-month{display:flex;align-items:center;gap:4px}
-.rp-month strong{min-width:150px;text-align:center;font-size:16px}
-.rp-month button{display:grid;place-items:center;width:38px;height:38px;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}
-.rp-month button:first-child svg{transform:rotate(180deg)}
-.rp-month button:disabled{color:var(--line);cursor:default}
-@media(hover:hover){.rp-month button:hover:not(:disabled){background:var(--hover);border-color:var(--line)}}
-.rp-dl{display:grid;place-items:center;width:38px;height:38px;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--orange)}
-@media(hover:hover){.rp-dl:hover:not(:disabled){background:var(--orange-soft);border-color:var(--line)}}
+/* PURPOSE: Monthly report frame: the team list with a month strip each, the news strip. One person's month is history.css. */
 /* News strip: a thin line under the title whose text runs right to left without end (two copies for a seamless loop). */
 .rp-news{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 10px;overflow:hidden;border:1px solid var(--line);background:var(--surface);font-size:12.5px}
 .rp-news>b{flex:none;padding:1px 6px;background:var(--orange);color:var(--surface);font-size:11px;letter-spacing:.02em;text-transform:uppercase}
@@ -16,7 +7,7 @@
 @keyframes rp-news{to{transform:translateX(-100%)}}
 @media(prefers-reduced-motion:reduce){.rp-news>span>span{animation:none;white-space:normal}.rp-news>span>span+span{display:none}}
 /* The team: name and payable days, the month as a strip, then what it adds up to. */
-.hd.rp-team{--miss:#e8694a;margin-top:8px}
+.hd.rp-team{margin-top:8px}
 .rp-team a{display:block;padding:12px 0;color:var(--ink);font-weight:400}
 .rp-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14px}
 .rp-row>b{overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap}

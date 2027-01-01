@@ -22,15 +22,29 @@ const punch = (date: string, inT: string | null, outT: string | null): Effective
   in: inT ? { recordedAt: at(date, inT), source: 'PUNCH', punchId: 'p' } : null,
   out: outT ? { recordedAt: at(date, outT), source: 'PUNCH', punchId: 'p' } : null })
 
-test('short leave moves the late cut-off only when it starts at or before shift start', () => {
-  const run = (shortStart: string | null, inT: string) => {
-    const leave: ApprovedLeave[] = [{ workDate: '2026-06-01', leaveType: 'SHORT', portion: 'FULL', shortHours: 2, shortStart }]
-    return buildMonth('2026-06', '2026-06-22', schedule(), [punch('2026-06-01', inT, '20:45')], leave, new Map([[SHIFT, 10]])).days[0]!
+// Leave that is not a short leave, or where when and by whom it was applied does not matter.
+const plain = { appliedAt: null, byAdmin: false }
+
+test('short leave excuses a late check-in only when it covers shift start and was applied beforehand, or an Admin filed it', () => {
+  const before = at('2026-05-30', '12:00'), after = at('2026-06-02', '10:00')
+  const run = (shortStart: string | null, inT: string, appliedAt: string | null = before, byAdmin = false) => {
+    const leave: ApprovedLeave[] = [{ workDate: '2026-06-01', leaveType: 'SHORT', portion: 'FULL', shortHours: 2, shortStart, appliedAt, byAdmin }]
+    const { days, totals } = buildMonth('2026-06', '2026-06-22', schedule(), [punch('2026-06-01', inT, '20:45')], leave, new Map([[SHIFT, 10]]))
+    return { ...days[0]!, lateCount: totals.lateCount }
   }
-  assert.equal(run('09:30', '11:30').late, false)   // starts at shift start: excused within its hours
+  assert.equal(run('09:30', '11:30').late, false)   // applied beforehand, starts at shift start: excused within its hours
+  assert.equal(run('09:30', '11:45').late, true)    // beyond its hours (9:30 + grace + 2 h = 11:40)
   assert.equal(run('14:00', '11:30').late, true)    // mid-day: does not excuse a late check-in
   assert.equal(run('14:00', '11:30').workedMinutes, 555) // punched time stays raw; the 2 h count towards worked time
-  assert.equal(run(null, '11:30').late, false)      // older request without a time: old behaviour
+  assert.equal(run(null, '11:30').late, false)      // older request without a time, applied beforehand
+  // Applied after punching in late: the day stays late and counts, though the 2 h still add to worked time (9 h 15 + 2 h: a full day).
+  assert.deepEqual([run('09:30', '11:30', after).late, run('09:30', '11:30', after).lateCount, run('09:30', '11:30', after).status], [true, 1, 'PRESENT'])
+  assert.equal(run(null, '11:30', after).late, true)
+  assert.equal(run('09:30', '11:30', at('2026-06-01', '11:30')).late, true) // applied at the moment of check-in: not beforehand
+  assert.equal(run('09:30', '11:30', null).late, true)                      // no applied time known
+  // Only an Admin excuses a late after the fact, by filing the short leave for the person; it must still cover the shift start.
+  assert.deepEqual([run('09:30', '11:30', after, true).late, run('09:30', '11:30', after, true).lateCount], [false, 0])
+  assert.equal(run('14:00', '11:30', after, true).late, true)
 })
 
 test('a half absent day is not late as well', () => {
@@ -38,7 +52,7 @@ test('a half absent day is not late as well', () => {
   assert.deepEqual(run('14:00', '18:20'), ['HALF_DAY', 0, 0.5])  // first half missed
   assert.deepEqual(run('10:30', '14:00'), ['HALF_DAY', 0, 0.5])  // late in, second half missed
   assert.deepEqual(run('10:30', '19:30'), ['PRESENT', 1, 0])     // late, nothing absent
-  const half: ApprovedLeave[] = [{ workDate: '2026-06-01', leaveType: 'PAID', portion: 'SECOND_HALF', shortHours: null, shortStart: null }]
+  const half: ApprovedLeave[] = [{ workDate: '2026-06-01', leaveType: 'PAID', portion: 'SECOND_HALF', shortHours: null, shortStart: null, ...plain }]
   assert.deepEqual(run('10:30', '13:00', half), ['HALF_PAID_LEAVE', 0, 0.5])
   assert.deepEqual(run('10:30', '15:00', half), ['HALF_PAID_LEAVE', 1, 0])
 })
@@ -70,11 +84,11 @@ test('monthly report applies the attendance and leave policy', () => {
     punch('2026-06-14', '10:00', '14:00'),           // worked on a Sunday: still a weekly off
   ]
   const leave: ApprovedLeave[] = [
-    { workDate: '2026-06-16', leaveType: 'SHORT', portion: 'FULL', shortHours: 2, shortStart: null },
-    { workDate: '2026-06-17', leaveType: 'PAID', portion: 'FIRST_HALF', shortHours: null, shortStart: null },
-    { workDate: '2026-06-18', leaveType: 'UNPAID', portion: 'FULL', shortHours: null, shortStart: null },
-    { workDate: '2026-06-19', leaveType: 'UNPAID', portion: 'SECOND_HALF', shortHours: null, shortStart: null }, // and no punches: both halves absent
-    { workDate: '2026-06-26', leaveType: 'OPTIONAL', portion: 'FULL', shortHours: null, shortStart: null },
+    { workDate: '2026-06-16', leaveType: 'SHORT', portion: 'FULL', shortHours: 2, shortStart: null, appliedAt: at('2026-06-15', '18:00'), byAdmin: false }, // applied the day before
+    { workDate: '2026-06-17', leaveType: 'PAID', portion: 'FIRST_HALF', shortHours: null, shortStart: null, ...plain },
+    { workDate: '2026-06-18', leaveType: 'UNPAID', portion: 'FULL', shortHours: null, shortStart: null, ...plain },
+    { workDate: '2026-06-19', leaveType: 'UNPAID', portion: 'SECOND_HALF', shortHours: null, shortStart: null, ...plain }, // and no punches: both halves absent
+    { workDate: '2026-06-26', leaveType: 'OPTIONAL', portion: 'FULL', shortHours: null, shortStart: null, ...plain },
   ]
   const { days, totals } = buildMonth('2026-06', '2026-06-22', schedule(), effective, leave, new Map([[SHIFT, 10]]))
   const s = (d: string) => days.find(x => x.date === `2026-06-${d}`)!
@@ -99,7 +113,7 @@ test('monthly report applies the attendance and leave policy', () => {
 })
 
 test('two half days on one date make a full day of leave; a cancelled day without punches is absent', () => {
-  const half = (leaveType: 'PAID' | 'UNPAID', portion: 'FIRST_HALF' | 'SECOND_HALF', d: string): ApprovedLeave => ({ workDate: '2026-06-' + d, leaveType, portion, shortHours: null, shortStart: null })
+  const half = (leaveType: 'PAID' | 'UNPAID', portion: 'FIRST_HALF' | 'SECOND_HALF', d: string): ApprovedLeave => ({ workDate: '2026-06-' + d, leaveType, portion, shortHours: null, shortStart: null, ...plain })
   const leave = [half('PAID', 'FIRST_HALF', '01'), half('PAID', 'SECOND_HALF', '01'), half('UNPAID', 'SECOND_HALF', '02'), half('UNPAID', 'FIRST_HALF', '02'),
     half('PAID', 'FIRST_HALF', '03'), half('UNPAID', 'SECOND_HALF', '03')]
   const { days, totals } = buildMonth('2026-06', '2026-06-04', schedule(), [], leave, new Map())
@@ -147,25 +161,31 @@ test('report queries: own month with punches, a correction and leave; team total
     await db.query(`INSERT INTO leave_balances(employee_id,month_start) VALUES ($1,'2026-06-01')`, [emp])
     await db.query(`INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,'2026-06-02')`, [emp])
     await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note) VALUES ($1,$2,'2026-06-01','2026-06-02','APPROVED','x')`, [randomUUID(), emp])
-    // 2026-06-03: 11:30 in, a 2 h short leave starting 09:30 (stored short_start) excuses it.
-    await db.query(`INSERT INTO attendance_punches(punch_id,request_id,device_id,challenge_id,proof_digest,employee_id,site_id,action,recorded_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,'IN','2026-06-03T06:00:00Z')`, [randomUUID(), randomUUID(), device, randomUUID(), '0'.repeat(64), emp, site])
-    await db.query(`INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,'2026-06-03')`, [emp])
-    await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours,short_start)
-      VALUES ($1,$2,'2026-06-01','2026-06-03','APPROVED','x','SHORT',2,'09:30')`, [randomUUID(), emp])
+    // 2026-06-03 and 04: 11:30 in, with a 2 h short leave starting 09:30 (stored short_start). Applied the day before (the 3rd) it
+    // excuses the late; applied afterwards (the 4th: created_at is now) it does not.
+    for (const [day, applied] of [['2026-06-03', '2026-06-02T12:00:00Z'], ['2026-06-04', null]]) {
+      await db.query(`INSERT INTO attendance_punches(punch_id,request_id,device_id,challenge_id,proof_digest,employee_id,site_id,action,recorded_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'IN',($8 || 'T06:00:00Z')::timestamptz)`, [randomUUID(), randomUUID(), device, randomUUID(), '0'.repeat(64), emp, site, day])
+      await db.query('INSERT INTO leave_work_dates(employee_id,work_date) VALUES ($1,$2)', [emp, day])
+      await db.query(`INSERT INTO leave_requests(id,employee_id,month_start,work_date,status,note,leave_type,short_hours,short_start,created_at)
+        VALUES ($1,$2,'2026-06-01',$3,'APPROVED','x','SHORT',2,'09:30',COALESCE($4::timestamptz,now()))`, [randomUUID(), emp, day, applied])
+    }
 
     const mine = await readMonthReport(db, await as(emp), { employeeId: emp, month: '2026-06' })
     const d1 = mine.days.find(d => d.date === '2026-06-01')!
     assert.deepEqual([d1.status, d1.late, d1.workedMinutes], ['PRESENT', true, 540])
     assert.equal(mine.days.find(d => d.date === '2026-06-02')!.status, 'PAID_LEAVE')
     assert.equal(mine.days.find(d => d.date === '2026-06-03')!.late, false)
+    assert.equal(mine.days.find(d => d.date === '2026-06-04')!.late, true)
     assert.equal(mine.days.length, 30)
+    // Punches as recorded, untouched by the correction on the 1st.
+    assert.deepEqual(mine.punches.filter(p => p.at > '2026-06-02').map(p => p.action + ' ' + p.at), ['IN 2026-06-03T06:00:00.000Z', 'IN 2026-06-04T06:00:00.000Z'])
     await assert.rejects(readMonthReport(db, await as(emp), { employeeId: hr, month: '2026-06' }), AccessDeniedError)
     await assert.rejects(readMonthReport(db, await as(emp), { employeeId: emp, month: '2026-13' }), (e: unknown) => (e as { code?: string }).code === 'invalid_month')
     assert.equal((await readTeamMonth(db, await as(emp), { month: '2026-06' })).length, 1)
     const team = await readTeamMonth(db, await as(hr, 'aal2'), { month: '2026-06' })
     assert.deepEqual(team.map(r => r.displayName), ['Asha', 'Hema'])
-    assert.equal(team[0]!.totals.lateCount, 1)
+    assert.equal(team[0]!.totals.lateCount, 2)   // the 1st, and the 4th whose short leave came after the check-in
   } finally {
     await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => {})
     await db.end()
